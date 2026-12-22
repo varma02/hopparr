@@ -13,7 +13,7 @@ public interface ITorrentSite
 
     Task<byte[]> DownloadTorrentAsync(string torrentId, CancellationToken ct);
 
-    /// <summary>Starts a new session. Never called automatically after a rejected login.</summary>
+    /// <summary>Starts a new session. Never called automatically after a <see cref="SiteLoginRejectedException"/>.</summary>
     Task LoginAsync(string? twoFactorCode, CancellationToken ct);
 
     /// <summary>Seeding time the site still requires, given what was downloaded and the ratio reached.</summary>
@@ -39,6 +39,9 @@ public sealed record SiteTorrent(
 public enum TorrentFormat { Sd, Hd, DvdImage }
 
 /// <summary>Languages are ISO 639-1 codes ("hu", "en"). An empty set means the text listed none.</summary>
+/// <param name="AudioLanguages">Commentary tracks are left out when the text marks them.</param>
+/// <param name="SubtitleLanguages">Only languages with full subtitles. Forced-only tracks are left out, because they do not make the
+/// movie watchable.</param>
 /// <param name="VideoHeight">Pixel height when stated, for example 804 for a cropped 1080p encode.</param>
 public sealed record TechInfo(
     IReadOnlySet<string> AudioLanguages,
@@ -49,6 +52,10 @@ public sealed record TechInfo(
 /// <summary>The session is missing or expired; an admin has to log in again.</summary>
 public sealed class SiteLoginRequiredException(string siteId)
     : Exception($"{siteId}: login required");
+
+/// <summary>The site refused the user name, password or two-factor code.</summary>
+public sealed class SiteLoginRejectedException(string siteId)
+    : Exception($"{siteId}: login rejected");
 
 /// <summary>The site answered with a page we do not understand. This is never the same as "not found".</summary>
 public sealed class SiteLayoutException(string siteId, string detail)

@@ -1,0 +1,229 @@
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
+
+namespace Hopparr.Server.Sites.NCore;
+
+/// <param name="SessionFile">Keeps the login across restarts. Whoever reads it is logged in as the user.</param>
+public sealed record NCoreOptions(string Username, string Password, string SessionFile);
+
+public sealed class NCoreSite : ITorrentSite
+{
+    private const int MaxPages = 4; // 25 rows each, best seeded first.
+
+    private static readonly Uri BaseUri = new("https://ncore.pro/");
+
+    private readonly NCoreOptions _options;
+    private readonly HttpClient _http;
+    private readonly SemaphoreSlim _requests = new(2);
+    private readonly Lock _sessionLock = new();
+    private CookieContainer _session = new();
+    private string? _passkey;
+
+    public NCoreSite(NCoreOptions options)
+        : this(options, new SocketsHttpHandler
+        {
+            UseCookies = false,
+            AllowAutoRedirect = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(15),
+        })
+    {
+    }
+
+    /// <param name="handler">Must leave cookies and redirects alone; both are handled here.</param>
+    public NCoreSite(NCoreOptions options, HttpMessageHandler handler)
+    {
+        _options = options;
+        // Not from IHttpClientFactory: its logging would write download URLs, which contain the passkey.
+        _http = new HttpClient(handler) { BaseAddress = BaseUri };
+        if (File.Exists(options.SessionFile))
+        {
+            foreach (var cookie in File.ReadAllText(options.SessionFile).Split("; "))
+                _session.SetCookies(BaseUri, cookie);
+        }
+    }
+
+    public string Id => NCorePages.SiteId;
+
+    public async Task<IReadOnlyList<SiteTorrent>> SearchMovieAsync(MovieQuery movie, CancellationToken ct)
+    {
+        if (movie.ImdbId is not null)
+            return await SearchAsync(movie.ImdbId, "imdb", ct);
+
+        string[] titles = movie.HungarianTitle is null ? [movie.OriginalTitle] : [movie.HungarianTitle, movie.OriginalTitle];
+        var results = await Task.WhenAll(titles.Distinct().Select(title => SearchAsync(title, "name", ct)));
+        return results
+            .SelectMany(torrents => torrents)
+            .DistinctBy(torrent => torrent.Id)
+            .Where(torrent => titles.Any(title => IsNamedAfter(torrent.Name, title, movie.Year)))
+            .ToList();
+    }
+
+    public async Task<TechInfo?> GetTechInfoAsync(string torrentId, CancellationToken ct)
+    {
+        var fragment = await GetPageAsync($"ajax.php?action=nfo&id={torrentId}&details=1", ct);
+        return NCorePages.NfoText(fragment) is { } text ? TechInfoParser.Parse(text) : null;
+    }
+
+    public async Task<byte[]> DownloadTorrentAsync(string torrentId, CancellationToken ct)
+    {
+        if (_passkey is null)
+            await GetPageAsync("torrents.php", ct);
+        if (_passkey is null)
+            throw new SiteLayoutException(Id, "no passkey on the torrent list");
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"torrents.php?action=download&id={torrentId}&key={_passkey}");
+        using var response = await SendAsync(request, _session, ct);
+        var torrent = await response.Content.ReadAsByteArrayAsync(ct);
+        if (!torrent.AsSpan().StartsWith("d"u8) || torrent.AsSpan().IndexOf("4:infod"u8) < 0)
+        {
+            ParsePage(Encoding.UTF8.GetString(torrent));
+            throw new SiteLayoutException(Id, "the download is not a torrent file");
+        }
+        return torrent;
+    }
+
+    public async Task LoginAsync(string? twoFactorCode, CancellationToken ct)
+    {
+        var form = new Dictionary<string, string>
+        {
+            ["nev"] = _options.Username,
+            ["pass"] = _options.Password,
+            ["set_lang"] = "hu",
+            ["submitted"] = "1",
+            ["ne_leptessen_ki"] = "1",
+        };
+        if (twoFactorCode is not null)
+            form["2factor"] = twoFactorCode;
+
+        var session = new CookieContainer();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "login.php") { Content = new FormUrlEncodedContent(form) };
+        try
+        {
+            using var response = await SendAsync(request, session, ct);
+            if (RedirectPath(response) != "/index.php")
+            {
+                ParsePage(await response.Content.ReadAsStringAsync(ct));
+                throw new SiteLayoutException(Id, "the login neither succeeded nor was rejected");
+            }
+        }
+        catch (SiteLoginRequiredException)
+        {
+            // Being sent back to the login page is how nCore refuses a login.
+            throw new SiteLoginRejectedException(Id);
+        }
+
+        lock (_sessionLock)
+        {
+            _session = session;
+            _passkey = null;
+            SaveSession();
+        }
+    }
+
+    /// <summary>nCore wants 48 hours plus 0.4 per GB, reduced by the ratio reached.</summary>
+    public TimeSpan RequiredSeedTime(long downloadedBytes, double ratio) =>
+        TimeSpan.FromHours(Math.Max(0, 1 - ratio) * (48 + 0.4 * downloadedBytes / 1e9));
+
+    private async Task<List<SiteTorrent>> SearchAsync(string query, string field, CancellationToken ct)
+    {
+        var url = $"torrents.php?tipus=all_own&miszerint=seeders&hogyan=DESC&mire={Uri.EscapeDataString(query)}&miben={field}";
+        var page = await GetPageAsync(url, ct);
+        var torrents = NCorePages.Movies(page);
+        for (var number = 2; number <= MaxPages && NCorePages.HasPage(page, number); number++)
+        {
+            page = await GetPageAsync($"{url}&oldal={number}", ct);
+            torrents.AddRange(NCorePages.Movies(page));
+        }
+        return torrents;
+    }
+
+    /// <summary>
+    /// True for "Title.2019...", also one year off, and for "Title", "Title 1080p". Something else after the title
+    /// means another movie, such as a sequel.
+    /// </summary>
+    private static bool IsNamedAfter(string torrentName, string title, int year)
+    {
+        var words = Words(title);
+        return words != "" && Regex.IsMatch(Words(torrentName), $@"^{words}(?:$| (?:{year - 1}|{year}|{year + 1}|\d{{3,4}}[ip])\b)");
+
+        static string Words(string text) => Regex.Replace(text.Fold(), @"[\W_]+", " ").Trim();
+    }
+
+    private async Task<IDocument> GetPageAsync(string url, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var response = await SendAsync(request, _session, ct);
+        if (RedirectPath(response) is { } path)
+            throw new SiteLayoutException(Id, $"redirected to {path}");
+
+        var page = ParsePage(await response.Content.ReadAsStringAsync(ct));
+        _passkey = NCorePages.Passkey(page) ?? _passkey;
+        return page;
+    }
+
+    private IDocument ParsePage(string html)
+    {
+        var page = new HtmlParser().ParseDocument(html);
+        return NCorePages.IsLoginPage(page) ? throw new SiteLoginRequiredException(Id) : page;
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CookieContainer session, CancellationToken ct)
+    {
+        // Unvalidated, because the validation error would quote the cookies.
+        request.Headers.TryAddWithoutValidation("Cookie", session.GetCookieHeader(BaseUri));
+        await _requests.WaitAsync(ct);
+        HttpResponseMessage response;
+        try
+        {
+            response = await _http.SendAsync(request, ct);
+        }
+        finally
+        {
+            _requests.Release();
+        }
+
+        if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
+        {
+            lock (_sessionLock)
+            {
+                foreach (var cookie in cookies)
+                    session.SetCookies(BaseUri, cookie);
+                if (session == _session)
+                    SaveSession();
+            }
+        }
+
+        var path = RedirectPath(response);
+        if (path == "/login.php")
+            throw new SiteLoginRequiredException(Id);
+        if (path is null)
+            response.EnsureSuccessStatusCode();
+        return response;
+    }
+
+    private static string? RedirectPath(HttpResponseMessage response) =>
+        response.Headers.Location is { } location ? new Uri(BaseUri, location).AbsolutePath : null;
+
+    private void SaveSession()
+    {
+        if (OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("The session file needs Unix permissions.");
+
+        // Written beside the old file and moved, so a crash cannot leave half a session.
+        var temporary = _options.SessionFile + ".new";
+        File.Delete(temporary);
+        using (var file = new FileStream(temporary, new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+        }))
+        {
+            file.Write(Encoding.UTF8.GetBytes(_session.GetCookieHeader(BaseUri)));
+        }
+        File.Move(temporary, _options.SessionFile, overwrite: true);
+    }
+}
