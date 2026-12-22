@@ -86,6 +86,15 @@ public sealed class NCoreSiteTests : IDisposable
     }
 
     [Fact]
+    public async Task A_text_finds_every_movie_whatever_its_name()
+    {
+        _fake.Answer = _ => Html(ListPage(Row(1, "hd_hun", "Egeszen.Mas.Film.2003", imdb: "tt0000002"), Row(2, "hdser_hun", "A.Torony.S01")));
+
+        Assert.Equal("1", Assert.Single(await NewSite().SearchTextAsync("a torony&", default)).Id);
+        Assert.Equal(["GET /torrents.php?tipus=all_own&miszerint=seeders&hogyan=DESC&mire=a%20torony%26&miben=name"], _fake.Requests);
+    }
+
+    [Fact]
     public async Task Nothing_found_is_not_the_same_as_an_unknown_page()
     {
         _fake.Answer = _ => Html("""<title>nCore | x</title><div class="lista_mini_error">Nincs találat!</div>""");

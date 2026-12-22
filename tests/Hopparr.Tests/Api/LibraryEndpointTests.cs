@@ -8,7 +8,6 @@ namespace Hopparr.Tests.Api;
 public sealed class LibraryEndpointTests : IAsyncLifetime
 {
     private const int MovieId = 100;
-    private const string NewName = "Iron Meadow (2020) [imdbid-tt0000100]";
 
     private readonly TestServer server = new();
     private readonly HttpClient client = new();
@@ -69,67 +68,18 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
     [InlineData("Some.Movie.2020.720p/movie.mkv", false)]
     public async Task Marks_the_release_that_the_library_has(string download, bool expected)
     {
-        var item = AddItem(LinkMovie("Film/film.mkv", download));
+        var item = AddItem(LinkMovie("Other/other.mkv", "other.mkv"), LinkMovie("Film/film.mkv", download));
         server.Site.AddBadRelease(FakeServices.ImdbId(MovieId));
         server.Site.AddGoodRelease(FakeServices.ImdbId(MovieId));
-        var path = $"/api/admin/library/movies/{item.Id}/releases";
+        var path = $"/api/admin/movies/{MovieId}/releases";
 
         var releases = await client.GetFromJsonAsync<ReleaseView[]>(path);
-        Assert.Equal([("good", expected), ("bad", false)], releases!.Select(r => (r.TorrentId, r.IsInLibrary)));
+        Assert.Equal(
+            [("good", expected ? new LibraryCopy(item.Id, item.VersionId(1)) : null), ("bad", null)],
+            releases!.Select(r => (r.TorrentId, r.Copy)));
 
         File.Delete(Download(download)); // The link is broken now, and downloading the release again would repair it.
-        Assert.DoesNotContain((await client.GetFromJsonAsync<ReleaseView[]>(path))!, r => r.IsInLibrary);
-    }
-
-    [Theory]
-    [InlineData("tt0000100", "100")]
-    [InlineData("tt0000100", null)]
-    [InlineData(null, "100")]
-    public async Task A_movie_is_replaced_and_the_old_one_stays_until_then(string? imdbId, string? tmdbId)
-    {
-        var old = LinkMovie("Old/old.mkv", "old.mkv");
-        var item = new LibraryItem(Guid.NewGuid(), "Vasrét", imdbId, tmdbId, old);
-        server.Services.Items.Add(item);
-        server.Site.AddBadRelease(FakeServices.ImdbId(MovieId));
-
-        var release = Assert.Single((await client.GetFromJsonAsync<ReleaseView[]>($"/api/admin/library/movies/{item.Id}/releases"))!);
-        var response = await client.PostAsJsonAsync(
-            $"/api/admin/library/movies/{item.Id}/versions/{item.Id}/replace?lang=hu", new DownloadRelease(release.TorrentId, release.Name));
-        var view = await response.Content.ReadFromJsonAsync<AdminRequestView>();
-
-        Assert.Equal((RequestStatus.Downloading, old), (view!.Request.Status, view.Replaces));
-        await server.PassAsync(TimeSpan.FromMinutes(1));
-        Assert.True(File.Exists(old));
-
-        await server.RestartAsync(); // What is replaced must survive that.
-        server.Services.TorrentState = "uploading";
-        server.Services.ContentPath = server.Folders.AddDownload("new.mkv", 100);
-        await server.PassAsync(TimeSpan.FromMinutes(1));
-        Assert.Equal([$"{NewName}/{NewName}.mkv"], server.Folders.LibraryFiles());
-        Assert.False(Directory.Exists(Path.GetDirectoryName(old)));
-        Assert.True(File.Exists(Download("old.mkv")));
-
-        // Jellyfin still lists the old file under the same IDs, so the request is not ready yet.
-        Assert.Equal(RequestStatus.Importing, server.Store.Find(view.Request.Id)!.Status);
-        server.Services.Items.Clear();
-        server.Services.Library.Add(MovieId);
-        await server.PassAsync(TimeSpan.FromMinutes(1));
-        Assert.Equal(RequestStatus.Ready, server.Store.Find(view.Request.Id)!.Status);
-        Assert.Empty(await server.AlertsAsync());
-    }
-
-    [Theory]
-    [InlineData(null, ErrorCode.MovieNotIdentified, HttpStatusCode.Conflict)]
-    [InlineData("tt0009999", ErrorCode.MovieNotFound, HttpStatusCode.NotFound)]
-    public async Task A_movie_without_a_usable_ID_cannot_be_replaced(string? imdbId, ErrorCode code, HttpStatusCode status)
-    {
-        var item = new LibraryItem(Guid.NewGuid(), "Vasrét", imdbId, null, LinkMovie("Old/old.mkv", "old.mkv"));
-        server.Services.Items.Add(item);
-
-        await IsRefusedAsync(code, status, await client.GetAsync($"/api/admin/library/movies/{item.Id}/releases"));
-        await IsRefusedAsync(code, status, await client.PostAsJsonAsync(
-            $"/api/admin/library/movies/{item.Id}/versions/{item.Id}/replace", new DownloadRelease("bad", "x")));
-        Assert.Empty(server.Store.GetAll());
+        Assert.All((await client.GetFromJsonAsync<ReleaseView[]>(path))!, r => Assert.Null(r.Copy));
     }
 
     [Fact]
@@ -138,7 +88,7 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
         var video = LinkMovie("Film/film.mkv", "film.mkv");
         server.Folders.LinkInLibrary("Film/film.hu.srt", server.Folders.AddDownload("film.srt"));
         server.Folders.AddToLibrary("Film/poster.jpg");
-        var torrent = AddTorrent("a", "film.mkv", "film.mkv");
+        var torrent = AddTorrent("a", "film.mkv");
         var item = AddItem(video);
 
         var preview = await PreviewAsync(item);
@@ -155,7 +105,7 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
         Assert.Equal(preview.Files, result.Deleted);
         Assert.Equal(["Film/poster.jpg"], server.Folders.LibraryFiles());
         Assert.True(File.Exists(Download("film.mkv")));
-        Assert.Equal([torrent], server.Services.OtherTorrents);
+        Assert.Equal([torrent], server.Services.Torrents);
         Assert.Equal(["/Items/movies/Refresh"], server.Services.Scans);
 
         server.Services.Items.Clear();
@@ -170,10 +120,10 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
         var first = LinkMovie("First/first.mkv", "Pack/first.mkv");
         var second = LinkMovie("Second/second.mkv", "Pack/second.mkv");
         var other = LinkMovie("Other/other.mkv", "other.mkv");
-        AddTorrent("a", "Pack", "Pack/first.mkv", "Pack/second.mkv");
-        var otherTorrent = AddTorrent("b", "other.mkv", "other.mkv");
+        AddTorrent("a", "Pack/first.mkv", "Pack/second.mkv");
+        var otherTorrent = AddTorrent("b", "other.mkv");
         // No folder of its own, so its content path is the whole downloads folder.
-        var looseTorrent = AddTorrent("c", "", "loose.mkv", "loose.srt");
+        var looseTorrent = AddTorrent("c", "loose.mkv", "loose.srt");
         var item = AddItem(first);
 
         var preview = await PreviewAsync(item);
@@ -182,13 +132,13 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
 
         await IsRefusedAsync(ErrorCode.LibraryChanged, HttpStatusCode.Conflict, await DeleteAsync(item, new DeleteLibraryFile(preview.LinkTarget, ["a"], [])));
         await IsRefusedAsync(ErrorCode.LibraryChanged, HttpStatusCode.Conflict, await DeleteAsync(item, new DeleteLibraryFile(preview.LinkTarget, ["b"], [second])));
-        Assert.Equal(3, server.Services.OtherTorrents.Count);
+        Assert.Equal(3, server.Services.Torrents.Count);
         Assert.Equal(3, server.Folders.LibraryFiles().Length);
 
         var response = await DeleteAsync(item, new DeleteLibraryFile(preview.LinkTarget, ["a"], [second]));
 
         Assert.Equal([first, second], (await response.Content.ReadFromJsonAsync<DeletionResult>())!.Deleted);
-        Assert.Equal([otherTorrent, looseTorrent], server.Services.OtherTorrents);
+        Assert.Equal([otherTorrent, looseTorrent], server.Services.Torrents);
         Assert.Equal([other], Directory.GetFiles(server.Folders.Library, "*", SearchOption.AllDirectories));
         Assert.Equal([InLibrary("Other")], Directory.GetFileSystemEntries(server.Folders.Library));
         Assert.True(File.Exists(Download("other.mkv")));
@@ -198,7 +148,7 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
     public async Task Tells_how_long_the_torrent_still_has_to_seed()
     {
         var item = AddItem(LinkMovie("Film/film.mkv", "film.mkv"));
-        AddTorrent("a", "film.mkv", "film.mkv");
+        AddTorrent("a", "film.mkv");
         server.Site.RequiredSeedSecondsPerByte = 10;
 
         // 1000 bytes at ratio 0.5 need 5000 seconds, and 3600 are done.
@@ -263,18 +213,15 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
         var download = server.Folders.AddDownload("film.mkv");
         var kept = LinkMovie("Film/kept.mkv", "film.mkv");
         server.Folders.LinkInLibrary("Linked", server.Folders.Downloads);
-        AddTorrent("a", "film.mkv", "film.mkv");
+        AddTorrent("a", "film.mkv");
         var item = AddItem(server.Folders.Library + "/" + path);
 
         const ErrorCode code = ErrorCode.LibraryFileUntouchable;
         await IsRefusedAsync(code, HttpStatusCode.Conflict, await client.GetAsync(DeletionPath(item)));
         await IsRefusedAsync(code, HttpStatusCode.Conflict, await DeleteAsync(item, new DeleteLibraryFile(null, ["a"], [])));
-        await IsRefusedAsync(code, HttpStatusCode.Conflict, await client.PostAsJsonAsync(
-            $"/api/admin/library/movies/{item.Id}/versions/{item.Id}/replace", new DownloadRelease("bad", "x")));
 
         Assert.True(File.Exists(download) && File.Exists(kept));
-        Assert.Single(server.Services.OtherTorrents);
-        Assert.Empty(server.Store.GetAll());
+        Assert.Single(server.Services.Torrents);
     }
 
     [Fact]
@@ -313,10 +260,11 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
         return item;
     }
 
-    private OtherTorrent AddTorrent(string hash, string content, params string[] files)
+    private FakeTorrent AddTorrent(string hash, params string[] files)
     {
-        var torrent = new OtherTorrent(hash, server.Folders.Downloads, Download(content).TrimEnd('/'), files);
-        server.Services.OtherTorrents.Add(torrent);
+        var torrent = new FakeTorrent(hash, server.Folders.Downloads) { State = "stalledUP" };
+        torrent.Files.AddRange(files.Select(name => (name, 0L, 1.0)));
+        server.Services.Torrents.Add(torrent);
         return torrent;
     }
 

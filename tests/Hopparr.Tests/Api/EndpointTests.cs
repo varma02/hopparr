@@ -52,7 +52,15 @@ public sealed class EndpointTests : IAsyncLifetime
     [InlineData("GET", "requests?lang=hu")]
     [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/approve?lang=hu")]
     [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/deny?lang=hu")]
+    [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/allow?lang=hu")]
+    [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/pause?lang=hu")]
+    [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/resume?lang=hu")]
+    [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/stop?lang=hu")]
+    [InlineData("GET", "movies?q=x")]
     [InlineData("GET", "movies/100/releases")]
+    [InlineData("GET", "downloads")]
+    [InlineData("GET", "downloads/abc/videos")]
+    [InlineData("POST", "movies/100/import?lang=hu", """{"hash":"1","path":"x"}""")]
     [InlineData("POST", "movies/100/download?lang=hu", """{"torrentId":"1","name":"x"}""")]
     [InlineData("GET", "settings")]
     [InlineData("GET", "users/limits")]
@@ -65,8 +73,6 @@ public sealed class EndpointTests : IAsyncLifetime
     [InlineData("PUT", "discord", """{"webhookUrl":null}""")]
     [InlineData("GET", "library")]
     [InlineData("GET", "library/movies")]
-    [InlineData("GET", "library/movies/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/releases")]
-    [InlineData("POST", "library/movies/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/versions/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/replace", """{"torrentId":"1","name":"x"}""")]
     [InlineData("GET", "library/movies/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/versions/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/deletion")]
     [InlineData("POST", "library/movies/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/versions/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/deletion", """{"linkTarget":null,"torrents":[],"otherLinks":[]}""")]
     public async Task Admin_endpoints_refuse_users(string method, string path, string? body = null)
@@ -193,7 +199,7 @@ public sealed class EndpointTests : IAsyncLifetime
             MinSeeders: 3,
             PreferredWords: ["atmos"],
             BlockedWords: ["cam"]);
-        var changed = new ServerSettings(profile, new RequestLimit(5, 7), RetryHours: 2, AlertLanguage: "en", DenialDays: null);
+        var changed = new ServerSettings(profile, new RequestLimit(5, 7), RetryHours: 2, AlertLanguage: "en", DenialDays: null, WatchablePercent: null);
         await ReadAsync<ServerSettings>(await client.PutAsJsonAsync("/api/admin/settings", changed));
         Assert.Equal(
             JsonSerializer.Serialize(changed),
@@ -205,6 +211,11 @@ public sealed class EndpointTests : IAsyncLifetime
             await client.PutAsJsonAsync("/api/admin/settings", changed with { AlertLanguage = "xx" }));
         await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
             await client.PutAsJsonAsync("/api/admin/settings", changed with { DenialDays = -1 }));
+        foreach (var percent in new[] { 0, 100 })
+        {
+            await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
+                await client.PutAsJsonAsync("/api/admin/settings", changed with { WatchablePercent = percent }));
+        }
 
         await client.PostAsync("/api/admin/discord/test", null);
         Assert.Contains("messages work", Assert.Single(server.Services.DiscordMessages));
@@ -314,6 +325,110 @@ public sealed class EndpointTests : IAsyncLifetime
         Assert.Empty(releases[0].Rejections);
         Assert.NotEmpty(releases[1].Rejections);
         Assert.Equal("https://site.example/bad", releases[1].DetailsUrl.ToString());
+    }
+
+    [Fact]
+    public async Task Manual_search_reads_the_languages_of_all_releases_once_a_day()
+    {
+        for (var i = 0; i < 20; i++) server.Site.Add(FakeServices.ImdbId(MovieId), $"{i}", $"Some.Movie.2020.720p.BluRay.x264.HUN-{i}");
+        server.Site.TechInfo["19"] = new TechInfo(new HashSet<string> { "hu", "en" }, new HashSet<string> { "de" }, 1280, 720);
+        server.Site.TechInfo["18"] = new TechInfo(new HashSet<string>(), new HashSet<string>(), 1280, 720);
+        using var client = Client(Admin);
+
+        var releases = (await client.GetFromJsonAsync<ReleaseView[]>($"/api/admin/movies/{MovieId}/releases"))!;
+
+        var read = Assert.Single(releases, r => !r.IsAudioGuessed);
+        Assert.Equal(("19", "hu en", "de"), (read.TorrentId, string.Join(' ', read.AudioLanguages), string.Join(' ', read.SubtitleLanguages)));
+        Assert.Equal(20, server.Site.TechInfoFetches);
+        await client.GetStringAsync($"/api/admin/movies/{MovieId}/releases");
+        Assert.Equal(20, server.Site.TechInfoFetches);
+    }
+
+    [Fact]
+    public async Task Manual_search_for_a_text_finds_releases_that_are_not_marked_as_the_movie()
+    {
+        server.Site.AddGoodRelease(FakeServices.ImdbId(MovieId));
+        server.Site.Add(null, "odd", "Vasret 1080p");
+        using var client = Client(Admin);
+
+        var release = Assert.Single((await client.GetFromJsonAsync<ReleaseView[]>($"/api/admin/movies/{MovieId}/releases?q=Vasret%201"))!);
+        Assert.Equal(("odd", "Vasret 1", 0), (release.TorrentId, server.Site.LastText, server.Site.Searches));
+        Assert.Contains(RejectionReason.WrongMovie, release.Rejections);
+
+        await client.PostAsJsonAsync($"/api/admin/movies/{MovieId}/download", new DownloadRelease(release.TorrentId, release.Name));
+        var found = (await client.GetFromJsonAsync<ReleaseView[]>($"/api/admin/movies/{MovieId}/releases?q=Vas"))!;
+        Assert.True(Assert.Single(found).IsDownloading);
+        Assert.False(Assert.Single((await client.GetFromJsonAsync<ReleaseView[]>($"/api/admin/movies/{MovieId}/releases?q="))!).IsDownloading);
+    }
+
+    [Fact]
+    public async Task Admins_find_movies_that_users_do_not()
+    {
+        server.Services.AddMovie(101, "Csak moziban", cinema: "2025-12-01", homeRelease: null);
+        server.Services.AddMovie(102, "Megvan");
+        server.Services.Library.Add(102);
+        using var client = Client(Admin);
+
+        var movies = (await client.GetFromJsonAsync<AdminMovie[]>("/api/admin/movies?q=a&lang=hu"))!;
+        Assert.Equal([(100, false), (101, false), (102, true)], movies.Select(m => (m.TmdbId, m.IsInLibrary)));
+        Assert.Equal(
+            new AdminMovie(101, "tt0000101", "Csak moziban", "Eredeti cím", 2025, "https://image.tmdb.org/t/p/w342/poster.jpg", false),
+            Assert.Single((await client.GetFromJsonAsync<AdminMovie[]>("/api/admin/movies?q=tt0000101&lang=hu"))!));
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await client.GetAsync("/api/admin/movies?q="));
+    }
+
+    [Fact]
+    public async Task A_download_is_controlled_and_an_imported_file_picked_in_the_panel()
+    {
+        server.Site.AddGoodRelease(FakeServices.ImdbId(MovieId));
+        using var admin = Client(Admin);
+        using var user = Client(User);
+        var request = await ReadAsync<RequestView>(await user.PostAsJsonAsync("/api/requests", new CreateRequest(MovieId)));
+        var path = $"/api/admin/requests/{request.Id}";
+
+        Assert.True((await ReadAsync<AdminRequestView>(await admin.PostAsync($"{path}/pause", null))).Request.IsPaused);
+        var resumed = await ReadAsync<AdminRequestView>(await admin.PostAsync($"{path}/resume", null));
+        Assert.Equal((false, FakeServices.HashOf("good"), false), (resumed.Request.IsPaused, resumed.TorrentHash, resumed.IsExtra));
+        Assert.Equal(RequestStatus.Stopped, (await ReadAsync<AdminRequestView>(await admin.PostAsync($"{path}/stop", null))).Request.Status);
+        await ErrorAsync(HttpStatusCode.Conflict, ErrorCode.WrongStatus, await admin.PostAsync($"{path}/stop", null));
+        await ErrorAsync(HttpStatusCode.Conflict, ErrorCode.WrongStatus, await admin.PostAsync($"{path}/allow", null));
+        await ErrorAsync(HttpStatusCode.NotFound, ErrorCode.RequestNotFound, await admin.PostAsync($"/api/admin/requests/{Guid.NewGuid()}/stop", null));
+
+        server.Services.Torrents.Add(new FakeTorrent("old", server.Folders.Downloads) { AddedOn = 1 });
+        var torrent = new FakeTorrent("new", server.Folders.Downloads) { AddedOn = 2, State = "stalledUP" };
+        server.Services.Torrents.Add(torrent);
+        server.AddFile(torrent, "a.mkv", megabytes: 10);
+        server.AddFile(torrent, "b.avi", megabytes: 20);
+        server.AddFile(torrent, "c.srt");
+        Assert.Equal(
+            [new("new", "Torrent new", 130_000_000, 1), new DownloadView("old", "Torrent old", 0, 0.25)],
+            (await admin.GetFromJsonAsync<DownloadView[]>("/api/admin/downloads"))!);
+        Assert.Equal(
+            [new("b.avi", 20_000_000), new DownloadedVideo("a.mkv", 10_000_000)],
+            (await admin.GetFromJsonAsync<DownloadedVideo[]>("/api/admin/downloads/new/videos"))!);
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await admin.GetAsync("/api/admin/downloads/gone/videos"));
+
+        var imported = await ReadAsync<AdminRequestView>(
+            await admin.PostAsJsonAsync($"/api/admin/movies/{MovieId}/import", new ImportVideo("new", "a.mkv")));
+        Assert.Equal((request.Id, "new"), (imported.Request.Id, imported.TorrentHash));
+        Assert.Contains(server.Folders.LibraryFiles(), f => f.EndsWith("[imdbid-tt0000100].mkv"));
+    }
+
+    [Fact]
+    public async Task Everyone_sees_which_downloads_can_be_watched()
+    {
+        server.Site.AddGoodRelease(FakeServices.ImdbId(MovieId));
+        using var user = Client(User);
+        using var other = Client(OtherUser);
+        var request = await ReadAsync<RequestView>(await user.PostAsJsonAsync("/api/requests", new CreateRequest(MovieId)));
+        Assert.Equal("[]", await other.GetStringAsync("/api/downloads"));
+
+        server.AddFile(server.Services.Torrents.Single(), "movie.mkv", progress: 0.5);
+        server.Services.Library.Add(MovieId);
+        await PassUntilAsync(() => server.Store.Find(request.Id)!.IsWatchable);
+
+        var watchable = Assert.Single((await other.GetFromJsonAsync<RequestView[]>("/api/downloads?lang=hu"))!);
+        Assert.Equal((request.Id, "Vasrét", true, 0L, false), (watchable.Id, watchable.Title, watchable.IsWatchable, watchable.WaitSeconds, watchable.IsMine));
     }
 
     [Fact]

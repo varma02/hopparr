@@ -1,4 +1,5 @@
 using Hopparr.Server.Api;
+using Hopparr.Server.Downloads;
 using Hopparr.Server.Jellyfin;
 using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
@@ -8,7 +9,10 @@ using Hopparr.Server.Storage;
 
 namespace Hopparr.Server.Requests;
 
-/// <summary>What users and admins can do: search, request, approve, deny and pick a release.</summary>
+/// <param name="Copy">See <see cref="ReleaseView"/>, like <paramref name="IsDownloading"/>.</param>
+public sealed record FoundRelease(Candidate Candidate, LibraryCopy? Copy, bool IsDownloading);
+
+/// <summary>What users and admins can do: search, request, approve, deny, pick a release and control its download.</summary>
 /// <remarks>What cannot be done is thrown as <see cref="RequestRefusedException"/> or <see cref="ApiException"/>.</remarks>
 public sealed class RequestService(
     TmdbClient tmdb,
@@ -17,6 +21,7 @@ public sealed class RequestService(
     SettingsStore settings,
     ReleaseSearch search,
     LibraryService library,
+    QBittorrentClient qBittorrent,
     RequestWorkflow workflow,
     IHostApplicationLifetime lifetime,
     TimeProvider clock)
@@ -27,19 +32,27 @@ public sealed class RequestService(
     private const int MaxReasonLength = 500;
 
     /// <summary>Released movies that are not in the library.</summary>
-    /// <param name="query">A title, or an IMDb ID or address.</param>
-    public async Task<IReadOnlyList<(MovieHit Hit, Movie Movie)>> SearchMoviesAsync(string query, Language language, CancellationToken ct)
+    /// <param name="query">A title, or an IMDb ID or address, which finds a movie even if it is erotic.</param>
+    public async Task<IReadOnlyList<(MovieHit Hit, Movie Movie)>> SearchMoviesAsync(string query, Language language, CancellationToken ct) =>
+        (await FindMoviesAsync(query, language, ct))
+            .Where(m => m.Details.IsReleased(Today) && !m.IsInLibrary && (!m.Details.IsErotic || ImdbId.In(query) is not null))
+            .Select(m => (m.Hit, m.Details.Movie))
+            .ToList();
+
+    /// <summary>All movies that TMDB finds by a title, or by an IMDb ID or address, for an admin.</summary>
+    public async Task<IReadOnlyList<(MovieHit Hit, MovieDetails Details, bool IsInLibrary)>> FindMoviesAsync(
+        string query, Language language, CancellationToken ct)
     {
         var library = jellyfin.GetLibraryAsync(ct);
-        var hits = await FindMoviesAsync(query, language, ct);
+        var found = await AskTmdbAsync(query, language, ct);
         var known = await library;
-        return hits
-            .Where(pair => pair.Details is { } d && d.IsReleased(Today) && !known.Contains(d.Movie))
-            .Select(pair => (pair.Hit, pair.Details!.Movie))
+        return found
+            .Where(pair => pair.Details is not null)
+            .Select(pair => (pair.Hit, pair.Details!, known.Contains(pair.Details!.Movie)))
             .ToList();
     }
 
-    private async Task<IEnumerable<(MovieHit Hit, MovieDetails? Details)>> FindMoviesAsync(string query, Language language, CancellationToken ct)
+    private async Task<IEnumerable<(MovieHit Hit, MovieDetails? Details)>> AskTmdbAsync(string query, Language language, CancellationToken ct)
     {
         if (ImdbId.In(query) is { } imdbId)
         {
@@ -47,9 +60,7 @@ public sealed class RequestService(
             return found is null ? [] : [(found.ShowIn(language), found)];
         }
         var hits = await tmdb.SearchAsync(query, language, ct);
-        return hits
-            .Zip(await Task.WhenAll(hits.Select(hit => tmdb.GetMovieAsync(hit.TmdbId, ct))), (hit, details) => (Hit: hit, Details: details))
-            .Where(pair => pair.Details is not { IsErotic: true });
+        return hits.Zip(await Task.WhenAll(hits.Select(hit => tmdb.GetMovieAsync(hit.TmdbId, ct))));
     }
 
     public async Task<MovieDetails> GetMovieAsync(int tmdbId, CancellationToken ct) =>
@@ -72,7 +83,7 @@ public sealed class RequestService(
         var limit = LimitFor(caller);
         var details = await GetMovieAsync(tmdbId, ct);
         if (!details.IsReleased(Today)) throw new RequestRefusedException(RefusalReason.NotReleased);
-        await RefuseIfInLibraryAsync(details.Movie, ct);
+        if ((await jellyfin.GetLibraryAsync(ct)).Contains(details.Movie)) throw new RequestRefusedException(RefusalReason.AlreadyInLibrary);
         if (GetCurrent(new HashSet<int> { tmdbId }) is [{ IsActive: false }]) throw new RequestRefusedException(RefusalReason.Denied);
 
         var request = requests.CreateOrJoin(await NewRequestAsync(details.Movie, caller, ct), limit);
@@ -82,7 +93,8 @@ public sealed class RequestService(
     public async Task<MovieRequest> ApproveAsync(Guid id, CancellationToken ct)
     {
         var request = Get(id);
-        if (request.Status != RequestStatus.WaitingForApproval) throw new ApiException(ErrorCode.WrongStatus);
+        if (request.Status is not (RequestStatus.WaitingForApproval or RequestStatus.Stopped or RequestStatus.Failed))
+            throw new ApiException(ErrorCode.WrongStatus);
         Save(request.Start(clock.GetUtcNow()));
         return await StartAsync(id, Task.Delay(AnswerWithin, clock, ct));
     }
@@ -92,82 +104,104 @@ public sealed class RequestService(
     {
         if (reason?.Length > MaxReasonLength) throw new ApiException(ErrorCode.InvalidInput);
         var request = Get(id);
-        if (request.Status is not (RequestStatus.WaitingForApproval or RequestStatus.NotFound or RequestStatus.Failed))
+        if (request.Status is not (RequestStatus.WaitingForApproval or RequestStatus.NotFound or RequestStatus.Stopped or RequestStatus.Failed))
             throw new ApiException(ErrorCode.WrongStatus);
         Save(request with
         {
             Status = RequestStatus.Denied, NextStepAt = null, Failure = null, ImportFailure = null, FailureDetail = null,
             DenialReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
-            DeniedAt = clock.GetUtcNow(),
+            DeniedAt = request.IsExtra ? null : clock.GetUtcNow(), // The movie itself was not denied.
         });
         return Get(id);
     }
 
-    /// <summary>The admin's own search. It also works for movies that are not released or not requested.</summary>
-    public async Task<Ranking> SearchReleasesAsync(int tmdbId, CancellationToken ct) =>
-        await search.RunAsync((await GetMovieAsync(tmdbId, ct)).Movie, ct);
-
-    /// <summary>The same search for a movie that Jellyfin has, and which of the releases it was downloaded from.</summary>
-    public async Task<(Ranking Ranking, Func<SiteTorrent, bool> IsInLibrary)> SearchReplacementsAsync(Guid itemId, CancellationToken ct)
+    /// <summary>Lets the movie be requested again, although this request was denied.</summary>
+    public MovieRequest Allow(Guid id)
     {
-        var movie = await library.GetAsync(itemId, ct);
-        var ranking = await SearchReleasesAsync(await IdentifyAsync(movie, ct), ct);
+        var request = Get(id);
+        if (request.Status != RequestStatus.Denied) throw new ApiException(ErrorCode.WrongStatus);
+        Save(request with { DeniedAt = null });
+        return Get(id);
+    }
+
+    public async Task<MovieRequest> SetPausedAsync(Guid id, bool isPaused, CancellationToken ct)
+    {
+        var request = Get(id);
+        if (request is not { Status: RequestStatus.Downloading, TorrentHash: { } hash }) throw new ApiException(ErrorCode.WrongStatus);
+        await qBittorrent.SetPausedAsync(hash, isPaused, ct);
+        return request;
+    }
+
+    /// <summary>Ends a download and deletes what it has downloaded, even if the admin does not wait for the answer.</summary>
+    public async Task<MovieRequest> StopAsync(Guid id)
+    {
+        await workflow.StopAsync(Get(id).Id, lifetime.ApplicationStopping);
+        return Get(id);
+    }
+
+    /// <summary>The admin's own search. It also works for movies that are not released, not requested or in the library.</summary>
+    /// <param name="text">Searched for instead of the movie; null for the movie.</param>
+    public async Task<IReadOnlyList<FoundRelease>> SearchReleasesAsync(int tmdbId, string? text, CancellationToken ct)
+    {
+        var movie = (await GetMovieAsync(tmdbId, ct)).Movie;
+        var versions = library.GetVersionsAsync(movie, ct);
+        var ranking = await search.FindAllAsync(movie, text, ct);
 
         // A broken link does not count: downloading the same release again repairs it.
-        var files = movie.Versions
-            .Where(v => v.Kind is LibraryFileKind.Link or LibraryFileKind.RealFile)
-            .Select(v => LibraryFolder.TargetOf(v.Path) ?? v.Path)
+        var copies = (await versions)
+            .Where(v => v.Version.Kind is LibraryFileKind.Link or LibraryFileKind.RealFile)
+            .Select(v => (File: LibraryFolder.TargetOf(v.Version.Path) ?? v.Version.Path, Copy: new LibraryCopy(v.ItemId, v.Version.VersionId)))
             .ToList();
-        var torrentIds = requests.GetAll()
-            .Where(r => r is { ContentPath: not null, TorrentId: not null } && files.Any(f => f == r.ContentPath || f.StartsWith(r.ContentPath + "/")))
-            .Select(r => r.TorrentId)
-            .ToHashSet();
-        // For what Hopparr did not download itself: a torrent's folder or file is named after the release.
-        var names = files.SelectMany(f => f.Split('/').Append(Path.GetFileNameWithoutExtension(f))).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return (ranking, torrent => torrentIds.Contains(torrent.Id) || names.Contains(torrent.Name));
+        var all = requests.GetAll();
+        var downloading = all.Where(r => r.Movie.TmdbId == tmdbId && r.IsRunning).Select(r => r.TorrentId).ToHashSet();
+        var downloaded = all.Where(r => r is { VideoPath: not null, ContentPath: not null }).ToLookup(r => r.TorrentId, r => r.ContentPath!);
+        return ranking.Accepted.Concat(ranking.Rejected).Select(candidate =>
+        {
+            var torrent = candidate.Torrent;
+            var isDownloading = downloading.Contains(torrent.Id);
+            var copy = copies.Find(c => downloaded[torrent.Id].Any(path => c.File == path || c.File.StartsWith(path + "/")) || IsNamedAfter(c.File, torrent.Name));
+            return new FoundRelease(candidate, isDownloading ? null : copy.Copy, isDownloading);
+        }).ToList();
     }
+
+    /// <summary>For what Hopparr did not download itself: a torrent's folder or file is named after the release.</summary>
+    private static bool IsNamedAfter(string file, string release) =>
+        file.Split('/').Append(Path.GetFileNameWithoutExtension(file)).Contains(release, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Downloads a release that the admin picked, whether or not the profile accepts it.</summary>
     public Task<MovieRequest> DownloadAsync(int tmdbId, DownloadRelease release, Caller admin, CancellationToken ct) =>
-        DownloadAsync(tmdbId, release, replaces: null, admin, ct);
+        AssignAsync(tmdbId, request => request.Download(release.TorrentId, release.Name, clock.GetUtcNow()), admin, ct);
 
-    /// <summary>
-    /// Downloads a release that takes the place of a library file once it is there. That file can be played until then.
-    /// </summary>
-    public async Task<MovieRequest> ReplaceAsync(Guid itemId, Guid versionId, DownloadRelease release, Caller admin, CancellationToken ct)
+    /// <summary>The videos of any torrent in qBittorrent, largest first.</summary>
+    public async Task<IEnumerable<TorrentFile>> GetVideosAsync(string hash, CancellationToken ct) =>
+        TorrentContent.VideosIn(await qBittorrent.GetFilesAsync(await GetTorrentAsync(hash, ct), ct));
+
+    /// <summary>Brings a file into the library as this movie, once its torrent is complete.</summary>
+    public async Task<MovieRequest> ImportAsync(int tmdbId, ImportVideo video, Caller admin, CancellationToken ct)
     {
-        var old = await library.GetAsync(itemId, ct);
-        var path = LibraryService.GetChangeable(old, versionId).Path;
-        return await DownloadAsync(await IdentifyAsync(old, ct), release, path, admin, ct);
+        var torrent = await GetTorrentAsync(video.Hash, ct);
+        if (TorrentContent.VideosIn(await qBittorrent.GetFilesAsync(torrent, ct)).All(f => f.Name != video.Path))
+            throw new ApiException(ErrorCode.InvalidInput);
+
+        var download = requests.GetActive().FirstOrDefault(r =>
+            r.Movie.TmdbId == tmdbId && r.Status == RequestStatus.Downloading && r.TorrentHash == torrent.Hash);
+        if (download is null)
+            return await AssignAsync(tmdbId, request => request.Import(torrent, video.Path, clock.GetUtcNow()), admin, ct);
+
+        await workflow.ChooseFileAsync(download.Id, torrent, video.Path, lifetime.ApplicationStopping);
+        return await StartAsync(download.Id, Task.Delay(AnswerWithin, clock, ct));
     }
 
-    /// <param name="replaces">Null leaves it as it is for an active request.</param>
-    private async Task<MovieRequest> DownloadAsync(
-        int tmdbId, DownloadRelease release, string? replaces, Caller admin, CancellationToken ct)
+    private async Task<TorrentStatus> GetTorrentAsync(string hash, CancellationToken ct) =>
+        (await qBittorrent.GetAllAsync(ct)).SingleOrDefault(t => t.Hash == hash) ?? throw new ApiException(ErrorCode.InvalidInput);
+
+    /// <param name="pick">Gives a new request its download. They are saved together, so that no search can start for it.</param>
+    private async Task<MovieRequest> AssignAsync(int tmdbId, Func<MovieRequest, MovieRequest> pick, Caller admin, CancellationToken ct)
     {
-        var request = requests.FindActive(tmdbId);
-        if (request is null)
-        {
-            var movie = (await GetMovieAsync(tmdbId, ct)).Movie;
-            if (replaces is null) await RefuseIfInLibraryAsync(movie, ct);
-            // Saved together with its release, so that no search can start for it.
-            var created = Pick(await NewRequestAsync(movie, admin, ct));
-            request = requests.CreateOrJoin(created, limit: null);
-            if (request.Id == created.Id) return await StartAsync(created.Id, Task.Delay(AnswerWithin, clock, ct));
-        }
-        if (request.Status == RequestStatus.Importing) throw new ApiException(ErrorCode.WrongStatus);
-        Save(Pick(request));
+        var movie = (await GetMovieAsync(tmdbId, ct)).Movie;
+        var isInLibrary = (await jellyfin.GetLibraryAsync(ct)).Contains(movie);
+        var request = requests.Assign(pick(await NewRequestAsync(movie, admin, ct)), isInLibrary);
         return await StartAsync(request.Id, Task.Delay(AnswerWithin, clock, ct));
-
-        MovieRequest Pick(MovieRequest r) =>
-            r.Download(release.TorrentId, release.Name, clock.GetUtcNow()) with { Replaces = replaces ?? r.Replaces };
-    }
-
-    private async Task<int> IdentifyAsync(LibraryMovieView movie, CancellationToken ct)
-    {
-        if (movie.TmdbId is { } tmdbId) return tmdbId;
-        if (movie.ImdbId is null) throw new ApiException(ErrorCode.MovieNotIdentified);
-        return await tmdb.FindAsync(movie.ImdbId, ct) ?? throw new ApiException(ErrorCode.MovieNotFound);
     }
 
     private DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
@@ -177,11 +211,6 @@ public sealed class RequestService(
     private void Save(MovieRequest request)
     {
         if (!requests.TrySave(request)) throw new ApiException(ErrorCode.WrongStatus);
-    }
-
-    private async Task RefuseIfInLibraryAsync(Movie movie, CancellationToken ct)
-    {
-        if ((await jellyfin.GetLibraryAsync(ct)).Contains(movie)) throw new RequestRefusedException(RefusalReason.AlreadyInLibrary);
     }
 
     private async Task<MovieRequest> NewRequestAsync(Movie movie, Caller caller, CancellationToken ct)

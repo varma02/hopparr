@@ -1,15 +1,16 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Hopparr.Tests;
 
 /// <summary>TMDB, Jellyfin, qBittorrent and Discord behind one HTTP handler.</summary>
-public sealed class FakeServices : HttpMessageHandler
+public sealed partial class FakeServices : HttpMessageHandler
 {
-    public const string Hash = "0123456789abcdef0123456789abcdef01234567";
-
     private readonly Dictionary<int, string> movies = [];
 
     /// <summary>The hosts that were called.</summary>
@@ -41,13 +42,19 @@ public sealed class FakeServices : HttpMessageHandler
     /// <summary>What Jellyfin was asked to scan: an endpoint per scan.</summary>
     public List<string> Scans { get; } = [];
 
-    /// <summary>qBittorrent's word for the torrent's state; null when it does not have the torrent.</summary>
-    public string? TorrentState { get; set; }
-    public string ContentPath { get; set; } = "";
+    public string DownloadsFolder { get; set; } = "";
+
+    /// <summary>What qBittorrent has, last added last. Files are deleted with their torrent.</summary>
+    public List<FakeTorrent> Torrents { get; } = [];
+
+    /// <summary>The form of every torrent that Hopparr added.</summary>
     public List<string> AddedTorrents { get; } = [];
 
-    /// <summary>Torrents that Hopparr did not add. Their files are deleted with them, as qBittorrent does.</summary>
-    public List<OtherTorrent> OtherTorrents { get; } = [];
+    /// <summary>qBittorrent does not take a new torrent before this is done.</summary>
+    public Task AddDelay { get; set; } = Task.CompletedTask;
+
+    /// <summary>The hash of a release of the <see cref="FakeSite"/>.</summary>
+    public static string HashOf(string torrentId) => Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(torrentId)));
 
     /// <param name="homeRelease">Date of the digital release; null when there is none.</param>
     /// <param name="english">Empty when TMDB has no English title.</param>
@@ -86,7 +93,7 @@ public sealed class FakeServices : HttpMessageHandler
         {
             "api.themoviedb.org" => Tmdb(uri),
             "jellyfin" => Jellyfin(request),
-            "qbittorrent" => QBittorrent(uri, body),
+            "qbittorrent" => await QBittorrentAsync(uri, body),
             "discord.com" => Discord(body),
             _ => throw new InvalidOperationException($"unexpected call to {uri}"),
         };
@@ -115,9 +122,9 @@ public sealed class FakeServices : HttpMessageHandler
             case "/Items":
                 LastItemsQuery = request.RequestUri.Query;
                 var items = Library
-                    .Select(id => new LibraryItem(Guid.NewGuid(), "In the library", ImdbId(id), $"{id}", FilesOf(id)))
+                    .Select(id => new LibraryItem(new Guid(id, 1, 0, new byte[8]), "In the library", ImdbId(id), $"{id}", FilesOf(id)))
                     .Concat(Items)
-                    .Where(i => !LastItemsQuery.Contains("&ids=") || LastItemsQuery.Contains($"&ids={i.Id:N}"))
+                    .Where(i => !LastItemsQuery.Contains("&ids=") || LastItemsQuery.Contains($"{i.Id:N}"))
                     .ToList();
                 return Text($$"""{"Items": [{{string.Join(',', items.Select(i => i.Json))}}], "TotalRecordCount": {{items.Count}}}""");
             case "/Library/VirtualFolders":
@@ -138,32 +145,43 @@ public sealed class FakeServices : HttpMessageHandler
         ? Directory.GetFiles(LibraryFolder, "*.mkv", SearchOption.AllDirectories).Where(f => f.Contains(ImdbId(id))).ToArray()
         : [];
 
-    private HttpResponseMessage QBittorrent(Uri uri, string body)
+    private async Task<HttpResponseMessage> QBittorrentAsync(Uri uri, string body)
     {
-        switch (uri.AbsolutePath)
+        switch (uri.AbsolutePath["/api/v2/torrents/".Length..])
         {
-            case "/api/v2/torrents/info" when uri.Query == "":
-                return Text($"[{string.Join(',', OtherTorrents.Select(t => t.Json))}]");
-            case "/api/v2/torrents/files":
-                return Json(OtherTorrents.Single(t => uri.Query == $"?hash={t.Hash}").Files.Select(name => new { name }));
-            case "/api/v2/torrents/delete":
-                var torrent = OtherTorrents.Single(t => body == $"hashes={t.Hash}&deleteFiles=true");
-                OtherTorrents.Remove(torrent);
-                foreach (var file in torrent.Files) File.Delete(Path.Combine(torrent.SavePath, file));
+            case "add":
+                await AddDelay;
+                AddedTorrents.Add(body);
+                var hash = HashOf(AddedId().Match(body).Groups[1].Value);
+                if (Torrents.Any(t => t.Hash == hash)) return new HttpResponseMessage(HttpStatusCode.Conflict);
+                Torrents.Add(new FakeTorrent(hash, DownloadsFolder) { IsInOrder = body.Contains("sequentialDownload") && body.Contains("firstLastPiecePrio") });
+                return Json(new { added_torrent_ids = new[] { hash } });
+            case "parseMetadata":
+                return Json(new[] { new { hash = HashOf(AddedId().Match(body).Groups[1].Value) } });
+            case "info":
+                return Text($"[{string.Join(',', Torrents.Where(t => uri.Query == "" || uri.Query.Contains(t.Hash)).Select(t => t.Json))}]");
+            case "files":
+                return Json(Torrents.Single(t => uri.Query == $"?hash={t.Hash}").Files.Select(f => new { name = f.Name, size = f.Size, progress = f.Progress }));
+            case "stop":
+                Torrents.Single(t => body == $"hashes={t.Hash}").State = "stoppedDL";
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
+            case "start":
+                Torrents.Single(t => body == $"hashes={t.Hash}").State = "downloading";
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            case "delete":
+                if (Torrents.Find(t => body == $"hashes={t.Hash}&deleteFiles=true") is { } torrent)
+                {
+                    Torrents.Remove(torrent);
+                    foreach (var file in torrent.Files) File.Delete(Path.Combine(torrent.SavePath, file.Name));
+                }
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            default:
+                throw new InvalidOperationException($"unexpected call to {uri}");
         }
-        if (uri.AbsolutePath == "/api/v2/torrents/add")
-        {
-            AddedTorrents.Add(body);
-            TorrentState = "downloading";
-            return Json(new { added_torrent_ids = new[] { Hash } });
-        }
-        if (TorrentState is null) return Text("[]");
-        return Text($$"""
-            [{"hash": "{{Hash}}", "name": "x", "save_path": "/", "state": "{{TorrentState}}", "progress": 0.25, "eta": 600, "dlspeed": 1,
-              "content_path": "{{ContentPath}}", "downloaded": 1, "seeding_time": 0, "ratio": 0}]
-            """);
     }
+
+    [GeneratedRegex(FakeSite.TorrentFile + ":([^;]*);")]
+    private static partial Regex AddedId();
 
     private HttpResponseMessage Discord(string body)
     {
@@ -209,11 +227,30 @@ public sealed record LibraryItem(Guid Id, string Title, string? Imdb, string? Tm
     });
 }
 
-/// <param name="Files">Relative to the save path.</param>
-public sealed record OtherTorrent(string Hash, string SavePath, string ContentPath, params string[] Files)
+/// <summary>A torrent in qBittorrent, downloading unless a test changes that.</summary>
+public sealed class FakeTorrent(string hash, string savePath)
 {
-    public string Json => $$"""
-        {"hash": "{{Hash}}", "name": "Torrent {{Hash}}", "save_path": "{{SavePath}}", "content_path": "{{ContentPath}}",
-         "state": "stalledUP", "progress": 1, "eta": 8640000, "dlspeed": 0, "downloaded": 1000, "seeding_time": 3600, "ratio": 0.5}
-        """;
+    public string Hash { get; } = hash;
+    public string SavePath { get; } = savePath;
+    public string Name { get; set; } = $"Torrent {hash}";
+    public string State { get; set; } = "downloading";
+    public bool IsInOrder { get; set; }
+    public long Eta { get; set; } = 600;
+    public long AddedOn { get; set; }
+
+    /// <summary>With names relative to the save path.</summary>
+    public List<(string Name, long Size, double Progress)> Files { get; } = [];
+
+    /// <summary>The torrent's own folder or file; the whole save path when it has neither.</summary>
+    private string ContentPath => Files.Select(f => f.Name.Split('/')[0]).Distinct().ToList() is [var root] ? Path.Combine(SavePath, root) : SavePath;
+
+    private bool IsComplete => State is "uploading" or "stalledUP";
+
+    public string Json => JsonSerializer.Serialize(new Dictionary<string, object>
+    {
+        ["hash"] = Hash, ["name"] = Name, ["save_path"] = SavePath, ["content_path"] = ContentPath, ["state"] = State,
+        ["progress"] = IsComplete ? 1 : 0.25, ["eta"] = IsComplete ? 8640000 : Eta, ["dlspeed"] = 1, ["downloaded"] = 1000,
+        ["seeding_time"] = 3600, ["ratio"] = 0.5, ["size"] = Files.Sum(f => f.Size), ["added_on"] = AddedOn,
+        ["seq_dl"] = IsInOrder, ["f_l_piece_prio"] = IsInOrder,
+    });
 }

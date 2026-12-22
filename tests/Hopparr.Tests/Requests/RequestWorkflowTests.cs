@@ -13,6 +13,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     private const int MovieId = 100;
     private static readonly string ImdbId = FakeServices.ImdbId(MovieId);
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RetryInterval = TimeSpan.FromHours(6.7); // 6 hours and the most jitter.
 
     private readonly TestServer server = new();
@@ -30,7 +31,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         server.Site.AddGoodRelease(ImdbId);
 
         var request = await CreateAsync();
-        Assert.Equal((RequestStatus.Downloading, "good", FakeServices.Hash), (request.Status, request.TorrentId, request.TorrentHash));
+        Assert.Equal((RequestStatus.Downloading, "good", FakeServices.HashOf("good")), (request.Status, request.TorrentId, request.TorrentHash));
         var added = Assert.Single(server.Services.AddedTorrents);
         Assert.Contains(FakeSite.TorrentFile, added);
         Assert.Contains(server.Folders.Downloads, added);
@@ -213,8 +214,8 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         Assert.Equal((first.Id, 2), (joined.Id, joined.Requesters.Count));
         Assert.Equal(1, server.Site.Searches);
 
-        server.Services.TorrentState = null;
-        for (var i = 0; i < 5; i++) await server.PassAsync(TimeSpan.FromMinutes(1));
+        server.Services.Torrents.Clear();
+        for (var i = 0; i < 2; i++) await server.PassAsync(Soon);
         Assert.Contains(@"kérte: Kovács\_Béla, Anna:", Assert.Single(await server.AlertsAsync()));
         Assert.NotEqual(RequestStatus.WaitingForApproval, (await server.Requests.CreateAsync(101, OtherUser, default)).Status);
     }
@@ -326,8 +327,8 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     {
         server.Site.AddGoodRelease(ImdbId);
         var request = await CreateAsync();
-        server.Services.ContentPath = Path.GetDirectoryName(server.Folders.AddDownload("Movie/readme.txt"))!;
-        server.Services.TorrentState = "uploading";
+        server.AddFile(server.Services.Torrents.Single(), "Movie/readme.txt");
+        FinishDownload();
         await server.PassAsync(Soon);
         await server.PassAsync(RetryInterval);
 
@@ -339,18 +340,24 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_torrent_that_stays_missing_fails_the_request()
+    public async Task A_torrent_that_is_missing_twice_in_a_row_fails_the_request()
     {
         server.Site.AddGoodRelease(ImdbId);
         var request = await CreateAsync();
-        server.Services.TorrentState = null;
-
-        await server.PassAsync(Soon);
+        var torrent = server.Services.Torrents.Single();
+        server.Services.Torrents.Clear();
+        await server.PassAsync(CheckInterval);
         Assert.Equal(RequestStatus.Downloading, Status(request));
-        for (var i = 0; i < 4; i++) await server.PassAsync(TimeSpan.FromMinutes(1));
+        server.Services.Torrents.Add(torrent); // qBittorrent was only starting.
+        await server.PassAsync(CheckInterval);
 
-        Assert.Equal(FailureReason.TorrentMissing, server.Store.Find(request.Id)!.Failure);
-        Assert.Single(await server.AlertsAsync());
+        server.Services.Torrents.Clear();
+        await server.PassAsync(CheckInterval);
+        Assert.Equal(RequestStatus.Downloading, Status(request));
+        await server.PassAsync(CheckInterval);
+        var failed = server.Store.Find(request.Id)!;
+        Assert.Equal((RequestStatus.Failed, FailureReason.TorrentMissing, null), (failed.Status, failed.Failure, failed.TorrentHash));
+        Assert.Contains("eltűnt", Assert.Single(await server.AlertsAsync()));
     }
 
     [Theory]
@@ -426,7 +433,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     public async Task A_service_that_never_answers_counts_as_unreachable()
     {
         server.Services.Silent.Add("qbittorrent");
-        var asking = server.Get<QBittorrentClient>().GetAsync([FakeServices.Hash], default);
+        var asking = server.Get<QBittorrentClient>().GetAsync(["abc"], default);
 
         server.Clock.Advance(TimeSpan.FromSeconds(20));
 
@@ -484,7 +491,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         server.Site.AddBadRelease(ImdbId);
         var request = await CreateAsync();
 
-        var rejected = Assert.Single((await server.Requests.SearchReleasesAsync(MovieId, default)).Rejected).Torrent;
+        var rejected = Assert.Single(await server.Requests.SearchReleasesAsync(MovieId, null, default)).Candidate.Torrent;
         var chosen = await server.Requests.DownloadAsync(MovieId, new DownloadRelease(rejected.Id, rejected.Name), Admin, default);
 
         Assert.Equal((request.Id, User.UserId), (chosen.Id, Assert.Single(chosen.Requesters).UserId));
@@ -524,11 +531,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
 
     private RequestStatus Status(MovieRequest request) => server.Store.Find(request.Id)!.Status;
 
-    private void FinishDownload()
-    {
-        server.Services.ContentPath = server.Folders.AddDownload("Some.Movie.2020.mkv", megabytes: 100);
-        server.Services.TorrentState = "uploading";
-    }
+    private void FinishDownload() => server.Finish(server.Services.Torrents[^1]);
 
     private static async Task RefusedAsync(RefusalReason reason, Func<Task> action) =>
         Assert.Equal(reason, (await Assert.ThrowsAsync<RequestRefusedException>(action)).Reason);

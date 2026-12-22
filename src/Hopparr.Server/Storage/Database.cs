@@ -57,6 +57,16 @@ public sealed class Database
         ALTER TABLE requests ADD COLUMN denied_at INTEGER;
         UPDATE requests SET denied_at = created_at WHERE status = 'Denied'; -- The nearest time that is known.
         """,
+        """
+        ALTER TABLE requests ADD COLUMN is_extra INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE requests ADD COLUMN video_file TEXT;
+        ALTER TABLE requests ADD COLUMN is_watchable INTEGER NOT NULL DEFAULT 0;
+        UPDATE requests SET is_extra = 1 WHERE replaces IS NOT NULL; -- What was to replace a video now comes beside it.
+        ALTER TABLE requests DROP COLUMN replaces;
+        UPDATE requests SET import_failure = 'FileSystem' WHERE import_failure = 'AlreadyInLibrary';
+        DROP INDEX one_active_request;
+        CREATE UNIQUE INDEX one_active_request ON requests (tmdb_id) WHERE status NOT IN ('Ready', 'Denied') AND is_extra = 0;
+        """,
     ];
 
     private readonly string connectionString;

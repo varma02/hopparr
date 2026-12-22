@@ -1,3 +1,6 @@
+using Hopparr.Server.Downloads;
+using Hopparr.Server.Library;
+
 namespace Hopparr.Tests.Library;
 
 /// <summary>Real downloads and library folders. Files are sparse, so "large" videos cost no disk space.</summary>
@@ -23,6 +26,17 @@ public sealed class TempFolders : IDisposable
         var path = Path.Combine(Library, relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.CreateSymbolicLink(path, target);
+    }
+
+    /// <summary>A complete torrent whose own file or folder this is.</summary>
+    public TorrentContent ReadTorrent(string name, string? chosen = null) => TorrentContent.Read(FilesOf(name), chosen);
+
+    public List<TorrentFile> FilesOf(string name)
+    {
+        var path = Path.Combine(Downloads, name);
+        return (File.Exists(path) ? [path] : Directory.GetFiles(path, "*", SearchOption.AllDirectories))
+            .Select(f => new TorrentFile(Path.GetRelativePath(Downloads, f), f, new FileInfo(f).Length, 1))
+            .ToList();
     }
 
     /// <summary>Every file in the library, relative to it.</summary>
