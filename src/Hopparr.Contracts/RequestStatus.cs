@@ -1,6 +1,9 @@
+using System.Text.Json.Serialization;
+
 namespace Hopparr.Contracts;
 
 /// <summary>The single state of a request. UI text, alerts and retries all derive from it.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RequestStatus>))]
 public enum RequestStatus
 {
     WaitingForApproval,

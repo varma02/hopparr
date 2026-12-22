@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Hopparr.Contracts/Hopparr.Contracts.csproj" />
+    <Project Path="src/Hopparr.Plugin/Hopparr.Plugin.csproj" />
     <Project Path="src/Hopparr.Server/Hopparr.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">

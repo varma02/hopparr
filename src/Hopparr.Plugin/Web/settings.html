@@ -1,0 +1,22 @@
+<div id="hopparrSettingsPage" data-role="page" class="page type-interior pluginConfigurationPage"
+     data-title="Hopparr" data-controller="__plugin/hopparr-settings.js" data-require="emby-input,emby-button">
+    <div class="content-primary">
+        <form>
+            <h2 class="sectionTitle">Hopparr</h2>
+            <p id="hopparrScriptMissing" class="infoBanner hide" data-text="scriptMissing"></p>
+            <div class="inputContainer">
+                <label class="inputLabel" for="hopparrUrl" data-text="containerUrl"></label>
+                <input is="emby-input" id="hopparrUrl" type="url" required />
+                <div class="fieldDescription" data-text="containerUrlHelp"></div>
+            </div>
+            <div class="inputContainer">
+                <label class="inputLabel" for="hopparrSecret" data-text="secret"></label>
+                <input is="emby-input" id="hopparrSecret" type="password" autocomplete="new-password" required />
+                <div class="fieldDescription" data-text="secretHelp"></div>
+            </div>
+            <button is="emby-button" type="submit" class="raised button-submit block"><span data-text="save"></span></button>
+            <button is="emby-button" type="button" id="hopparrTest" class="raised block"><span data-text="test"></span></button>
+            <p id="hopparrTestResult" role="status"></p>
+        </form>
+    </div>
+</div>

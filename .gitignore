@@ -14,3 +14,5 @@ node_modules/
 *.db
 *.db-shm
 *.db-wal
+/dev/.run/
+/dev/screenshots/

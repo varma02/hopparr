@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Version>0.1.0.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- Jellyfin provides these at run time. -->
+    <PackageReference Include="Jellyfin.Controller" Version="12.4.0" ExcludeAssets="runtime" />
+    <PackageReference Include="Jellyfin.Model" Version="12.4.0" ExcludeAssets="runtime" />
+    <ProjectReference Include="../Hopparr.Contracts/Hopparr.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Web/settings.html" LogicalName="settings.html" />
+    <!-- Compiled from Web/*.ts by build-plugin.sh. -->
+    <EmbeddedResource Include="obj/web/*.js" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="RequireScripts" BeforeTargets="PrepareForPublish">
+    <Error Condition="!Exists('obj/web/main.js')" Text="The web scripts are not compiled. Use build-plugin.sh to build the plugin." />
+  </Target>
+</Project>
