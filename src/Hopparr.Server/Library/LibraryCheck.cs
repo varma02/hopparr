@@ -1,7 +1,5 @@
 namespace Hopparr.Server.Library;
 
-public enum LibraryCheckStatus { Ok, Missing, DownloadsNotReadable, CannotLink }
-
 /// <param name="Detail">What went wrong, for the admin. Null when all is well.</param>
 public sealed record LibraryCheck(LibraryCheckStatus Status, string? Detail)
 {

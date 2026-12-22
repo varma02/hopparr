@@ -1,4 +1,4 @@
-namespace Hopparr.Server.Releases;
+namespace Hopparr.Contracts;
 
 /// <summary>What Hopparr may pick by itself. Edited in the admin panel and stored as JSON.</summary>
 /// <param name="Qualities">Best first. A quality that is not listed is not allowed.</param>

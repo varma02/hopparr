@@ -1,15 +1,7 @@
-using System.Text.Json.Serialization;
 using Hopparr.Server.Sites;
 using SortKey = (bool IsLastResort, int LanguageTier, int Quality, int MissingPreferredWords, int NotProper, int NegativeSeeders);
 
 namespace Hopparr.Server.Releases;
-
-[JsonConverter(typeof(JsonStringEnumConverter<RejectionReason>))]
-public enum RejectionReason
-{
-    WrongMovie, ExtrasOnly, QualityUnknown, QualityNotAllowed, TooSmall, TooLarge, TooFewSeeders, BlockedWord,
-    LanguageNotAccepted,
-}
 
 /// <param name="LanguageTier">Index in the profile's language tiers; null when none fits.</param>
 /// <param name="Rejections">Empty when the release may be picked automatically.</param>
@@ -126,7 +118,7 @@ public static class ReleaseRanker
 
         int TierOf(Func<string, bool> hasAudio, Func<string, bool> hasSubtitles) => IndexOf(
             profile.LanguageTiers,
-            t => t.Audio.All(l => hasAudio(l == Releases.LanguageTier.Original ? originalLanguage : l))
+            t => t.Audio.All(l => hasAudio(l == Contracts.LanguageTier.Original ? originalLanguage : l))
                 && t.Subtitles.All(hasSubtitles));
     }
 

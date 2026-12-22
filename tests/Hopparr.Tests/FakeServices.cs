@@ -1,0 +1,125 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text.Json;
+
+namespace Hopparr.Tests;
+
+/// <summary>TMDB, Jellyfin, qBittorrent and Discord behind one HTTP handler.</summary>
+public sealed class FakeServices : HttpMessageHandler
+{
+    public const string Hash = "0123456789abcdef0123456789abcdef01234567";
+
+    private readonly Dictionary<int, string> movies = [];
+
+    /// <summary>The hosts that were called.</summary>
+    public ConcurrentQueue<string> Calls { get; } = [];
+
+    /// <summary>Hosts that do not answer.</summary>
+    public HashSet<string> Down { get; } = [];
+
+    public ConcurrentQueue<string> DiscordMessages { get; } = [];
+
+    /// <summary>Given instead of accepting a message.</summary>
+    public ConcurrentQueue<HttpResponseMessage> DiscordRefusals { get; } = [];
+
+    /// <summary>The TMDB IDs Jellyfin has.</summary>
+    public HashSet<int> Library { get; } = [];
+    public List<string> ReportedFolders { get; } = [];
+
+    /// <summary>qBittorrent's word for the torrent's state; null when it does not have the torrent.</summary>
+    public string? TorrentState { get; set; }
+    public string ContentPath { get; set; } = "";
+    public List<string> AddedTorrents { get; } = [];
+
+    /// <param name="homeRelease">Date of the digital release; null when there is none.</param>
+    /// <param name="english">Empty when TMDB has no English title.</param>
+    public void AddMovie(
+        int id, string hungarian, string english = "Iron Meadow", string cinema = "2020-01-01", string? homeRelease = "2020-06-01") =>
+        AddMovieJson(id, $$$"""
+            {
+              "id": {{{id}}}, "imdb_id": "{{{ImdbId(id)}}}", "title": "{{{hungarian}}}", "original_title": "Eredeti cím",
+              "original_language": "en", "release_date": "{{{cinema}}}", "runtime": 100, "poster_path": "/poster.jpg", "overview": "",
+              "release_dates": {"results": [{"iso_3166_1": "US", "release_dates": [
+                {"release_date": "{{{cinema}}}T00:00:00.000Z", "type": 3}
+                {{{(homeRelease is null ? "" : $$""", {"release_date": "{{homeRelease}}T00:00:00.000Z", "type": 4}""")}}}
+              ]}]},
+              "watch/providers": {"results": {}},
+              "translations": {"translations": [
+                {"iso_639_1": "hu", "iso_3166_1": "HU", "data": {"title": "{{{hungarian}}}"}},
+                {"iso_639_1": "en", "iso_3166_1": "US", "data": {"title": "{{{english}}}"}}
+              ]}
+            }
+            """);
+
+    public void AddMovieJson(int id, string json) => movies[id] = json;
+
+    public static string ImdbId(int tmdbId) => $"tt{tmdbId:D7}";
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var uri = request.RequestUri!;
+        Calls.Enqueue(uri.Host);
+        if (Down.Contains(uri.Host)) throw new HttpRequestException("connection refused");
+
+        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+        return uri.Host switch
+        {
+            "api.themoviedb.org" => Tmdb(uri),
+            "jellyfin" => Jellyfin(request, body),
+            "qbittorrent" => QBittorrent(uri, body),
+            "discord" => Discord(body),
+            _ => throw new InvalidOperationException($"unexpected call to {uri}"),
+        };
+    }
+
+    private HttpResponseMessage Tmdb(Uri uri)
+    {
+        if (uri.AbsolutePath == "/3/search/movie")
+            return Text($$"""{"results": [{{string.Join(',', movies.Values)}}]}""");
+        return movies.TryGetValue(int.Parse(uri.Segments[^1]), out var movie)
+            ? Text(movie)
+            : new HttpResponseMessage(HttpStatusCode.NotFound);
+    }
+
+    private HttpResponseMessage Jellyfin(HttpRequestMessage request, string body)
+    {
+        if (request.Headers.Authorization?.ToString() != "MediaBrowser Token=\"jellyfin-key\"")
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        switch (request.RequestUri!.AbsolutePath)
+        {
+            case "/Items":
+                return Json(new { Items = Library.Select(id => new { ProviderIds = new { Tmdb = id.ToString() } }) });
+            case "/Library/Media/Updated":
+                ReportedFolders.Add(JsonDocument.Parse(body).RootElement.GetProperty("Updates")[0].GetProperty("Path").GetString()!);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            default:
+                return Json(new { Name = "Kovács_Béla" });
+        }
+    }
+
+    private HttpResponseMessage QBittorrent(Uri uri, string body)
+    {
+        if (uri.AbsolutePath == "/api/v2/torrents/add")
+        {
+            AddedTorrents.Add(body);
+            TorrentState = "downloading";
+            return Json(new { added_torrent_ids = new[] { Hash } });
+        }
+        if (TorrentState is null) return Text("[]");
+        return Text($$"""
+            [{"hash": "{{Hash}}", "state": "{{TorrentState}}", "progress": 0.25, "eta": 600, "dlspeed": 1,
+              "content_path": "{{ContentPath}}", "downloaded": 1, "seeding_time": 0, "ratio": 0}]
+            """);
+    }
+
+    private HttpResponseMessage Discord(string body)
+    {
+        if (DiscordRefusals.TryDequeue(out var refusal)) return refusal;
+        DiscordMessages.Enqueue(body);
+        return new HttpResponseMessage(HttpStatusCode.NoContent);
+    }
+
+    private static HttpResponseMessage Json(object value) => Text(JsonSerializer.Serialize(value));
+
+    private static HttpResponseMessage Text(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
+}

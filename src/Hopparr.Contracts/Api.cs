@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Hopparr.Contracts;
 
 /// <summary>Headers the plugin sets on every call to the container. The browser never talks to the container.</summary>
@@ -9,6 +11,7 @@ public static class HopparrHeaders
 }
 
 /// <summary>GET /api/search?q=...&amp;lang=hu returns a list of these: released movies that are not in the library.</summary>
+/// <remarks>Every endpoint that returns titles takes lang=hu or lang=en; without it they are English.</remarks>
 /// <param name="Request">The current request for this movie, if anyone made one.</param>
 public sealed record MovieResult(
     int TmdbId,
@@ -20,10 +23,22 @@ public sealed record MovieResult(
     string? PosterUrl,
     RequestView? Request);
 
-/// <summary>POST /api/requests. Answers within about 5 seconds, with whatever status was reached by then.</summary>
+/// <summary>POST /api/requests?lang=hu. Answers with a <see cref="RequestView"/>, within about 5 seconds, with whatever status was reached by then.</summary>
 public sealed record CreateRequest(int TmdbId);
 
-/// <summary>GET /api/requests returns the calling user's requests; GET /api/requests/{id} returns one.</summary>
+/// <summary>The body of a 409 answer when a movie cannot be requested.</summary>
+public sealed record RequestRefusal(RefusalReason Reason);
+
+[JsonConverter(typeof(JsonStringEnumConverter<RefusalReason>))]
+public enum RefusalReason
+{
+    /// <summary>Not out digitally, on a streaming platform or on disc yet.</summary>
+    NotReleased,
+    AlreadyInLibrary,
+    UserBlocked,
+}
+
+/// <summary>GET /api/requests?lang=hu returns the calling user's requests, newest first; GET /api/requests/{id} returns one.</summary>
 /// <param name="Progress">0 to 1 while downloading.</param>
 /// <param name="EtaSeconds">Null while the download has no stable speed yet.</param>
 public sealed record RequestView(

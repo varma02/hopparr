@@ -11,6 +11,9 @@ public interface ITorrentSite
     /// <summary>Reads the uploader's NFO or tech info. Null when the torrent has none that can be read.</summary>
     Task<TechInfo?> GetTechInfoAsync(string torrentId, CancellationToken ct);
 
+    /// <summary>The torrent's page for an admin to open. Holds nothing secret.</summary>
+    Uri DetailsUrl(string torrentId);
+
     Task<byte[]> DownloadTorrentAsync(string torrentId, CancellationToken ct);
 
     /// <summary>Starts a new session. Never called automatically after a <see cref="SiteLoginRejectedException"/>.</summary>

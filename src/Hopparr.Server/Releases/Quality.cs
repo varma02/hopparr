@@ -1,24 +1,4 @@
-using System.Text.Json.Serialization;
-
 namespace Hopparr.Server.Releases;
-
-/// <summary>Source and resolution together, like Radarr's quality list. Stored by name in profiles.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<Quality>))]
-public enum Quality
-{
-    Unknown,
-    Workprint, Cam, Telesync, Telecine, Screener,
-    /// <summary>Any encode below 720p, whatever its source.</summary>
-    Sd,
-    DvdDisc,
-    Hdtv720, Hdtv1080, Hdtv2160,
-    WebRip720, WebRip1080, WebRip2160,
-    WebDl720, WebDl1080, WebDl2160,
-    BluRay720, BluRay1080, BluRay2160,
-    Remux1080, Remux2160,
-    /// <summary>A Blu-ray folder structure (BD25, BD50...), untouched or re-encoded.</summary>
-    BluRayDisc,
-}
 
 public enum ReleaseSource
 {

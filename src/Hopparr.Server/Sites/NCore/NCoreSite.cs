@@ -67,6 +67,8 @@ public sealed class NCoreSite : ITorrentSite
         return NCorePages.NfoText(fragment) is { } text ? TechInfoParser.Parse(text) : null;
     }
 
+    public Uri DetailsUrl(string torrentId) => new(BaseUri, $"torrents.php?action=details&id={torrentId}");
+
     public async Task<byte[]> DownloadTorrentAsync(string torrentId, CancellationToken ct)
     {
         if (_passkey is null)
