@@ -59,7 +59,7 @@ async function openRequest(request: RequestView) {
             return;
         }
         const movie = await getMovie(request.tmdbId, language());
-        // The answer only has an active request. One that was denied is shown too, with the reason.
+        // The answer lacks a denied request once the movie can be requested again. It is still shown, with the reason.
         openMovieDialog({ ...movie, request: movie.request ?? (request.status === 'Denied' ? request : null) });
     } catch {
         Dashboard.alert(text('unavailable'));

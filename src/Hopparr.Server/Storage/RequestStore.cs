@@ -40,7 +40,7 @@ public sealed class RequestStore(Database database, AlertText alertText)
             """
             INSERT INTO requests VALUES ($id, $version, $tmdb, $movie, $created, $status, $next, $problems,
                 $torrent, $torrentName, $hash, $content, $libraryScan, $fullScan, $failure, $importFailure, $detail,
-                $replaces, $video, $denial)
+                $replaces, $video, $denial, $deniedAt)
             """,
             [
                 ("$tmdb", request.Movie.TmdbId), ("$movie", JsonSerializer.Serialize(request.Movie)),
@@ -69,6 +69,9 @@ public sealed class RequestStore(Database database, AlertText alertText)
 
     public IReadOnlyList<MovieRequest> GetActive() => Read($"WHERE {Active}");
 
+    /// <summary>The newest request for each movie. An active one is always the newest.</summary>
+    public IReadOnlyList<MovieRequest> GetLatest() => Read("WHERE requests.rowid IN (SELECT max(rowid) FROM requests GROUP BY tmdb_id)");
+
     public IReadOnlyList<MovieRequest> GetAll() => Read("ORDER BY created_at DESC");
 
     public IReadOnlyList<MovieRequest> GetByUser(Guid userId) =>
@@ -93,7 +96,7 @@ public sealed class RequestStore(Database database, AlertText alertText)
             torrent_id = $torrent, torrent_name = $torrentName, torrent_hash = $hash, content_path = $content,
             library_scan_at = $libraryScan, full_scan_at = $fullScan, failure = $failure,
             import_failure = $importFailure, failure_detail = $detail, replaces = $replaces, video_path = $video,
-            denial_reason = $denial
+            denial_reason = $denial, denied_at = $deniedAt
         WHERE id = $id AND version = $version
         """,
         Progress(request)) == 1;
@@ -106,7 +109,7 @@ public sealed class RequestStore(Database database, AlertText alertText)
         ("$hash", request.TorrentHash), ("$content", request.ContentPath), ("$libraryScan", request.LibraryScanAt),
         ("$fullScan", request.FullScanAt), ("$failure", request.Failure), ("$importFailure", request.ImportFailure),
         ("$detail", request.FailureDetail), ("$replaces", request.Replaces), ("$video", request.VideoPath),
-        ("$denial", request.DenialReason),
+        ("$denial", request.DenialReason), ("$deniedAt", request.DeniedAt),
     ];
 
     private List<MovieRequest> Read(string filter, params (string, object?)[] parameters)
@@ -152,6 +155,7 @@ public sealed class RequestStore(Database database, AlertText alertText)
                 Replaces = Text("replaces"),
                 VideoPath = Text("video_path"),
                 DenialReason = Text("denial_reason"),
+                DeniedAt = Time("denied_at"),
             };
 
             string? Text(string column) => row[column] as string;

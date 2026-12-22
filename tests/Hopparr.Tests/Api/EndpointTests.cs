@@ -193,7 +193,7 @@ public sealed class EndpointTests : IAsyncLifetime
             MinSeeders: 3,
             PreferredWords: ["atmos"],
             BlockedWords: ["cam"]);
-        var changed = new ServerSettings(profile, new RequestLimit(5, 7), RetryHours: 2, AlertLanguage: "en");
+        var changed = new ServerSettings(profile, new RequestLimit(5, 7), RetryHours: 2, AlertLanguage: "en", DenialDays: null);
         await ReadAsync<ServerSettings>(await client.PutAsJsonAsync("/api/admin/settings", changed));
         Assert.Equal(
             JsonSerializer.Serialize(changed),
@@ -203,6 +203,8 @@ public sealed class EndpointTests : IAsyncLifetime
             await client.PutAsJsonAsync("/api/admin/settings", changed with { RetryHours = 0 }));
         await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
             await client.PutAsJsonAsync("/api/admin/settings", changed with { AlertLanguage = "xx" }));
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
+            await client.PutAsJsonAsync("/api/admin/settings", changed with { DenialDays = -1 }));
 
         await client.PostAsync("/api/admin/discord/test", null);
         Assert.Contains("messages work", Assert.Single(server.Services.DiscordMessages));
@@ -223,6 +225,15 @@ public sealed class EndpointTests : IAsyncLifetime
         Assert.Equal((RequestStatus.Denied, "Túl <b>hosszú</b>"), (denied.Request.Status, denied.Request.DenialReason));
         Assert.Equal("Túl <b>hosszú</b>", Assert.Single((await user.GetFromJsonAsync<RequestView[]>("/api/requests"))!).DenialReason);
         Assert.Null((await other.GetFromJsonAsync<RequestView>($"/api/requests/{created.Id}"))!.DenialReason);
+
+        // Everyone sees that it can't be requested, and until when.
+        var found = Assert.Single((await other.GetFromJsonAsync<MovieResult[]>("/api/search?q=a"))!).Request;
+        Assert.Equal((created.Id, new RequestBlock(server.Clock.GetUtcNow().AddDays(90)), null), (found!.Id, found.Block, found.DenialReason));
+        var refused = await other.PostAsJsonAsync("/api/requests", new CreateRequest(MovieId));
+        Assert.Equal((HttpStatusCode.Conflict, new RequestRefusal(RefusalReason.Denied)),
+            (refused.StatusCode, await refused.Content.ReadFromJsonAsync<RequestRefusal>()));
+        await admin.PutAsJsonAsync("/api/admin/settings", ServerSettings.Default with { DenialDays = 0 });
+        Assert.Null(Assert.Single((await other.GetFromJsonAsync<MovieResult[]>("/api/search?q=a"))!).Request);
     }
 
     [Fact]

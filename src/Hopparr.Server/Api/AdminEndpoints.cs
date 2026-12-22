@@ -10,6 +10,9 @@ namespace Hopparr.Server.Api;
 
 public static class AdminEndpoints
 {
+    /// <summary>A century, which keeps the dates calculated from it valid.</summary>
+    private const int MaxDenialDays = 36_500;
+
     public static void MapAdminEndpoints(this IEndpointRouteBuilder api)
     {
         var admin = api.MapGroup("/admin").AddEndpointFilter(async (context, next) =>
@@ -41,7 +44,7 @@ public static class AdminEndpoints
         admin.MapPut("/settings", (ServerSettings body, SettingsStore settings) =>
         {
             if (body.RetryHours < 1 || !IsValid(body.GlobalLimit) || !IsValid(body.Profile)
-                || !AlertText.Languages.Contains(body.AlertLanguage))
+                || !AlertText.Languages.Contains(body.AlertLanguage) || body.DenialDays is < 0 or > MaxDenialDays)
                 throw new ApiException(ErrorCode.InvalidInput);
             settings.Save(body);
             return settings.Get();

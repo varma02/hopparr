@@ -47,11 +47,23 @@ public sealed class RequestService(
             return found is null ? [] : [(found.ShowIn(language), found)];
         }
         var hits = await tmdb.SearchAsync(query, language, ct);
-        return hits.Zip(await Task.WhenAll(hits.Select(hit => tmdb.GetMovieAsync(hit.TmdbId, ct))));
+        return hits
+            .Zip(await Task.WhenAll(hits.Select(hit => tmdb.GetMovieAsync(hit.TmdbId, ct))), (hit, details) => (Hit: hit, Details: details))
+            .Where(pair => pair.Details is not { IsErotic: true });
     }
 
     public async Task<MovieDetails> GetMovieAsync(int tmdbId, CancellationToken ct) =>
         await tmdb.GetMovieAsync(tmdbId, ct) ?? throw new ApiException(ErrorCode.MovieNotFound);
+
+    /// <summary>For each of these movies the request that a new one would join, or the denied one that forbids a new one.</summary>
+    public IReadOnlyList<MovieRequest> GetCurrent(IReadOnlySet<int> tmdbIds)
+    {
+        var now = clock.GetUtcNow();
+        var denialDays = settings.Get().DenialDays;
+        return requests.GetLatest()
+            .Where(r => tmdbIds.Contains(r.Movie.TmdbId) && (r.IsActive || r.BlockAt(now, denialDays) is not null))
+            .ToList();
+    }
 
     /// <summary>Joins the movie's active request if there is one.</summary>
     public async Task<MovieRequest> CreateAsync(int tmdbId, Caller caller, CancellationToken ct)
@@ -61,6 +73,7 @@ public sealed class RequestService(
         var details = await GetMovieAsync(tmdbId, ct);
         if (!details.IsReleased(Today)) throw new RequestRefusedException(RefusalReason.NotReleased);
         await RefuseIfInLibraryAsync(details.Movie, ct);
+        if (GetCurrent(new HashSet<int> { tmdbId }) is [{ IsActive: false }]) throw new RequestRefusedException(RefusalReason.Denied);
 
         var request = requests.CreateOrJoin(await NewRequestAsync(details.Movie, caller, ct), limit);
         return await StartAsync(request.Id, answerTime);
@@ -85,6 +98,7 @@ public sealed class RequestService(
         {
             Status = RequestStatus.Denied, NextStepAt = null, Failure = null, ImportFailure = null, FailureDetail = null,
             DenialReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
+            DeniedAt = clock.GetUtcNow(),
         });
         return Get(id);
     }

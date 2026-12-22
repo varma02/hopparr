@@ -35,13 +35,15 @@ public sealed record Language(string Locale)
 /// <param name="FirstHomeRelease">The first digital or disc release in any country, also when it is in the future.</param>
 /// <param name="IsStreaming">A streaming platform, shop or rental lists it in some country.</param>
 /// <param name="FirstCinemaRelease">Falls back to TMDB's main release date when no country has a cinema date.</param>
+/// <param name="IsErotic">What TMDB does not mark as adult, although nobody expects it among the search results.</param>
 public sealed record MovieDetails(
     Movie Movie,
     DateOnly? FirstHomeRelease,
     bool IsStreaming,
     DateOnly FirstCinemaRelease,
     string? HungarianOverview,
-    string? EnglishOverview)
+    string? EnglishOverview,
+    bool IsErotic)
 {
     public MovieHit ShowIn(Language language) => new(
         Movie.TmdbId, Movie.TitleIn(language), language == Language.Hungarian ? HungarianOverview : EnglishOverview, Movie.PosterUrl);

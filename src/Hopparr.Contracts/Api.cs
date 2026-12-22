@@ -15,7 +15,10 @@ public static class HopparrHeaders
 /// as the query finds that movie. GET /api/movies/{tmdbId}?lang=hu returns any one movie.
 /// </summary>
 /// <remarks>Every endpoint that returns titles takes lang=hu or lang=en; without it they are English.</remarks>
-/// <param name="Request">The active request for this movie, if anyone made one. It is not mine when the user could still join it.</param>
+/// <param name="Request">
+/// The active request for this movie, if anyone made one; it is not mine when the user could still join it. Or the denied one
+/// that keeps the movie from being requested.
+/// </param>
 public sealed record MovieResult(
     int TmdbId,
     string? ImdbId,
@@ -39,6 +42,8 @@ public enum RefusalReason
     NotReleased,
     AlreadyInLibrary,
     UserBlocked,
+    /// <summary>An admin denied it, and the time set for that is not over.</summary>
+    Denied,
 }
 
 /// <summary>GET /api/requests?lang=hu returns the requests the calling user made or joined, newest first; GET /api/requests/{id} returns any one.</summary>
@@ -46,6 +51,7 @@ public enum RefusalReason
 /// <param name="EtaSeconds">Null while the download has no stable speed yet.</param>
 /// <param name="IsMine">Whether the calling user made or joined it. Who else did is only shown to admins.</param>
 /// <param name="DenialReason">What the admin wrote when denying it, if anything. Only for its requesters and admins.</param>
+/// <param name="Block">Set while the movie can't be requested because this request was denied.</param>
 public sealed record RequestView(
     Guid Id,
     int TmdbId,
@@ -58,4 +64,8 @@ public sealed record RequestView(
     long? EtaSeconds,
     DateTimeOffset CreatedAt,
     bool IsMine,
-    string? DenialReason);
+    string? DenialReason,
+    RequestBlock? Block);
+
+/// <param name="Until">Null means forever.</param>
+public sealed record RequestBlock(DateTimeOffset? Until);

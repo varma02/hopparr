@@ -25,7 +25,7 @@ public sealed class TmdbClientTests
     public void Released_means_at_home_or_a_year_after_the_cinema(string? home, bool isStreaming, string cinema, bool expected)
     {
         var movie = new Movie(1, null, "a", "b", "c", "en", 2025, null, null);
-        var details = new MovieDetails(movie, home is null ? null : DateOnly.Parse(home), isStreaming, DateOnly.Parse(cinema), null, null);
+        var details = new MovieDetails(movie, home is null ? null : DateOnly.Parse(home), isStreaming, DateOnly.Parse(cinema), null, null, IsErotic: false);
 
         Assert.Equal(expected, details.IsReleased(Today));
     }
@@ -41,7 +41,7 @@ public sealed class TmdbClientTests
         Assert.Equal(
             new MovieDetails(
                 new Movie(7, "tt0000007", "Vasrét", "Iron Meadow", "Eredeti cím", "en", 2025, 100, "https://image.tmdb.org/t/p/w342/poster.jpg"),
-                new DateOnly(2025, 5, 1), IsStreaming: false, new DateOnly(2025, 3, 1), HungarianOverview: null, EnglishOverview: "In English."),
+                new DateOnly(2025, 5, 1), IsStreaming: false, new DateOnly(2025, 3, 1), HungarianOverview: null, EnglishOverview: "In English.", IsErotic: false),
             details);
         Assert.Single(services.Calls);
         Assert.Null(await client.GetMovieAsync(8, default));
@@ -75,9 +75,10 @@ public sealed class TmdbClientTests
     public async Task Reads_real_answers(
         int id, string imdbId, string title, string original, string language, int year, string? home, string cinema)
     {
-        // The samples were saved without the translations that Hopparr also asks for.
+        // The samples were saved without the translations and keywords that Hopparr also asks for.
         var sample = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(SampleDirectory(), $"movie-{id}-hu.json")))!;
         sample["translations"] = JsonNode.Parse("""{"translations": []}""");
+        sample["keywords"] = JsonNode.Parse("""{"keywords": []}""");
         services.AddMovieJson(id, sample.ToJsonString());
 
         var details = (await client.GetMovieAsync(id, default))!;
@@ -90,6 +91,21 @@ public sealed class TmdbClientTests
         Assert.True(details.IsStreaming);
         // Without its one listing, "A tanú" still counts, because its cinema release is long ago.
         Assert.True((details with { IsStreaming = false }).IsReleased(Today));
+    }
+
+    [Theory]
+    [InlineData(155477, 16, true)]
+    [InlineData(155477, 50, false)]  // Well known, like Nymphomaniac.
+    [InlineData(445, 16, false)]     // "pornography" is also on films about it.
+    public async Task Obscure_softcore_films_count_as_erotic(int keyword, int votes, bool expected)
+    {
+        services.AddMovie(7, "Vasrét");
+        var answer = JsonNode.Parse(await new HttpClient(services).GetStringAsync("https://api.themoviedb.org/3/movie/7?"))!;
+        answer["vote_count"] = votes;
+        answer["keywords"] = JsonNode.Parse($$"""{"keywords": [{"id": 9951, "name": "alien"}, {"id": {{keyword}}, "name": "x"}]}""");
+        services.AddMovieJson(7, answer.ToJsonString());
+
+        Assert.Equal(expected, (await client.GetMovieAsync(7, default))!.IsErotic);
     }
 
     [Theory]

@@ -97,7 +97,12 @@ public sealed record DownloadRelease(string TorrentId, string Name);
 /// <param name="GlobalLimit">For users without their own setting; null means unlimited.</param>
 /// <param name="RetryHours">How long to wait before searching again for a movie that was not found.</param>
 /// <param name="AlertLanguage">Of the Discord messages: the name of one of the files in translations/.</param>
-public sealed record ServerSettings(QualityProfile Profile, RequestLimit? GlobalLimit, int RetryHours, string AlertLanguage = "hu")
+/// <param name="DenialDays">
+/// For how long nobody can request a movie after a request for it was denied; null means forever. It also applies to earlier
+/// denials. An admin can still download the movie.
+/// </param>
+public sealed record ServerSettings(
+    QualityProfile Profile, RequestLimit? GlobalLimit, int RetryHours, string AlertLanguage = "hu", int? DenialDays = 90)
 {
     public static ServerSettings Default { get; } = new(QualityProfile.Default, GlobalLimit: null, RetryHours: 6);
 }

@@ -56,7 +56,7 @@ public sealed class FakeServices : HttpMessageHandler
         AddMovieJson(id, $$$"""
             {
               "id": {{{id}}}, "imdb_id": "{{{ImdbId(id)}}}", "title": "{{{hungarian}}}", "original_title": "Eredeti cím",
-              "original_language": "en", "release_date": "{{{cinema}}}", "runtime": 100, "poster_path": "/poster.jpg", "overview": "",
+              "original_language": "en", "release_date": "{{{cinema}}}", "runtime": 100, "poster_path": "/poster.jpg", "overview": "", "vote_count": 10, "keywords": {"keywords": []},
               "release_dates": {"results": [{"iso_3166_1": "US", "release_dates": [
                 {"release_date": "{{{cinema}}}T00:00:00.000Z", "type": 3}
                 {{{(homeRelease is null ? "" : $$""", {"release_date": "{{homeRelease}}T00:00:00.000Z", "type": 4}""")}}}

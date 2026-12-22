@@ -1,6 +1,7 @@
 import type { RequestStatus, RequestView } from '../api';
 import { element } from '../dom';
 import { duration } from '../duration';
+import { blockText } from '../requestStatus';
 import { fill, language, text } from '../texts';
 import { type AdminRequestView, explain, get, post } from './api';
 import { actionButton, field, type Section, textarea } from './forms';
@@ -83,6 +84,7 @@ export function requestsSection(searchManually: (movie: MovieToFind) => void, sh
                     fact('person', `${texts().requestedBy} ${view.requesters.map(requester => requester.userName).join(', ')} · ${requestedAt}`),
                     ...view.torrentName ? [fact('insert_drive_file', view.torrentName)] : [],
                     ...request.denialReason ? [fact('comment', `${texts().deniedBecause} ${request.denialReason}`)] : [],
+                    ...request.block ? [fact('block', blockText(request.block))] : [],
                     ...view.replaces ? [fact('swap_horiz', `${texts().replaces} ${view.replaces}`)] : [])),
             element('div', 'hopparrButtons', ...buttons));
     };

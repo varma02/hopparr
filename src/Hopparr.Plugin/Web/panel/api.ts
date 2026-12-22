@@ -100,6 +100,8 @@ export interface ServerSettings {
     retryHours: number;
     /** Of the Discord messages. */
     alertLanguage: string;
+    /** For how long nobody can request a denied movie; null means forever. */
+    denialDays: number | null;
 }
 
 export type UserLimitMode = 'Global' | 'Custom' | 'Unlimited' | 'Blocked';

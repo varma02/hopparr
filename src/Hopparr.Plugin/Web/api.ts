@@ -17,9 +17,11 @@ export interface RequestView {
     /** False when only other users requested it. */
     isMine: boolean;
     denialReason: string | null;
+    /** Set while the movie can't be requested because this request was denied; forever when "until" is null. */
+    block: { until: string | null } | null;
 }
 
-export type RefusalReason = 'NotReleased' | 'AlreadyInLibrary' | 'UserBlocked';
+export type RefusalReason = 'NotReleased' | 'AlreadyInLibrary' | 'UserBlocked' | 'Denied';
 
 export interface RequestRefusal {
     reason: RefusalReason;

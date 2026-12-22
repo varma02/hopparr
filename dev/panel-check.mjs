@@ -89,6 +89,17 @@ async function desktopEnglish() {
     await field(page, 'Search again after this many hours').fill('12');
     await button(formOf(page, 'Automatic search'), 'Save').click();
     await toast(page, 'retry interval saved', 'Saved.');
+    const denial = field(page, 'Can\'t be requested for this many days');
+    check('denied movies: three months at first', await denial.inputValue() === '90');
+    const denialDays = async () => JSON.parse((await api(page, 'Hopparr/Admin/settings')).body).denialDays;
+    for (const [typed, stored] of [['', null], ['30', 30]]) {
+        await page.evaluate(() => { window.toasts.length = 0; });
+        await denial.fill(typed);
+        await button(formOf(page, 'Denied movies'), 'Save').click();
+        await toast(page, `denied movies "${typed}" saved`, 'Saved.');
+        check(`stored as ${stored}`, await denialDays() === stored);
+    }
+    await shot(page, 'panel-settings-denied-en');
     await button(formOf(page, 'Discord'), 'Remove the webhook').click();
     await button(modal(page), 'Cancel').click();
     await modal(page).waitFor({ state: 'detached' });
@@ -122,6 +133,7 @@ async function desktopEnglish() {
     await button(modal(page), 'Deny').click();
     await modal(page).waitFor({ state: 'detached' });
     await appears('denied', row(page, 'Last Tram Home').getByText('Denied', { exact: true }));
+    await appears('until when it can\'t be requested', row(page, 'Last Tram Home').getByText('Can be requested again from'));
     await appears('with the reason, as text', row(page, 'Last Tram Home').getByText('Reason: Not for <i>children</i>'));
     await button(row(page, 'The Silent Quay'), 'Deny').click();
     await modal(page).waitFor();
@@ -470,7 +482,7 @@ async function moviesPhone() {
 async function errors() {
     const codes = ['InvalidInput', 'MovieNotFound', 'RequestNotFound', 'WrongStatus', 'SiteLoginRequired', 'SiteCredentialsMissing', 'SiteLoginRejected',
         'SiteLayoutChanged', 'DiscordWebhookMissing', 'MovieNotIdentified', 'LibraryFileUntouchable', 'LibraryChanged', 'LibraryNotWritable', 'ServiceUnavailable'].map(code => ({ code }));
-    const answers = [...codes, ...['NotReleased', 'AlreadyInLibrary', 'UserBlocked'].map(reason => ({ reason })), {}];
+    const answers = [...codes, ...['NotReleased', 'AlreadyInLibrary', 'UserBlocked', 'Denied'].map(reason => ({ reason })), {}];
     for (const locale of ['en-US', 'hu-HU']) {
         const page = await login('admin', locale, DESKTOP);
         await openPanel(page);

@@ -143,7 +143,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_denied_request_is_never_searched_and_the_movie_can_be_requested_again()
+    public async Task A_denied_request_is_never_searched()
     {
         server.Settings.Save(ServerSettings.Default with { GlobalLimit = new RequestLimit(Movies: 0, Days: 7) });
         var request = await CreateAsync();
@@ -151,7 +151,37 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         Assert.Equal(RequestStatus.Denied, server.Requests.Deny(request.Id, reason: null).Status);
         await server.PassAsync(RetryInterval);
         Assert.Equal(0, server.Site.Searches);
-        Assert.NotEqual(request.Id, (await CreateAsync()).Id);
+    }
+
+    [Fact]
+    public async Task A_denied_movie_can_be_requested_again_after_the_time_that_is_set()
+    {
+        var denied = await CreateAsync();
+        server.Clock.Advance(TimeSpan.FromDays(10)); // The time runs from the denial.
+        server.Requests.Deny(denied.Id, reason: null);
+
+        server.Clock.Advance(TimeSpan.FromDays(90) - TimeSpan.FromMinutes(1));
+        await RefusedAsync(RefusalReason.Denied, CreateAsync);
+        await RefusedAsync(RefusalReason.Denied, () => server.Requests.CreateAsync(MovieId, Admin, default));
+        server.Settings.Save(ServerSettings.Default with { DenialDays = null });
+        server.Clock.Advance(TimeSpan.FromDays(3650));
+        await RefusedAsync(RefusalReason.Denied, CreateAsync);
+
+        server.Settings.Save(ServerSettings.Default with { DenialDays = 3750 });
+        await RefusedAsync(RefusalReason.Denied, CreateAsync);
+        server.Settings.Save(ServerSettings.Default);
+        Assert.NotEqual(denied.Id, (await CreateAsync()).Id);
+    }
+
+    [Fact]
+    public async Task An_admin_can_still_download_a_denied_movie_and_others_can_join_that()
+    {
+        server.Requests.Deny((await CreateAsync()).Id, reason: null);
+        server.Site.AddGoodRelease(FakeServices.ImdbId(MovieId));
+
+        var download = await server.Requests.DownloadAsync(MovieId, new DownloadRelease("good", "x"), Admin, default);
+
+        Assert.Equal(download.Id, (await CreateAsync()).Id);
     }
 
     [Fact]

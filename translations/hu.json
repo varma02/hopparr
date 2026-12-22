@@ -23,7 +23,9 @@
     "NotReleased": "Még nem jelent meg",
     "AlreadyInLibrary": "Már a könyvtárban van",
     "UserBlocked": "Nem kérhetsz filmeket",
-    "searching": "További filmek keresése…"
+    "searching": "További filmek keresése…",
+    "blockedUntil": "Újra kérhető ettől a naptól: {date}",
+    "blockedForever": "Többé nem kérhető"
   },
   "panel": {
     "tabs": {
@@ -55,7 +57,8 @@
     "refusals": {
       "NotReleased": "Ez a film még nem jelent meg.",
       "AlreadyInLibrary": "Ez a film már a könyvtárban van.",
-      "UserBlocked": "Ez a felhasználó nem kérhet filmeket."
+      "UserBlocked": "Ez a felhasználó nem kérhet filmeket.",
+      "Denied": "Ezt a filmet elutasítottad, ezért most nem kérhető."
     },
     "save": "Mentés",
     "saved": "Elmentve.",
@@ -257,7 +260,10 @@
       "Oldest": "Év (legrégebbi elöl)"
     },
     "alreadyInLibrary": "Már a könyvtárban van",
-    "alertLanguage": "Az üzenetek nyelve"
+    "alertLanguage": "Az üzenetek nyelve",
+    "deniedMovies": "Elutasított filmek",
+    "denialDays": "Ennyi napig nem kérhetők újra",
+    "denialDaysHelp": "Az elutasítástól számít, a korábban elutasított filmeknél is. Ha üresen hagyod, örökre szól. Kézi kereséssel te továbbra is letöltheted az ilyen filmet."
   },
   "discord": {
     "test": "✅ A Hopparr értesítései működnek.",

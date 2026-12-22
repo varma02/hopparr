@@ -1,11 +1,12 @@
 using Hopparr.Server.Downloads;
 using Hopparr.Server.Movies;
 using Hopparr.Server.Requests;
+using Hopparr.Server.Storage;
 
 namespace Hopparr.Server.Api;
 
 /// <summary>Shows requests the way the UI sees them, with progress and ETA fresh from qBittorrent.</summary>
-public sealed class RequestViews(QBittorrentClient qBittorrent, ILogger<RequestViews> logger)
+public sealed class RequestViews(QBittorrentClient qBittorrent, SettingsStore settings, TimeProvider clock, ILogger<RequestViews> logger)
 {
     public async Task<RequestView> ShowAsync(MovieRequest request, Language language, Caller caller, CancellationToken ct) =>
         (await ShowAsync([request], language, caller, ct))[0];
@@ -14,6 +15,8 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, ILogger<RequestV
         IReadOnlyList<MovieRequest> requests, Language language, Caller caller, CancellationToken ct)
     {
         var torrents = await GetTorrentsAsync(requests, ct);
+        var now = clock.GetUtcNow();
+        var denialDays = settings.Get().DenialDays;
         return requests.Select(request =>
         {
             var torrent = torrents.GetValueOrDefault(request.Id);
@@ -29,7 +32,8 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, ILogger<RequestV
                 (long?)torrent?.Eta?.TotalSeconds,
                 request.CreatedAt,
                 request.IsRequestedBy(caller.UserId),
-                caller.IsAdmin || request.IsRequestedBy(caller.UserId) ? request.DenialReason : null);
+                caller.IsAdmin || request.IsRequestedBy(caller.UserId) ? request.DenialReason : null,
+                request.BlockAt(now, denialDays));
         }).ToList();
     }
 

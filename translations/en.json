@@ -23,7 +23,9 @@
     "NotReleased": "Not released yet",
     "AlreadyInLibrary": "Already in the library",
     "UserBlocked": "You can't request movies",
-    "searching": "Looking for more movies…"
+    "searching": "Looking for more movies…",
+    "blockedUntil": "Can be requested again from {date}",
+    "blockedForever": "Can't be requested again"
   },
   "panel": {
     "tabs": {
@@ -55,7 +57,8 @@
     "refusals": {
       "NotReleased": "This movie isn't released yet.",
       "AlreadyInLibrary": "This movie is already in the library.",
-      "UserBlocked": "This user can't request movies."
+      "UserBlocked": "This user can't request movies.",
+      "Denied": "This movie was denied, so it can't be requested for now."
     },
     "save": "Save",
     "saved": "Saved.",
@@ -257,7 +260,10 @@
       "Oldest": "Year (oldest first)"
     },
     "alreadyInLibrary": "Already in the library",
-    "alertLanguage": "Language of the messages"
+    "alertLanguage": "Language of the messages",
+    "deniedMovies": "Denied movies",
+    "denialDays": "Can't be requested for this many days",
+    "denialDaysHelp": "Counted from the denial, also for movies denied earlier. Leave it empty for forever. You can still download such a movie with a manual search."
   },
   "discord": {
     "test": "✅ Hopparr's messages work.",

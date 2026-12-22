@@ -20,7 +20,7 @@ export function requestAction(movie: MovieResult, onRequest: () => void = () => 
 
         let label: typeof shownLabel;
         if (isSending || movie.refusal) label = undefined;
-        else if (!request || request.status === 'Denied') label = 'request';
+        else if (!request || request.status === 'Denied' && !request.block) label = 'request';
         else if (!request.isMine && !FINAL.includes(request.status)) label = 'meToo';
         // Replacing an unchanged button would swallow a click or drop the focus.
         if (label === shownLabel) return;
@@ -35,8 +35,18 @@ export const spinner = (label: 'sending' | 'searching') =>
 
 export function requestStatus(request: RequestView) {
     const status = element('div', '', text(request.status));
-    if (request.denialReason) return [status, element('div', 'secondary hopparrReason', request.denialReason)];
+    if (request.status === 'Denied') {
+        return [
+            status,
+            ...request.denialReason ? [element('div', 'secondary hopparrReason', request.denialReason)] : [],
+            ...request.block ? [element('div', 'secondary', blockText(request.block))] : [],
+        ];
+    }
     if (request.status !== 'Downloading') return [status];
     const time = request.etaSeconds === null ? text('calculating') : duration(request.etaSeconds);
     return [status, element('div', 'secondary', fill(text('timeLeft'), { time }))];
 }
+
+export const blockText = ({ until }: NonNullable<RequestView['block']>) => until === null
+    ? text('blockedForever')
+    : fill(text('blockedUntil'), { date: new Date(until).toLocaleDateString(document.documentElement.lang, { dateStyle: 'long' }) });

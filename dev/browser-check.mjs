@@ -117,9 +117,9 @@ async function desktopEnglish() {
     await card(page, 'Next Summer').waitFor();
     await shot(page, 'desktop-refusals-en');
     await search(page, 'win');
-    // Neither is in the library (any more), so both can be requested again.
     await appears('a movie deleted after it was ready can be requested', card(page, 'The Lost Winter').getByRole('button', { name: 'Request' }));
-    await appears('and so can a denied one', card(page, 'Winter Tales of the River').getByRole('button', { name: 'Request' }));
+    await appears('a denied one says until when it can\'t', card(page, 'Winter Tales of the River').getByText(/Can be requested again from \w+ \d+, \d{4}/));
+    check('and has no button', await card(page, 'Winter Tales of the River').getByRole('button', { name: 'Request' }).count() === 0);
 
     // My requests, watching for a flash of "page not found".
     await page.evaluate(() => {
@@ -139,9 +139,16 @@ async function desktopEnglish() {
     await appears('a denied one says why, as text', card(page, 'Winter Tales of the River').getByText('It is on another service, <b>sorry</b>.'));
     await openDialog(page, 'Winter Tales of the River');
     await appears('denied: the dialog says why', dialog(page).getByText('It is on another service, <b>sorry</b>.'));
-    await appears('and offers to request it again', dialog(page).getByRole('button', { name: 'Request' }));
+    await appears('and until when it can\'t be requested', dialog(page).getByText('Can be requested again from'));
+    check('without a button', await dialog(page).getByRole('button', { name: 'Request' }).count() === 0);
     await shot(page, 'desktop-denied-en');
     await closeDialog(page);
+    await page.request.post('http://127.0.0.1:8080/stub/denialDays/0');
+    await page.reload(); // The page asks for finished requests only once a minute.
+    await openDialog(page, 'Winter Tales of the River');
+    await appears('when that time is over it can be requested', dialog(page).getByRole('button', { name: 'Request' }));
+    await closeDialog(page);
+    await page.request.post('http://127.0.0.1:8080/stub/denialDays/90');
     check('still on my requests', page.url().includes('#/hopparr') && await page.locator('.hopparrRequests .hopparrCard').count() === 5);
     await openDialog(page, 'Winter Harbor');
     await appears('not found yet: the dialog with its status', dialog(page).getByText('Logged, this may take longer'));

@@ -82,7 +82,7 @@ sealed class FakeInternet(Movie[] movies) : DelegatingHandler(ServerApp.CreateHt
         {
           "id": {{{movie.Id}}}, "imdb_id": "{{{movie.ImdbId}}}", "title": "{{{movie.Hungarian}}}", "original_title": "{{{movie.English}}}",
           "original_language": "en", "release_date": "2020-01-01", "runtime": 1, "poster_path": null, "overview": null,
-          "release_dates": {"results": []}, "watch/providers": {"results": {}}, "translations": {"translations": []}
+          "release_dates": {"results": []}, "watch/providers": {"results": {}}, "translations": {"translations": []}, "vote_count": 10, "keywords": {"keywords": []}
         }
         """;
 }

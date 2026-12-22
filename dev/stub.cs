@@ -57,6 +57,9 @@ var isEmpty = false;
 
 string Title(StubMovie movie, string lang) => lang == "hu" ? movie.Title : movie.OriginalTitle;
 
+RequestBlock? Block(StubRequest request) => settings.DenialDays is not { } days ? new RequestBlock(null)
+    : request.StartedAt.AddDays(days) is var until && until > DateTimeOffset.UtcNow ? new RequestBlock(until) : null;
+
 RequestView View(StubRequest request, string lang, string user)
 {
     var elapsed = DateTimeOffset.UtcNow - request.StartedAt;
@@ -66,11 +69,13 @@ RequestView View(StubRequest request, string lang, string user)
     return new RequestView(request.Id, request.Movie.TmdbId, request.Movie.ImdbId, Title(request.Movie, lang), request.Movie.Year, request.Movie.PosterUrl, status,
         status == Downloading ? Math.Min(0.95, elapsed.TotalSeconds / 20) : null,
         status == Downloading && !isFirstDownloadStep ? Math.Max(60, 4000 - (long)elapsed.TotalSeconds * 60) : null,
-        request.CreatedAt, request.UserIds.ContainsKey(user), status == Denied ? request.DenialReason : null);
+        request.CreatedAt, request.UserIds.ContainsKey(user), status == Denied ? request.DenialReason : null, status == Denied ? Block(request) : null);
 }
 
 MovieResult Result(StubMovie movie, string lang, HttpContext context) => new(movie.TmdbId, movie.ImdbId, movie.Title, movie.OriginalTitle, movie.Year, movie.Overview, movie.PosterUrl,
-    requests.Values.Where(request => request.Movie.TmdbId == movie.TmdbId && IsActive(request)).Select(request => View(request, lang, User(context))).FirstOrDefault());
+    requests.Values.Where(request => request.Movie.TmdbId == movie.TmdbId && (IsActive(request) || IsBlocking(request))).Select(request => View(request, lang, User(context))).FirstOrDefault());
+
+bool IsBlocking(StubRequest request) => View(request, "en", "").Block is not null;
 
 bool IsActive(StubRequest request) => View(request, "en", "").Status is not (Ready or Denied);
 
@@ -106,6 +111,7 @@ app.MapPost("/api/requests", async (CreateRequest create, string? lang, HttpCont
 {
     var movie = movies.Single(movie => movie.TmdbId == create.TmdbId);
     if (movie.Refusal is { } reason) return Results.Conflict(new RequestRefusal(reason));
+    if (requests.Values.Any(request => request.Movie == movie && IsBlocking(request))) return Results.Conflict(new RequestRefusal(RefusalReason.Denied));
     var user = User(context);
     var request = requests.Values.FirstOrDefault(request => request.Movie == movie && IsActive(request)) ?? new StubRequest(Guid.NewGuid(), [], "anna", movie, DateTimeOffset.UtcNow);
     request.UserIds[user] = true;
@@ -148,6 +154,7 @@ admin.MapPost("/movies/{tmdbId:int}/download", (int tmdbId, DownloadRelease rele
     request.TorrentName = release.Name;
     return Results.Ok(AdminView(request, lang));
 });
+app.MapPost("/stub/denialDays/{days:int}", (int days) => { settings = settings with { DenialDays = days }; });
 admin.MapGet("/settings", () => settings);
 admin.MapPut("/settings", (ServerSettings body) => body.RetryHours < 1 ? Error(400, ErrorCode.InvalidInput) : Results.Ok(settings = body));
 admin.MapGet("/users/limits", () => limits.Values);

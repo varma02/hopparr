@@ -12,6 +12,13 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
     /// <summary>Release dates and streaming listings change daily at most.</summary>
     private static readonly TimeSpan DetailsLifetime = TimeSpan.FromHours(6);
 
+    /// <summary>
+    /// The keyword "softcore". Wider ones, such as "erotic" or "pornography", are also on Basic Instinct and Taxi Driver.
+    /// This one is on a few well-known films too, such as Nymphomaniac and the Carry On series, but those have more votes.
+    /// </summary>
+    private const int SoftcoreKeyword = 155477;
+    private const int WellKnownVotes = 50;
+
     private static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -34,7 +41,7 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
         if (cache.TryGetValue(tmdbId, out MovieDetails? cached)) return cached;
 
         using var response = await http.GetAsync(
-            Address($"movie/{tmdbId}?language=hu-HU&append_to_response=release_dates,watch%2Fproviders,translations"), ct);
+            Address($"movie/{tmdbId}?language=hu-HU&append_to_response=release_dates,watch%2Fproviders,translations,keywords"), ct);
         var details = response.StatusCode == HttpStatusCode.NotFound
             ? null
             : ToDetails(await ReadAsync<MovieAnswer>(response, ct));
@@ -89,7 +96,8 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
             answer.WatchProviders.Results.Count > 0,
             First(ReleaseType.LimitedCinema, ReleaseType.Cinema) ?? released,
             NullIfEmpty(answer.Overview),
-            english.Select(t => NullIfEmpty(t.Data.Overview)).FirstOrDefault(overview => overview is not null));
+            english.Select(t => NullIfEmpty(t.Data.Overview)).FirstOrDefault(overview => overview is not null),
+            answer.VoteCount < WellKnownVotes && answer.Keywords.Keywords.Any(k => k.Id == SoftcoreKeyword));
 
         DateOnly? First(params ReleaseType[] types) => dates
             .Where(d => types.Contains(d.Type))
@@ -120,9 +128,11 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
         string? ReleaseDate,
         int? Runtime,
         string? PosterPath,
+        int VoteCount,
         CountryList ReleaseDates,
         [property: JsonPropertyName("watch/providers")] ProviderList WatchProviders,
-        TranslationList Translations);
+        TranslationList Translations,
+        KeywordList Keywords);
 
     private sealed record CountryList(Country[] Results);
 
@@ -135,6 +145,10 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
 
     /// <param name="Results">By country code. A country without any offer is not listed.</param>
     private sealed record ProviderList(Dictionary<string, JsonElement> Results);
+
+    private sealed record KeywordList(Keyword[] Keywords);
+
+    private sealed record Keyword(int Id);
 
     private sealed record TranslationList(Translation[] Translations);
 

@@ -58,7 +58,7 @@ async function containerSettings(onChange: () => void) {
     const [site, discord, settings, library] = await Promise.all([
         get<SiteView>('site'), get<DiscordView>('discord'), get<ServerSettings>('settings'), get<LibraryView>('library'),
     ]);
-    return [...siteForms(site, onChange), discordForm(discord, settings, onChange), retryForm(settings), libraryPart(library)];
+    return [...siteForms(site, onChange), discordForm(discord, settings, onChange), retryForm(settings), denialForm(settings), libraryPart(library)];
 }
 
 function siteForms(site: SiteView, onChange: () => void) {
@@ -142,6 +142,17 @@ function retryForm(settings: ServerSettings) {
             toast(texts().saved);
         },
         [field(texts().retryHours, hours, texts().retryHoursHelp)]);
+}
+
+function denialForm(settings: ServerSettings) {
+    const days = numberInput(settings.denialDays, 0);
+    days.max = '36500';
+    return form('block', texts().deniedMovies, texts().save,
+        async () => {
+            await saveSettings({ denialDays: days.value === '' ? null : days.valueAsNumber });
+            toast(texts().saved);
+        },
+        [field(texts().denialDays, days, texts().denialDaysHelp)]);
 }
 
 function libraryPart(library: LibraryView) {

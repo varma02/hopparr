@@ -53,6 +53,10 @@ public sealed class Database
         ALTER TABLE requests ADD COLUMN video_path TEXT;
         """,
         "ALTER TABLE requests ADD COLUMN denial_reason TEXT",
+        """
+        ALTER TABLE requests ADD COLUMN denied_at INTEGER;
+        UPDATE requests SET denied_at = created_at WHERE status = 'Denied'; -- The nearest time that is known.
+        """,
     ];
 
     private readonly string connectionString;

@@ -46,8 +46,21 @@ public sealed record MovieRequest(
 
     /// <summary>What the admin wrote for the requesters when denying it.</summary>
     public string? DenialReason { get; init; }
+    public DateTimeOffset? DeniedAt { get; init; }
+
+    /// <summary>Whether it can still bring the movie into the library. A movie has one such request at most.</summary>
+    public bool IsActive => Status is not (RequestStatus.Ready or RequestStatus.Denied);
 
     public bool IsRequestedBy(Guid userId) => Requesters.Any(r => r.UserId == userId);
+
+    /// <summary>Whether this denied request keeps its movie from being requested now, and until when.</summary>
+    /// <param name="days">See <see cref="ServerSettings.DenialDays"/>.</param>
+    public RequestBlock? BlockAt(DateTimeOffset now, int? days)
+    {
+        if (Status != RequestStatus.Denied) return null;
+        var until = days is null ? null : DeniedAt?.AddDays(days.Value);
+        return until <= now ? null : new RequestBlock(until);
+    }
 
     /// <summary>For a request that waited for approval.</summary>
     public MovieRequest Start(DateTimeOffset now) => this with { Status = RequestStatus.Searching, NextStepAt = now };

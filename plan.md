@@ -45,6 +45,8 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 - A global default limit (X movies per Y days), a per-user override, and a per-user block.
 - A request over the limit waits for your approval in the admin panel, and the user sees "Waiting for approval". The nCore search starts once you approve it.
 - Jellyfin administrators are exempt from limits and blocks.
+- After a request is denied, nobody can request that movie for 90 days. The admin can change the number of days or make it forever, and can still download the movie with a manual search.
+- Search leaves out what TMDB marks as adult, and obscure films with its keyword "softcore" (fewer than 50 votes). Wider keywords would hide films such as Taxi Driver. An IMDb ID finds every movie.
 - When a movie is already requested, others can join with "Kérem én is". It then appears in their "My requests" too, and they are told when it is ready. Joining doesn't count towards their limit.
 - Existing movies are listed from Jellyfin, so no Radarr import is needed. You can search, replace or delete them manually; Hopparr never acts on them by itself.
 
