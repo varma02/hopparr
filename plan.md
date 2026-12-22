@@ -21,6 +21,7 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 5. You open the admin panel, run a manual search, see every release with the reason it was rejected, and pick one.
 6. When the download finishes, Hopparr symlinks it into the library, asks Jellyfin to scan that folder and tells the user inside Jellyfin.
    - `/downloads` and `/media` are mounted at the same paths in qBittorrent, Jellyfin and Hopparr, so the links work in all of them. Movies go to `/media/movies`.
+   - Folder and file names use the English title, or the original title when there is no English one: `Dune Part Two (2024) [imdbid-tt15239678].mkv`. Single files are linked, not folders.
    - The library entry only points at the download. Deleting a torrent's files would break the movie, so Hopparr checks for that first.
 - The ETA comes from qBittorrent, so it shows "calculating" until the download has a stable speed.
 
@@ -28,7 +29,7 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 - **Matching:** the IMDb ID is the main identifier wherever one exists: nCore search, the Jellyfin library, the Radarr import and folder names (`[imdbid-tt...]`). TMDB ID or title plus year is used only when there is none.
 - **Language order (adjustable):** Hungarian + the movie's original language, Hungarian audio, other audio with full Hungarian subtitles, otherwise not found.
 - **Quality profiles like Radarr:** allowed qualities in order, size limits, minimum seeders, preferred and blocked words.
-- **Default profile (adjustable):** BluRay 720p, WEB 1080p, WEB 720p, BluRay 1080p, Remux 1080p, each at most 10 GB. SD and HDTV are not picked automatically.
+- **Default profile (adjustable):** BluRay 720p, WEB 1080p, WEB 720p, BluRay 1080p, Remux 1080p, then HDTV 1080p and 720p, each at most 10 GB. Up to 12 GB is a last resort when nothing smaller fits. SD is not picked automatically.
 - **No automatic upgrades for now:** Hopparr stops at the first suitable release. You can still replace a movie by manual search.
 - nCore's category shows whether a release is Hungarian. Its NFO or tech info file (MediaInfo/BDInfo) lists the exact audio and subtitle languages, so that decides; the release name is only a first hint.
 

@@ -76,6 +76,21 @@ public class ReleaseRankerTests
     }
 
     [Fact]
+    public void TakesAnOversizedReleaseOnlyWhenNothingSmallerFits()
+    {
+        const string oversized = "Iron.Meadow.2024.1080p.WEB-DL.HUN.ENG-A";
+        const string small = "Iron.Meadow.2024.1080p.WEB-DL.HUN-B";
+        const string tooLarge = "Iron.Meadow.2024.1080p.WEB-DL.HUN.ENG-C";
+        var profile = Profile with { Qualities = [new(Quality.WebDl1080, MaxGiB: 10, LastResortGiB: 12)] };
+        SiteTorrent[] large = [Torrent(oversized, gib: 11.4), Torrent(tooLarge, gib: 12.5)];
+
+        Assert.Equal(oversized, Assert.Single(Rank(large, profile: profile).Accepted).Torrent.Name);
+        Assert.Equal(
+            [small, oversized],
+            Rank([.. large, Torrent(small, gib: 8)], profile: profile).Accepted.Select(c => c.Torrent.Name));
+    }
+
+    [Fact]
     public void BlockedWordInTheTitleDoesNotReject()
     {
         var profile = Profile with { BlockedWords = ["iron"] };

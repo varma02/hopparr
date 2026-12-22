@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 using Hopparr.Server.Sites;
-using SortKey = (int LanguageTier, int Quality, int MissingPreferredWords, int NotProper, int NegativeSeeders);
+using SortKey = (bool IsLastResort, int LanguageTier, int Quality, int MissingPreferredWords, int NotProper, int NegativeSeeders);
 
 namespace Hopparr.Server.Releases;
 
@@ -113,10 +113,11 @@ public static class ReleaseRanker
             keyAfterFetch);
 
         bool IsTooSmall(AllowedQuality allowed) => sizeGiB < allowed.MinGiB;
-        bool IsTooLarge(AllowedQuality allowed) => sizeGiB > allowed.MaxGiB;
+        bool IsTooLarge(AllowedQuality allowed) => sizeGiB > (allowed.LastResortGiB ?? allowed.MaxGiB);
         bool HasWord(string word) => $" {name.Tags} ".Contains($" {ReleaseName.Normalize(word)} ");
 
         SortKey KeyFor(int languageTier, int qualityPosition) => (
+            sizeGiB > profile.Qualities[qualityPosition].MaxGiB,
             languageTier,
             qualityPosition,
             profile.PreferredWords.Count(w => !HasWord(w)),
