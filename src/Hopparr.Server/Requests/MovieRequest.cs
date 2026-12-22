@@ -44,6 +44,9 @@ public sealed record MovieRequest(
     public ImportFailure? ImportFailure { get; init; }
     public string? FailureDetail { get; init; }
 
+    /// <summary>What the admin wrote for the requesters when denying it.</summary>
+    public string? DenialReason { get; init; }
+
     public bool IsRequestedBy(Guid userId) => Requesters.Any(r => r.UserId == userId);
 
     /// <summary>For a request that waited for approval.</summary>

@@ -23,20 +23,34 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
 
         var items = (await GetItemsAsync<Item>("fields=ProviderIds,Path&enableTotalRecordCount=false", ct)).Items;
         var index = new LibraryIndex(
-            items.Select(i => i.ProviderIds.Imdb).OfType<string>().ToHashSet(),
+            items.Where(i => i.ProviderIds.Imdb is not null).ToLookup(i => i.ProviderIds.Imdb!, i => Guid.Parse(i.Id)),
             items.Select(i => i.ProviderIds.Tmdb).OfType<string>().ToHashSet(),
             items.Select(i => i.Path).OfType<string>().ToHashSet());
         loaded = new LoadedLibrary(index, now);
         return index;
     }
 
-    /// <summary>Movies by title, with their media streams.</summary>
-    public Task<ItemPage<JellyfinMovie>> GetMoviesAsync(string? search, int start, int count, CancellationToken ct) =>
-        GetItemsAsync<JellyfinMovie>(
-            $"fields=ProviderIds,MediaSources&sortBy=SortName&searchTerm={Uri.EscapeDataString(search ?? "")}&startIndex={start}&limit={count}", ct);
+    /// <summary>Movies with their media streams.</summary>
+    public Task<ItemPage<JellyfinMovie>> GetMoviesAsync(string? search, LibrarySort sort, int start, int count, CancellationToken ct)
+    {
+        var order = sort switch
+        {
+            LibrarySort.TitleDescending => "sortBy=SortName&sortOrder=Descending",
+            LibrarySort.Added => "sortBy=DateCreated,SortName&sortOrder=Descending,Ascending",
+            LibrarySort.Newest => "sortBy=ProductionYear,SortName&sortOrder=Descending,Ascending",
+            LibrarySort.Oldest => "sortBy=ProductionYear,SortName&sortOrder=Ascending",
+            _ => "sortBy=SortName&sortOrder=Ascending",
+        };
+        return GetItemsAsync<JellyfinMovie>(
+            $"fields=ProviderIds,MediaSources&{order}&searchTerm={Uri.EscapeDataString(search ?? "")}&startIndex={start}&limit={count}", ct);
+    }
 
-    public async Task<JellyfinMovie?> FindMovieAsync(Guid itemId, CancellationToken ct) =>
-        (await GetItemsAsync<JellyfinMovie>($"fields=ProviderIds,MediaSources&ids={itemId:N}", ct)).Items.SingleOrDefault();
+    public async Task<IReadOnlyList<JellyfinMovie>> GetMoviesAsync(IEnumerable<Guid> itemIds, CancellationToken ct)
+    {
+        var ids = string.Join(',', itemIds.Select(id => id.ToString("N")));
+        // Without any, Jellyfin would return all movies.
+        return ids == "" ? [] : (await GetItemsAsync<JellyfinMovie>($"fields=ProviderIds,MediaSources&ids={ids}", ct)).Items;
+    }
 
     /// <summary>
     /// Scans the library that a new or deleted path is in, like "Scan library" in Jellyfin's menu. Reporting the change to
@@ -83,15 +97,16 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
 
     private sealed record LoadedLibrary(LibraryIndex Index, DateTimeOffset At);
 
-    private sealed record Item(ProviderIds ProviderIds, string? Path);
+    private sealed record Item(string Id, ProviderIds ProviderIds, string? Path);
 
     private sealed record Library(string ItemId, string[] Locations);
 
     private sealed record User(string Name);
 }
 
+/// <param name="ImdbIds">With the items that have them.</param>
 /// <param name="Paths">Of the videos. A movie with several versions has only one of them here.</param>
-public sealed record LibraryIndex(IReadOnlySet<string> ImdbIds, IReadOnlySet<string> TmdbIds, IReadOnlySet<string> Paths)
+public sealed record LibraryIndex(ILookup<string, Guid> ImdbIds, IReadOnlySet<string> TmdbIds, IReadOnlySet<string> Paths)
 {
     public bool Contains(Movie movie) =>
         (movie.ImdbId is not null && ImdbIds.Contains(movie.ImdbId)) || TmdbIds.Contains(movie.TmdbId.ToString());

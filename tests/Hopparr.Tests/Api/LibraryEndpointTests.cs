@@ -38,7 +38,7 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
 
         var page = await client.GetFromJsonAsync<LibraryPage>("/api/admin/library/movies?q=v%26s&start=50&lang=hu");
 
-        Assert.Contains("&searchTerm=v%26s&startIndex=50&limit=50", server.Services.LastItemsQuery);
+        Assert.Contains("&sortBy=SortName&sortOrder=Ascending&searchTerm=v%26s&startIndex=50&limit=50", server.Services.LastItemsQuery);
         Assert.Equal(1, page!.Total);
         var movie = Assert.Single(page.Movies);
         Assert.Equal((item.Id, "Vasrét", 2020, "tt0000100", MovieId), (movie.ItemId, movie.Title, movie.Year, movie.ImdbId, movie.TmdbId));
@@ -46,6 +46,39 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
         Assert.Equal((5_000_000_000, 720), (movie.Versions[0].SizeBytes, movie.Versions[0].Height));
         Assert.Equal(["hu", "tlh"], movie.Versions[0].AudioLanguages);
         Assert.Equal(["en"], movie.Versions[0].SubtitleLanguages);
+    }
+
+    [Fact]
+    public async Task Sorts_movies_and_finds_them_by_IMDb_ID()
+    {
+        AddItem(LinkMovie("Film/film.mkv", "film.mkv"));
+        server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Másik", "tt0000200", "200", LinkMovie("Other/other.mkv", "other.mkv")));
+
+        await client.GetStringAsync("/api/admin/library/movies?sort=Added");
+        Assert.Contains("&sortBy=DateCreated,SortName&sortOrder=Descending,Ascending&", server.Services.LastItemsQuery);
+        await IsRefusedAsync(ErrorCode.InvalidInput, HttpStatusCode.BadRequest, await client.GetAsync("/api/admin/library/movies?sort=Size"));
+
+        var found = await client.GetFromJsonAsync<LibraryPage>("/api/admin/library/movies?q=tt0000200");
+        Assert.Equal((1, "Másik"), (found!.Total, Assert.Single(found.Movies).Title));
+        Assert.Equal(0, (await client.GetFromJsonAsync<LibraryPage>("/api/admin/library/movies?q=tt0000300"))!.Total);
+    }
+
+    [Theory]
+    [InlineData("Some.Movie.2020.720p.BluRay.x264.HUN.ENG-A/movie.mkv", true)]
+    [InlineData("movies/some.movie.2020.720p.bluray.x264.hun.eng-a.mkv", true)]
+    [InlineData("Some.Movie.2020.720p/movie.mkv", false)]
+    public async Task Marks_the_release_that_the_library_has(string download, bool expected)
+    {
+        var item = AddItem(LinkMovie("Film/film.mkv", download));
+        server.Site.AddBadRelease(FakeServices.ImdbId(MovieId));
+        server.Site.AddGoodRelease(FakeServices.ImdbId(MovieId));
+        var path = $"/api/admin/library/movies/{item.Id}/releases";
+
+        var releases = await client.GetFromJsonAsync<ReleaseView[]>(path);
+        Assert.Equal([("good", expected), ("bad", false)], releases!.Select(r => (r.TorrentId, r.IsInLibrary)));
+
+        File.Delete(Download(download)); // The link is broken now, and downloading the release again would repair it.
+        Assert.DoesNotContain((await client.GetFromJsonAsync<ReleaseView[]>(path))!, r => r.IsInLibrary);
     }
 
     [Theory]

@@ -64,15 +64,18 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
         // English has a translation per country. The American title is empty when it equals the original one, and then
         // the others must not replace it: "The Avengers" is "Avengers Assemble" in Britain.
         var english = answer.Translations.Translations
-            .Where(t => t.Iso6391 == "en" && !string.IsNullOrEmpty(t.Data.Title))
-            .Where(t => t.Iso31661 == "US" || answer.OriginalLanguage != "en")
+            .Where(t => t.Iso6391 == "en")
             .OrderBy(t => t.Iso31661 == "US" ? 0 : 1)
-            .FirstOrDefault()?.Data.Title;
+            .ToList();
+        var englishTitle = english
+            .Where(t => t.Iso31661 == "US" || answer.OriginalLanguage != "en")
+            .Select(t => NullIfEmpty(t.Data.Title))
+            .FirstOrDefault(title => title is not null);
         var movie = new Movie(
             answer.Id,
             NullIfEmpty(answer.ImdbId),
             answer.Title,
-            english ?? answer.OriginalTitle,
+            englishTitle ?? answer.OriginalTitle,
             answer.OriginalTitle,
             answer.OriginalLanguage == "cn" ? "zh" : answer.OriginalLanguage, // TMDB's own code for Cantonese.
             released.Year,
@@ -84,7 +87,9 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
             movie,
             First(ReleaseType.Digital, ReleaseType.Physical),
             answer.WatchProviders.Results.Count > 0,
-            First(ReleaseType.LimitedCinema, ReleaseType.Cinema) ?? released);
+            First(ReleaseType.LimitedCinema, ReleaseType.Cinema) ?? released,
+            NullIfEmpty(answer.Overview),
+            english.Select(t => NullIfEmpty(t.Data.Overview)).FirstOrDefault(overview => overview is not null));
 
         DateOnly? First(params ReleaseType[] types) => dates
             .Where(d => types.Contains(d.Type))
@@ -111,6 +116,7 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
         string Title,
         string OriginalTitle,
         string OriginalLanguage,
+        string? Overview,
         string? ReleaseDate,
         int? Runtime,
         string? PosterPath,
@@ -137,5 +143,5 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
         [property: JsonPropertyName("iso_3166_1")] string Iso31661,
         TranslationData Data);
 
-    private sealed record TranslationData(string? Title);
+    private sealed record TranslationData(string? Title, string? Overview = null);
 }

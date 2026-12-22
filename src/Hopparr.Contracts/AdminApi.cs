@@ -5,7 +5,7 @@ namespace Hopparr.Contracts;
 /// <summary>GET /api/admin/requests?lang=hu returns all requests, newest first.</summary>
 /// <remarks>
 /// POST /api/admin/requests/{id}/approve starts the search; POST /api/admin/requests/{id}/deny closes a request that is
-/// waiting for approval, not found or failed. Both answer with this type.
+/// waiting for approval, not found or failed, and takes a <see cref="DenyRequest"/> or no body. Both answer with this type.
 /// </remarks>
 /// <param name="Requesters">Who made the request, and then who joined it.</param>
 /// <param name="Failure">Set exactly when the status is Failed.</param>
@@ -22,6 +22,9 @@ public sealed record AdminRequestView(
     string? Replaces);
 
 public sealed record Requester(Guid UserId, string UserName);
+
+/// <param name="Reason">Shown to the requesters. Up to 500 characters; null or empty for none.</param>
+public sealed record DenyRequest(string? Reason);
 
 [JsonConverter(typeof(JsonStringEnumConverter<FailureReason>))]
 public enum FailureReason
@@ -70,6 +73,7 @@ public enum ImportFailure
 /// </summary>
 /// <param name="Rejections">Empty when Hopparr could pick this release by itself.</param>
 /// <param name="DetailsUrl">The torrent's page on the site.</param>
+/// <param name="IsInLibrary">Only when searching for a movie of the library: this is the release that it has already.</param>
 public sealed record ReleaseView(
     string TorrentId,
     string Name,
@@ -79,7 +83,9 @@ public sealed record ReleaseView(
     long SizeBytes,
     int Seeders,
     IReadOnlyList<RejectionReason> Rejections,
-    Uri DetailsUrl);
+    Uri DetailsUrl,
+    DateTimeOffset UploadedAt,
+    bool IsInLibrary);
 
 /// <summary>
 /// POST /api/admin/movies/{tmdbId}/download?lang=hu downloads this release for the movie's active request, or for a new
@@ -90,7 +96,8 @@ public sealed record DownloadRelease(string TorrentId, string Name);
 /// <summary>GET and PUT /api/admin/settings. A profile that contradicts itself, such as a minimum size above the maximum, is InvalidInput.</summary>
 /// <param name="GlobalLimit">For users without their own setting; null means unlimited.</param>
 /// <param name="RetryHours">How long to wait before searching again for a movie that was not found.</param>
-public sealed record ServerSettings(QualityProfile Profile, RequestLimit? GlobalLimit, int RetryHours)
+/// <param name="AlertLanguage">Of the Discord messages: the name of one of the files in translations/.</param>
+public sealed record ServerSettings(QualityProfile Profile, RequestLimit? GlobalLimit, int RetryHours, string AlertLanguage = "hu")
 {
     public static ServerSettings Default { get; } = new(QualityProfile.Default, GlobalLimit: null, RetryHours: 6);
 }
@@ -135,8 +142,8 @@ public sealed record DiscordView(bool IsWebhookSet);
 public sealed record DiscordSettings(string? WebhookUrl);
 
 /// <summary>
-/// GET /api/admin/library/movies?q=...&amp;start=0 returns up to 50 of the movies that Jellyfin has, by title, starting with
-/// this position. Without q these are all movies.
+/// GET /api/admin/library/movies?q=...&amp;sort=Title&amp;start=0 returns up to 50 of the movies that Jellyfin has, starting with
+/// this position. Without q these are all movies; an IMDb ID or address finds that movie.
 /// </summary>
 /// <remarks>
 /// GET /api/admin/library/movies/{itemId}/releases searches the site for one of them and returns <see cref="ReleaseView"/>s.
@@ -146,6 +153,9 @@ public sealed record DiscordSettings(string? WebhookUrl);
 /// </remarks>
 /// <param name="Total">On all pages.</param>
 public sealed record LibraryPage(IReadOnlyList<LibraryMovieView> Movies, int Total);
+
+/// <summary>By title, by when it was added (latest first), or by the movie's year.</summary>
+public enum LibrarySort { Title, TitleDescending, Added, Newest, Oldest }
 
 /// <param name="Title">As Jellyfin shows it, whatever the language of the UI.</param>
 /// <param name="Versions">Usually one.</param>

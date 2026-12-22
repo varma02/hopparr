@@ -1,14 +1,19 @@
 using System.Net;
 using Hopparr.Contracts;
 using Jellyfin.Data;
+using Jellyfin.Data.Enums;
+using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Common.Api;
 using MediaBrowser.Common.Net;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Provider = MediaBrowser.Model.Entities.MetadataProvider;
 
 namespace Hopparr.Plugin;
 
@@ -26,6 +31,7 @@ public enum ConnectionTest
 public sealed class HopparrController(
     IHttpClientFactory httpClientFactory,
     IAuthorizationContext authorizationContext,
+    ILibraryManager libraryManager,
     ILogger<HopparrController> logger) : ControllerBase
 {
     private const string AdminPath = "Admin/{**path:regex(^[[a-zA-Z0-9/-]]+$)}";
@@ -45,6 +51,20 @@ public sealed class HopparrController(
 
     [HttpGet("Requests/{id:guid}")]
     public Task<IActionResult> GetRequest(Guid id) => Forward($"requests/{id}");
+
+    [HttpGet("Movies/{tmdbId:int}")]
+    public Task<IActionResult> GetMovie(int tmdbId) => Forward($"movies/{tmdbId}");
+
+    /// <summary>The library's items for a movie, as far as this user may see them. Jellyfin's own API can't search by these IDs.</summary>
+    [HttpGet("Library/{tmdbId:int}")]
+    public async Task<IEnumerable<Guid>> FindInLibrary(int tmdbId, string? imdbId)
+    {
+        var ids = new Dictionary<string, string> { [nameof(Provider.Tmdb)] = $"{tmdbId}" };
+        if (imdbId is not null) ids[nameof(Provider.Imdb)] = imdbId;
+        return libraryManager
+            .GetItemList(new InternalItemsQuery(await GetCaller()) { IncludeItemTypes = [BaseItemKind.Movie], HasAnyProviderId = ids, Recursive = true })
+            .Select(item => item.Id);
+    }
 
     /// <summary>The admin API's paths consist of these characters only. Without dots and escapes, no path can lead out of it.</summary>
     [HttpGet(AdminPath)]
@@ -102,14 +122,16 @@ public sealed class HopparrController(
 
     private async Task<HttpResponseMessage> Send(PluginConfiguration configuration, HttpMethod method, string path, HttpContent? content = null)
     {
-        var caller = (await authorizationContext.GetAuthorizationInfo(HttpContext)).User
-            ?? throw new SecurityException("Hopparr needs a logged-in user, not an API key.");
+        var caller = await GetCaller();
         using var message = new HttpRequestMessage(method, configuration.ContainerUrl.TrimEnd('/') + path) { Content = content };
         message.Headers.Add(HopparrHeaders.Secret, configuration.Secret);
         message.Headers.Add(HopparrHeaders.UserId, caller.Id.ToString());
         message.Headers.Add(HopparrHeaders.IsAdmin, caller.HasPermission(PermissionKind.IsAdministrator) ? "true" : "false");
         return await httpClientFactory.CreateClient(NamedClient.Default).SendAsync(message, HttpContext.RequestAborted);
     }
+
+    private async Task<User> GetCaller() => (await authorizationContext.GetAuthorizationInfo(HttpContext)).User
+        ?? throw new SecurityException("Hopparr needs a logged-in user, not an API key.");
 
     /// <summary>No answer, or an address that is not a URL.</summary>
     private static bool IsConnectionFailure(Exception exception) =>

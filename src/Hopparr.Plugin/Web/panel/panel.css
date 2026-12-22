@@ -184,8 +184,12 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrPath { color: var(--muted); font-family: ui-monospace, monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
 .hopparrUi ul.hopparrPath { padding: 0.6rem 0.9rem; border-radius: var(--radius-field); background: var(--base-300); list-style: none; }
 
-.hopparrSearchForm { flex-direction: row; align-items: flex-end; }
-.hopparrSearchForm > .hp-fieldset { flex: 1; }
+.hopparrSearchForm { flex-flow: row wrap; align-items: flex-end; }
+.hopparrSearchForm > .hp-fieldset { flex: 1 1 14rem; }
+.hopparrSearchForm > .hp-fieldset + .hp-fieldset { flex: 0 1 14rem; }
+.hopparrSort > .hp-fieldset { width: 14rem; max-width: 100%; }
+/* The button's own "disabled" look is enough for it. */
+.hopparrOwned > .hopparrRowBody { opacity: 0.55; filter: grayscale(1); }
 .hopparrReleaseName { color: inherit; font-weight: 600; text-decoration: none; }
 .hopparrReleaseName:hover { text-decoration: underline; }
 

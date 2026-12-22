@@ -35,8 +35,17 @@ public sealed record Language(string Locale)
 /// <param name="FirstHomeRelease">The first digital or disc release in any country, also when it is in the future.</param>
 /// <param name="IsStreaming">A streaming platform, shop or rental lists it in some country.</param>
 /// <param name="FirstCinemaRelease">Falls back to TMDB's main release date when no country has a cinema date.</param>
-public sealed record MovieDetails(Movie Movie, DateOnly? FirstHomeRelease, bool IsStreaming, DateOnly FirstCinemaRelease)
+public sealed record MovieDetails(
+    Movie Movie,
+    DateOnly? FirstHomeRelease,
+    bool IsStreaming,
+    DateOnly FirstCinemaRelease,
+    string? HungarianOverview,
+    string? EnglishOverview)
 {
+    public MovieHit ShowIn(Language language) => new(
+        Movie.TmdbId, Movie.TitleIn(language), language == Language.Hungarian ? HungarianOverview : EnglishOverview, Movie.PosterUrl);
+
     /// <summary>
     /// Out digitally, on a streaming platform or on disc. TMDB lacks these dates for many older movies, so one year
     /// after the cinema release a movie counts as released too.
@@ -45,5 +54,5 @@ public sealed record MovieDetails(Movie Movie, DateOnly? FirstHomeRelease, bool 
         FirstHomeRelease <= today || IsStreaming || FirstCinemaRelease.AddYears(1) <= today;
 }
 
-/// <summary>One search hit, in the user's language.</summary>
+/// <summary>What a user sees of a movie, in their language.</summary>
 public sealed record MovieHit(int TmdbId, string Title, string? Overview, string? PosterUrl);

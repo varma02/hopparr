@@ -21,6 +21,8 @@ public static class ServerApp
         builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
         var database = new Database(Path.Combine(config.DataPath, "hopparr.db"));
         var statuses = new StatusStore(database);
+        var settings = new SettingsStore(database);
+        var alertText = new AlertText(settings);
 
         builder.Services
             .AddMemoryCache()
@@ -29,7 +31,8 @@ public static class ServerApp
             .AddSingleton(clock)
             .AddSingleton(database)
             .AddSingleton<RequestStore>()
-            .AddSingleton<SettingsStore>()
+            .AddSingleton(settings)
+            .AddSingleton(alertText)
             .AddSingleton<AccountStore>()
             .AddSingleton<AlertStore>()
             .AddSingleton(statuses)
@@ -68,7 +71,7 @@ public static class ServerApp
         return app;
 
         // Not from IHttpClientFactory: its logging would write addresses, and TMDB's and Discord's contain secrets.
-        HttpClient Client(string service) => new(new ServiceMonitor(service, statuses, clock, http)) { Timeout = TimeSpan.FromSeconds(30) };
+        HttpClient Client(string service) => new(new ServiceMonitor(service, statuses, alertText, clock, http)) { Timeout = TimeSpan.FromSeconds(30) };
     }
 
     public static HttpMessageHandler CreateHttpHandler() => new SocketsHttpHandler

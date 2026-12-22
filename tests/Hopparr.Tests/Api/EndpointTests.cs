@@ -193,7 +193,7 @@ public sealed class EndpointTests : IAsyncLifetime
             MinSeeders: 3,
             PreferredWords: ["atmos"],
             BlockedWords: ["cam"]);
-        var changed = new ServerSettings(profile, new RequestLimit(5, 7), RetryHours: 2);
+        var changed = new ServerSettings(profile, new RequestLimit(5, 7), RetryHours: 2, AlertLanguage: "en");
         await ReadAsync<ServerSettings>(await client.PutAsJsonAsync("/api/admin/settings", changed));
         Assert.Equal(
             JsonSerializer.Serialize(changed),
@@ -201,6 +201,47 @@ public sealed class EndpointTests : IAsyncLifetime
 
         await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
             await client.PutAsJsonAsync("/api/admin/settings", changed with { RetryHours = 0 }));
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
+            await client.PutAsJsonAsync("/api/admin/settings", changed with { AlertLanguage = "xx" }));
+
+        await client.PostAsync("/api/admin/discord/test", null);
+        Assert.Contains("messages work", Assert.Single(server.Services.DiscordMessages));
+    }
+
+    [Fact]
+    public async Task Only_the_requesters_and_admins_see_why_a_request_was_denied()
+    {
+        using var user = Client(User);
+        using var other = Client(OtherUser);
+        using var admin = Client(Admin);
+        var created = await ReadAsync<RequestView>(await user.PostAsJsonAsync("/api/requests?lang=hu", new CreateRequest(MovieId)));
+        var deny = $"/api/admin/requests/{created.Id}/deny";
+
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await admin.PostAsJsonAsync(deny, new DenyRequest(new string('x', 501))));
+        var denied = await ReadAsync<AdminRequestView>(await admin.PostAsJsonAsync(deny, new DenyRequest(" Túl <b>hosszú</b> ")));
+
+        Assert.Equal((RequestStatus.Denied, "Túl <b>hosszú</b>"), (denied.Request.Status, denied.Request.DenialReason));
+        Assert.Equal("Túl <b>hosszú</b>", Assert.Single((await user.GetFromJsonAsync<RequestView[]>("/api/requests"))!).DenialReason);
+        Assert.Null((await other.GetFromJsonAsync<RequestView>($"/api/requests/{created.Id}"))!.DenialReason);
+    }
+
+    [Fact]
+    public async Task Any_movie_can_be_shown_and_found_by_its_IMDb_ID()
+    {
+        server.Services.AddMovie(101, "Megvan");
+        server.Services.Library.Add(101);
+        using var client = Client(User);
+        await client.PostAsJsonAsync("/api/requests", new CreateRequest(MovieId));
+
+        var movie = (await client.GetFromJsonAsync<MovieResult>($"/api/movies/{MovieId}?lang=en"))!;
+        Assert.Equal(("Iron Meadow", "In English.", "tt0000100", RequestStatus.NotFound), (movie.Title, movie.Overview, movie.ImdbId, movie.Request?.Status));
+        var hungarian = (await client.GetFromJsonAsync<MovieResult>("/api/movies/101?lang=hu"))!;
+        Assert.Equal(("Megvan", null, null), (hungarian.Title, hungarian.Overview, hungarian.Request));
+        await ErrorAsync(HttpStatusCode.NotFound, ErrorCode.MovieNotFound, await client.GetAsync("/api/movies/999"));
+
+        Assert.Equal(movie, Assert.Single((await client.GetFromJsonAsync<MovieResult[]>("/api/search?q=tt0000100&lang=en"))!));
+        Assert.Empty((await client.GetFromJsonAsync<MovieResult[]>("/api/search?q=tt0000101"))!); // In the library.
+        Assert.Empty((await client.GetFromJsonAsync<MovieResult[]>("/api/search?q=tt0000999"))!); // Unknown.
     }
 
     [Theory]

@@ -1,6 +1,7 @@
 using Hopparr.Server.Api;
 using Hopparr.Server.Downloads;
 using Hopparr.Server.Jellyfin;
+using Hopparr.Server.Movies;
 using Hopparr.Server.Sites;
 
 namespace Hopparr.Server.Library;
@@ -12,14 +13,19 @@ public sealed class LibraryService(
     /// <summary>Jellyfin takes about 3 ms per movie to put its media streams together, so they are never loaded for all.</summary>
     private const int PageSize = 50;
 
-    public async Task<LibraryPage> GetPageAsync(string? search, int start, CancellationToken ct)
+    public async Task<LibraryPage> GetPageAsync(string? search, LibrarySort sort, int start, CancellationToken ct)
     {
-        var page = await jellyfin.GetMoviesAsync(search, start, PageSize, ct);
+        if (ImdbId.In(search) is { } imdbId)
+        {
+            var found = await jellyfin.GetMoviesAsync((await jellyfin.GetLibraryAsync(ct)).ImdbIds[imdbId], ct);
+            return new LibraryPage(found.Skip(start).Select(Show).ToList(), found.Count);
+        }
+        var page = await jellyfin.GetMoviesAsync(search, sort, start, PageSize, ct);
         return new LibraryPage(page.Items.Select(Show).ToList(), page.TotalRecordCount);
     }
 
     public async Task<LibraryMovieView> GetAsync(Guid itemId, CancellationToken ct) =>
-        await jellyfin.FindMovieAsync(itemId, ct) is { } movie ? Show(movie) : throw new ApiException(ErrorCode.MovieNotFound);
+        (await jellyfin.GetMoviesAsync([itemId], ct)).SingleOrDefault() is { } movie ? Show(movie) : throw new ApiException(ErrorCode.MovieNotFound);
 
     /// <summary>A version whose file may be replaced or deleted.</summary>
     public static LibraryVersion GetChangeable(LibraryMovieView movie, Guid versionId)

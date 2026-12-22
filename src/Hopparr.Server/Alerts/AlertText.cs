@@ -1,53 +1,72 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using Hopparr.Server.Movies;
 using Hopparr.Server.Requests;
+using Hopparr.Server.Storage;
 
 namespace Hopparr.Server.Alerts;
 
-/// <summary>The Discord messages, in Hungarian. Everything that comes from outside is escaped.</summary>
-public static partial class AlertText
+/// <summary>
+/// The Discord messages, from the "discord" part of the files in translations/, in the language that the admin chose.
+/// Everything that comes from outside is escaped.
+/// </summary>
+public sealed partial class AlertText(SettingsStore settings)
 {
-    public const string Test = "✅ A Hopparr értesítései működnek.";
+    private const string Fallback = "en";
+    private const string Folder = "translations/";
 
-    public static string WaitingForApproval(MovieRequest request) =>
-        $"✋ {Movie(request)}: túllépi a keretét, ezért a kérés a jóváhagyásodra vár az admin felületen.";
+    private static readonly Dictionary<string, Dictionary<string, string>> Translations = typeof(AlertText).Assembly
+        .GetManifestResourceNames()
+        .Where(name => name.StartsWith(Folder, StringComparison.Ordinal))
+        .ToDictionary(name => name[Folder.Length..], Read);
+
+    public static IReadOnlyCollection<string> Languages => Translations.Keys;
+
+    public string Test => Text("test");
+
+    public string WaitingForApproval(MovieRequest request) => Text("waitingForApproval", ("movie", Movie(request)));
 
     /// <param name="releases">How many releases of the movie the site has.</param>
-    public static string NotFound(MovieRequest request, int releases) =>
-        $"🔎 {Movie(request)}: nem találtam megfelelő kiadást " +
-        (releases == 0 ? "(egyetlen kiadás sincs fent). " : $"({releases} kiadás van fent, de egyik sem felel meg). ") +
-        "Tovább keresem, vagy válassz egyet az admin felületen.";
+    public string NotFound(MovieRequest request, int releases) =>
+        Text(releases == 0 ? "noReleases" : "noSuitableRelease", ("movie", Movie(request)), ("count", $"{releases}"));
 
-    public static string Failed(MovieRequest request, FailureReason reason) =>
-        $"❌ {Movie(request)}: " + reason switch
-        {
-            FailureReason.QBittorrentRefused => "a qBittorrent visszautasította a kérést.",
-            FailureReason.TorrentMissing => "a torrent eltűnt a qBittorrentből.",
-            FailureReason.TorrentBroken => "a qBittorrent hibát jelez a torrentnél, vagy hiányoznak a fájljai.",
-            FailureReason.ImportFailed => "a letöltött filmet nem sikerült betenni a könyvtárba.",
-            _ => "váratlan hiba történt.",
-        } + " A részletek az admin felületen vannak.";
+    public string Failed(MovieRequest request, FailureReason reason) => Text($"failed{reason}", ("movie", Movie(request)));
 
-    public static string LoginRequired(string siteId) =>
-        $"🔑 {Escape(siteId)}: új bejelentkezés kell. Add meg a 2FA kódot az admin felületen; addig a keresések várnak.";
+    public string LoginRequired(string siteId) => Text("loginRequired", ("site", Escape(siteId)));
 
-    public static string LayoutChanged(string siteId) =>
-        $"⚠️ {Escape(siteId)}: az oldal váratlan választ adott, valószínűleg megváltozott. Amíg ez így van, nem tudok rajta keresni.";
+    public string LayoutChanged(string siteId) => Text("layoutChanged", ("site", Escape(siteId)));
 
-    public static string LibraryBroken(string detail) =>
-        $"📁 A letöltéseket nem tudom betenni a könyvtárba: {Escape(detail)}. Ellenőrizd a csatolt mappákat; addig a kész letöltések várnak.";
+    public string LibraryBroken(string detail) => Text("libraryBroken", ("detail", Escape(detail)));
 
-    public static string CredentialsRefused(string service) =>
-        $"🔒 {service}: elutasította a Hopparr API kulcsát. Ellenőrizd a beállítását; addig a kérések várnak.";
+    public string CredentialsRefused(string service) => Text("credentialsRefused", ("service", service));
 
-    public static string Unreachable(string service) =>
-        $"🔌 {service}: legalább fél órája nem érhető el. Addig a kérések várnak.";
+    public string Unreachable(string service) => Text("unreachable", ("service", service));
 
-    private static string Movie(MovieRequest request) =>
-        $"**{Escape(request.Movie.HungarianTitle)}** ({request.Movie.Year}), kérte: {string.Join(", ", request.Requesters.Select(r => Escape(r.UserName)))}";
+    private string Movie(MovieRequest request) => Text("movie",
+        ("title", Escape(request.Movie.TitleIn(settings.Get().AlertLanguage == "hu" ? Language.Hungarian : Language.English))),
+        ("year", $"{request.Movie.Year}"),
+        ("names", string.Join(", ", request.Requesters.Select(r => Escape(r.UserName)))));
+
+    /// <summary>In one pass, so that braces in a value are left alone.</summary>
+    private string Text(string key, params (string Name, string Value)[] values)
+    {
+        var template = Translations.GetValueOrDefault(settings.Get().AlertLanguage)?.GetValueOrDefault(key) ?? Translations[Fallback][key];
+        return Placeholder().Replace(template, match => values.Single(v => v.Name == match.Groups[1].Value).Value);
+    }
+
+    private static Dictionary<string, string> Read(string resource)
+    {
+        using var stream = typeof(AlertText).Assembly.GetManifestResourceStream(resource)!;
+        using var file = JsonDocument.Parse(stream);
+        return file.RootElement.TryGetProperty("discord", out var texts) ? texts.Deserialize<Dictionary<string, string>>()! : [];
+    }
 
     /// <summary>Discord takes a backslash before any punctuation as "show this character as it is".</summary>
     private static string Escape(string text) => Punctuation().Replace(text, @"\$0");
 
     [GeneratedRegex(@"[^\w\s]|_")]
     private static partial Regex Punctuation();
+
+    [GeneratedRegex(@"\{(\w+)\}")]
+    private static partial Regex Placeholder();
 }

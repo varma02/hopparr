@@ -1,8 +1,9 @@
 import { element } from '../dom';
-import { type DiscordView, get, type LibraryView, post, put, saveSettings, sendDiscordTest, type ServerSettings, type SiteView } from './api';
+import { type DiscordView, explain, get, type LibraryView, post, put, saveSettings, sendDiscordTest, type ServerSettings, type SiteView } from './api';
 import { type Configuration, saveConfiguration, savedConfiguration, testConnection } from './connection';
-import { actionButton, field, form, input, loadedSection, numberInput, type Section } from './forms';
-import { texts } from './texts';
+import { actionButton, field, form, input, loadedSection, numberInput, type Section, select } from './forms';
+import { languageName } from './languages';
+import { texts, TRANSLATIONS } from './texts';
 import { card, confirmed, toast } from './ui';
 
 /** The connection stays usable when the container can't be reached; the rest needs the container. */
@@ -57,7 +58,7 @@ async function containerSettings(onChange: () => void) {
     const [site, discord, settings, library] = await Promise.all([
         get<SiteView>('site'), get<DiscordView>('discord'), get<ServerSettings>('settings'), get<LibraryView>('library'),
     ]);
-    return [...siteForms(site, onChange), discordForm(discord, onChange), retryForm(settings), libraryPart(library)];
+    return [...siteForms(site, onChange), discordForm(discord, settings, onChange), retryForm(settings), libraryPart(library)];
 }
 
 function siteForms(site: SiteView, onChange: () => void) {
@@ -98,7 +99,7 @@ function siteForms(site: SiteView, onChange: () => void) {
     ];
 }
 
-function discordForm(discord: DiscordView, onChange: () => void) {
+function discordForm(discord: DiscordView, settings: ServerSettings, onChange: () => void) {
     const webhook = input('url');
     webhook.autocomplete = 'off';
     webhook.required = true;
@@ -122,9 +123,13 @@ function discordForm(discord: DiscordView, onChange: () => void) {
         toast(texts().saved);
         onChange();
     };
+    // Saved at once: the form's button is about the webhook.
+    const messageLanguage = select(TRANSLATIONS.map(code => [code, languageName(code)]), settings.alertLanguage);
+    messageLanguage.addEventListener('change', () => void saveSettings({ alertLanguage: messageLanguage.value })
+        .then(() => toast(texts().saved), async error => toast(await explain(error), 'error')));
     return form('notifications', 'Discord', texts().save,
         () => save(webhook.value.trim()),
-        [state.root, field(texts().webhook, webhook)],
+        [state.root, field(texts().webhook, webhook), field(texts().alertLanguage, messageLanguage)],
         [sendTest, remove]);
 }
 

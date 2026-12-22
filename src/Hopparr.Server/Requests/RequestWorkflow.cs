@@ -23,6 +23,7 @@ public sealed class RequestWorkflow(
     JellyfinClient jellyfin,
     MovieImporter importer,
     LibraryMonitor library,
+    AlertText alertText,
     AppConfig config,
     TimeProvider clock,
     ILogger<RequestWorkflow> logger)
@@ -123,7 +124,7 @@ public sealed class RequestWorkflow(
 
         return new Step(
             Next(request with { Status = RequestStatus.NotFound }, NextRetry()),
-            request.Status == RequestStatus.Searching ? AlertText.NotFound(request, ranking.Rejected.Count) : null);
+            request.Status == RequestStatus.Searching ? alertText.NotFound(request, ranking.Rejected.Count) : null);
     }
 
     private async Task<Step> AddTorrentAsync(MovieRequest request, CancellationToken ct)
@@ -188,9 +189,9 @@ public sealed class RequestWorkflow(
         ? new Step(request with { Problems = request.Problems + 1, NextStepAt = clock.GetUtcNow() + ProblemInterval })
         : Fail(request, reason, detail);
 
-    private static Step Fail(MovieRequest request, FailureReason reason, string? detail) => new(
+    private Step Fail(MovieRequest request, FailureReason reason, string? detail) => new(
         request with { Status = RequestStatus.Failed, NextStepAt = null, Failure = reason, FailureDetail = detail },
-        AlertText.Failed(request, reason));
+        alertText.Failed(request, reason));
 
     /// <summary>With up to 10 % extra, so that requests made together drift apart.</summary>
     private DateTimeOffset NextRetry() =>

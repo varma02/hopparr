@@ -7,35 +7,43 @@
 #searchPage > .hopparrSearch { order: 2; padding-bottom: 5em; }
 /* After a dialog closes, Jellyfin's "no results" would show up next to the one KefinTweaks replaces it with. */
 #searchPage:has(> .kefin-noItemsMessage) > .noItemsMessage:not(.kefin-noItemsMessage) { display: none; }
+/* The library has no match, but there may be, or are, movies to request. */
+#searchPage:has(> .hopparrSearch > :is(.hopparrLoading, .itemsContainer)) > .noItemsMessage { display: none; }
 .hopparrNote { font-size: 0.9em; }
 
 .hopparrPoster { width: 100%; height: 100%; object-fit: cover; }
 .hopparrCardPoster { padding: 0; border: 0; cursor: pointer; }
 .hopparrCard { cursor: default; }
+/* As wide as the poster, and only the button takes clicks: the rest of the overlay lets them through to the poster. */
+.hopparrOverlay { display: flex; align-items: flex-end; justify-content: center; padding: 0.75em; }
+.hopparrOverlay > .hopparrChoice { pointer-events: none; }
+.hopparrOverlay .raised { margin: 0; }
+.hopparrCardFooter { inset-inline: 0; }
+.hopparrStatus { white-space: normal; }
+.hopparrCard .hopparrReason { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 
-.hopparrAction { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 3em; }
-
-.hopparrStatus { display: flex; flex-direction: column; align-items: center; }
+.hopparrLoading { display: flex; flex-direction: column; align-items: center; gap: 0.5em; }
+.hopparrSearch > .hopparrLoading { padding: 2em; }
 .hopparrSpinner { width: 1.4em; height: 1.4em; border: 0.2em solid; border-right-color: transparent; border-radius: 50%; animation: hopparrSpin 1s linear infinite; }
 @keyframes hopparrSpin { to { transform: rotate(360deg); } }
 
 .hopparrDialog { width: 40em; max-width: calc(100vw - 2em); }
 .hopparrDialogContent { display: flex; gap: 1.5em; padding: 1.5em; }
-.hopparrDialogPoster { flex: 0 0 30%; align-self: flex-start; aspect-ratio: 2 / 3; }
+.hopparrDialogPoster { display: flex; align-items: center; justify-content: center; flex: 0 0 30%; align-self: flex-start; aspect-ratio: 2 / 3; }
 .hopparrDialogText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.hopparrDialogText h2 { margin-top: 0; }
-.hopparrDialogButtons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; }
+.hopparrDialogClose { position: absolute; z-index: 1; top: 0.5em; inset-inline-end: 0.5em; }
+.hopparrDialogText h2 { margin-top: 0; padding-inline-end: 1.5em; }
+.hopparrLinks { display: flex; gap: 1em; margin-top: 0.5em; }
+.hopparrLinks > a { margin: 0; padding: 0; }
+.hopparrAction { display: flex; flex-wrap: wrap; align-items: center; gap: 1em; }
+.hopparrAction .raised { margin: 0; }
+.hopparrAction > :empty { display: none; }
 
-/* The modern menu already spaces its icons. */
-#app-user-menu .navMenuOptionIcon { margin: 0; }
+/* The modern menus already space their icons. */
+:is(.MuiToolbar-root, .MuiDrawer-root) .hopparrMenuEntry .navMenuOptionIcon { margin: 0; }
 
 .hopparrPage > :not(.hopparrRequests) { display: none; }
 /* On this page Jellyfin doesn't switch to its phone header, so the library links would run into the buttons. */
 @media (max-width: 899px) {
     body:has(.hopparrPage) .MuiToolbar-root > .MuiStack-root > :not(:first-child) { display: none; }
 }
-.hopparrRow { display: flex; gap: 1em; }
-.hopparrRowPoster { flex: 0 0 4em; height: 6em; }
-.hopparrRowPoster .cardImageIcon { font-size: 4em; }
-.hopparrDialogPoster, .hopparrRowPoster { display: flex; align-items: center; justify-content: center; }
-.hopparrRowText { flex: 1; min-width: 0; }

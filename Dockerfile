@@ -1,6 +1,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build
 WORKDIR /src
 COPY Directory.Build.props ./
+COPY translations/ translations/
 COPY src/Hopparr.Contracts/ src/Hopparr.Contracts/
 COPY src/Hopparr.Server/ src/Hopparr.Server/
 RUN dotnet publish src/Hopparr.Server -c Release --use-current-runtime --no-self-contained -o /app

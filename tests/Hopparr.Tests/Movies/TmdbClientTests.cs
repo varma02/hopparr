@@ -25,7 +25,7 @@ public sealed class TmdbClientTests
     public void Released_means_at_home_or_a_year_after_the_cinema(string? home, bool isStreaming, string cinema, bool expected)
     {
         var movie = new Movie(1, null, "a", "b", "c", "en", 2025, null, null);
-        var details = new MovieDetails(movie, home is null ? null : DateOnly.Parse(home), isStreaming, DateOnly.Parse(cinema));
+        var details = new MovieDetails(movie, home is null ? null : DateOnly.Parse(home), isStreaming, DateOnly.Parse(cinema), null, null);
 
         Assert.Equal(expected, details.IsReleased(Today));
     }
@@ -41,7 +41,7 @@ public sealed class TmdbClientTests
         Assert.Equal(
             new MovieDetails(
                 new Movie(7, "tt0000007", "Vasrét", "Iron Meadow", "Eredeti cím", "en", 2025, 100, "https://image.tmdb.org/t/p/w342/poster.jpg"),
-                new DateOnly(2025, 5, 1), IsStreaming: false, new DateOnly(2025, 3, 1)),
+                new DateOnly(2025, 5, 1), IsStreaming: false, new DateOnly(2025, 3, 1), HungarianOverview: null, EnglishOverview: "In English."),
             details);
         Assert.Single(services.Calls);
         Assert.Null(await client.GetMovieAsync(8, default));
@@ -91,6 +91,17 @@ public sealed class TmdbClientTests
         // Without its one listing, "A tanú" still counts, because its cinema release is long ago.
         Assert.True((details with { IsStreaming = false }).IsReleased(Today));
     }
+
+    [Theory]
+    [InlineData("tt0065067", "tt0065067")]
+    [InlineData(" TT15239678 ", "tt15239678")]
+    [InlineData("https://www.imdb.com/title/tt0065067/?ref_=nv_sr_1", "tt0065067")]
+    [InlineData("m.imdb.com/title/tt0065067", "tt0065067")]
+    [InlineData("tt123", null)]
+    [InlineData("the tt0065067 affair", null)]
+    [InlineData("Dűne", null)]
+    [InlineData(null, null)]
+    public void Recognizes_IMDb_IDs(string? text, string? expected) => Assert.Equal(expected, ImdbId.In(text));
 
     private static string SampleDirectory([CallerFilePath] string thisFile = "") =>
         Path.Combine(Path.GetDirectoryName(thisFile)!, "../../../.private/tmdb-samples");

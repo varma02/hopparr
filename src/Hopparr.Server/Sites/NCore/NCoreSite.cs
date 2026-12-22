@@ -47,14 +47,15 @@ public sealed class NCoreSite : ITorrentSite
 
     public async Task<IReadOnlyList<SiteTorrent>> SearchMovieAsync(MovieQuery movie, CancellationToken ct)
     {
-        if (movie.ImdbId is not null)
-            return await SearchAsync(movie.ImdbId, "imdb", ct);
+        if (movie.ImdbId is not null && await SearchAsync(movie.ImdbId, "imdb", ct) is { Count: > 0 } found)
+            return found;
 
         string[] titles = movie.HungarianTitle is null ? [movie.OriginalTitle] : [movie.HungarianTitle, movie.OriginalTitle];
         var results = await Task.WhenAll(titles.Distinct().Select(title => SearchAsync(title, "name", ct)));
         return results
             .SelectMany(torrents => torrents)
             .DistinctBy(torrent => torrent.Id)
+            .Where(torrent => movie.ImdbId is null || torrent.ImdbId is null || torrent.ImdbId == movie.ImdbId)
             .Where(torrent => titles.Any(title => IsNamedAfter(torrent.Name, title, movie.Year)))
             .ToList();
     }

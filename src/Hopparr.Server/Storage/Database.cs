@@ -52,6 +52,7 @@ public sealed class Database
         ALTER TABLE requests ADD COLUMN replaces TEXT;
         ALTER TABLE requests ADD COLUMN video_path TEXT;
         """,
+        "ALTER TABLE requests ADD COLUMN denial_reason TEXT",
     ];
 
     private readonly string connectionString;

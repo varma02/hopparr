@@ -7,7 +7,8 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 - **Jellyfin plugin** (C#, 12.4): adds TMDB results to search, "My requests" and the admin panel. It forwards calls with the logged-in user's ID and a shared secret.
 - The plugin has to inject a script into the web page, because Jellyfin 12 search plugins can only return items already in the library. It does this through the File Transformation plugin you already have installed, which has a build for 12.4. After a Jellyfin upgrade, Hopparr's UI returns once that plugin supports the new version. It works in browser, desktop and the Android/iOS apps.
 - **Dependencies:** ASP.NET, `Microsoft.Data.Sqlite`, and AngleSharp to read nCore pages. The UI is plain TypeScript with no framework. Small things are written by hand; for big ones, such as graphs, we use an established library.
-- **UI language:** Hungarian and English, following Jellyfin's setting.
+- **UI language:** Hungarian and English, following Jellyfin's setting. Every text is in `translations/`, one file per language; the Discord messages have their own language setting.
+- **Look:** the admin panel has its own daisyUI-like style; everything users see blends into Jellyfin.
 - **Hosting:** a local git repo for now, with the Docker image built locally. It will later be public on GitHub, so no secrets or private nCore data are ever committed.
 
 ## Request flow
@@ -27,7 +28,7 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 - The ETA comes from qBittorrent, so it shows "calculating" until the download has a stable speed.
 
 ## Choosing a release
-- **Matching:** the IMDb ID is the main identifier wherever one exists: nCore search, the Jellyfin library and folder names (`[imdbid-tt...]`). TMDB ID or title plus year is used only when there is none.
+- **Matching:** the IMDb ID is the main identifier wherever one exists: nCore search, the Jellyfin library and folder names (`[imdbid-tt...]`). TMDB ID or title plus year is used only when there is none, or when nCore finds nothing by the IMDb ID.
 - **Language order (adjustable):** Hungarian + the movie's original language, Hungarian audio, other audio with full Hungarian subtitles, otherwise not found.
 - **Quality profiles like Radarr:** allowed qualities in order, size limits, minimum seeders, preferred and blocked words.
 - **Default profile (adjustable):** BluRay 720p, WEB 1080p, WEB 720p, BluRay 1080p, Remux 1080p, then HDTV 1080p and 720p, each at most 10 GB. Up to 12 GB is a last resort when nothing smaller fits. SD is not picked automatically.

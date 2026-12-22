@@ -1,9 +1,9 @@
 import { element } from '../dom';
 import { language } from '../texts';
 import { get, post, QUALITIES, type ReleaseView } from './api';
-import { actionButton } from './forms';
+import { actionButton, sortSelect } from './forms';
 import { languageNames } from './languages';
-import { texts } from './texts';
+import { type Texts, texts } from './texts';
 import { badge, confirmed, emptyState, icon, list, toast } from './ui';
 
 const GIB = 2 ** 30;
@@ -18,18 +18,37 @@ export const languageFacts = (audio: string[], subtitles: string[]) => [
     fact('subtitles', `${texts().subtitles} ${languageNames(subtitles)}`),
 ];
 
-/** Every release of a movie, each with its download button. */
+type Sort = keyof Texts['releaseSorts'];
+
+/** The container sends the best first. */
+const ORDERS: Record<Sort, (a: ReleaseView, b: ReleaseView) => number> = {
+    Best: () => 0,
+    Seeders: (a, b) => b.seeders - a.seeders,
+    Newest: (a, b) => Date.parse(b.uploadedAt) - Date.parse(a.uploadedAt),
+    Smallest: (a, b) => a.sizeBytes - b.sizeBytes,
+    Largest: (a, b) => b.sizeBytes - a.sizeBytes,
+};
+
+/** Every release of a movie, each with its download button, and the choice of their order. */
 export async function releaseList(releasesPath: string, downloadPath: string, onDownload: () => void) {
     const releases = await get<ReleaseView[]>(releasesPath);
     if (releases.length === 0) return [emptyState(texts().noReleases, 'search_off')];
+    const rows = new Map(releases.map(release => [release, releaseRow(release, downloadPath, onDownload)]));
+
     const group = (heading: string, members: ReleaseView[]) => members.length === 0 ? [] : [
         element('h3', 'hopparrHeading', `${heading} (${members.length})`),
-        list(...members.map(release => releaseRow(release, downloadPath, onDownload))),
+        list(...members.map(release => rows.get(release)!)),
     ];
-    return [
-        ...group(texts().acceptable, releases.filter(release => release.rejections.length === 0)),
-        ...group(texts().rejected, releases.filter(release => release.rejections.length > 0)),
-    ];
+    const groups = element('div', 'hopparrStack');
+    const show = () => {
+        const sorted = releases.toSorted(ORDERS[sort.value()]);
+        groups.replaceChildren(
+            ...group(texts().acceptable, sorted.filter(release => release.rejections.length === 0)),
+            ...group(texts().rejected, sorted.filter(release => release.rejections.length > 0)));
+    };
+    const sort = sortSelect<Sort>(texts().releaseSorts, show);
+    show();
+    return [element('div', 'hopparrSort', sort.root), groups];
 }
 
 function releaseRow(release: ReleaseView, downloadPath: string, onDownload: () => void) {
@@ -40,15 +59,17 @@ function releaseRow(release: ReleaseView, downloadPath: string, onDownload: () =
         toast(texts().downloadStarted);
         onDownload();
     }, reasons ? '' : 'hp-btn-primary', 'download');
+    downloadButton.disabled = release.isInLibrary;
 
     const name = element('a', 'hopparrReleaseName', release.name);
     name.href = release.detailsUrl;
     name.target = '_blank';
     name.rel = 'noreferrer';
-    return element('div', 'hp-list-row hopparrRelease',
+    return element('div', `hp-list-row hopparrRelease ${release.isInLibrary ? 'hopparrOwned' : ''}`,
         element('div', 'hopparrRowBody',
             name,
             element('div', 'hopparrBadges',
+                ...release.isInLibrary ? [badge(texts().alreadyInLibrary, 'success')] : [],
                 badge(QUALITIES[release.quality], 'primary'), badge(size(release.sizeBytes)), badge(`${texts().seeders} ${release.seeders}`)),
             element('div', 'hopparrFacts', ...languageFacts(release.audioLanguages, release.subtitleLanguages)),
             ...reasons ? [fact('block', reasons, 'hopparrProblem')] : []),

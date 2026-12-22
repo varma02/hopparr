@@ -15,15 +15,15 @@ public static class UserEndpoints
             var found = await service.SearchMoviesAsync(q, lang, ct);
             var ids = found.Select(f => f.Movie.TmdbId).ToHashSet();
             var active = await views.ShowAsync(requests.GetActive().Where(r => ids.Contains(r.Movie.TmdbId)).ToList(), lang, caller, ct);
-            return found.Select(f => new MovieResult(
-                f.Movie.TmdbId,
-                f.Movie.ImdbId,
-                f.Hit.Title,
-                f.Movie.OriginalTitle,
-                f.Movie.Year,
-                f.Hit.Overview,
-                f.Hit.PosterUrl,
-                active.SingleOrDefault(r => r.TmdbId == f.Movie.TmdbId)));
+            return found.Select(f => Show(f.Hit, f.Movie, active.SingleOrDefault(r => r.TmdbId == f.Movie.TmdbId)));
+        });
+
+        api.MapGet("/movies/{tmdbId:int}", async (
+            int tmdbId, Language lang, Caller caller, RequestService service, RequestStore requests, RequestViews views, CancellationToken ct) =>
+        {
+            var details = await service.GetMovieAsync(tmdbId, ct);
+            var active = requests.FindActive(tmdbId) is { } request ? await views.ShowAsync(request, lang, caller, ct) : null;
+            return Show(details.ShowIn(lang), details.Movie, active);
         });
 
         api.MapPost("/requests", async (
@@ -37,4 +37,7 @@ public static class UserEndpoints
             Guid id, Language lang, Caller caller, RequestStore requests, RequestViews views, CancellationToken ct) =>
             await views.ShowAsync(requests.Find(id) ?? throw new ApiException(ErrorCode.RequestNotFound), lang, caller, ct));
     }
+
+    private static MovieResult Show(MovieHit hit, Movie movie, RequestView? active) =>
+        new(movie.TmdbId, movie.ImdbId, hit.Title, movie.OriginalTitle, movie.Year, hit.Overview, hit.PosterUrl, active);
 }

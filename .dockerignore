@@ -1,5 +1,6 @@
 *
 !Directory.Build.props
+!translations/
 !src/Hopparr.Contracts/
 !src/Hopparr.Server/
 **/bin/

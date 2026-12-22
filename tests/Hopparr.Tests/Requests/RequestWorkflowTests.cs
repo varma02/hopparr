@@ -148,7 +148,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         server.Settings.Save(ServerSettings.Default with { GlobalLimit = new RequestLimit(Movies: 0, Days: 7) });
         var request = await CreateAsync();
 
-        Assert.Equal(RequestStatus.Denied, server.Requests.Deny(request.Id).Status);
+        Assert.Equal(RequestStatus.Denied, server.Requests.Deny(request.Id, reason: null).Status);
         await server.PassAsync(RetryInterval);
         Assert.Equal(0, server.Site.Searches);
         Assert.NotEqual(request.Id, (await CreateAsync()).Id);

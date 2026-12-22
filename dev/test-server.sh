@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 data="$PWD/dev/.run/jellyfin"
 plugins="$data/config/plugins"
-movie="Winter Sun (2017)"
+# The ID of the stand-in's "The Lost Winter", so that its finished request leads to this movie.
+movie="Winter Sun (2017) [tmdbid-1]"
 mkdir -p "$data/cache" "$data/media/$movie" "$plugins/FileTransformation_3.0.3.0" dev/.run/node dev/screenshots
 
 curl -sfL -o dev/.run/file-transformation.zip \

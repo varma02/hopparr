@@ -18,7 +18,7 @@ const ICONS: Record<Tab, string> = {
 /** Jellyfin calls this with the panel's page each time it is opened. */
 export default function (page: HTMLElement) {
     const attention = attentionList(() => open('settings'));
-    const manualSearch = manualSearchSection(() => open('requests'));
+    const manualSearch = manualSearchSection(() => open('requests'), () => open('library'));
     // The headings on the tab say the same in words.
     const count = element('span', 'hp-badge hp-warning hopparrCount hide');
     count.ariaHidden = 'true';
@@ -31,7 +31,10 @@ export default function (page: HTMLElement) {
             count.classList.toggle('hide', needAdmin === 0);
         }),
         search: manualSearch,
-        library: librarySection(() => open('requests')),
+        library: librarySection((movie, version) => {
+            manualSearch.replace(movie, version);
+            open('search');
+        }),
         profile: profileSection(),
         users: usersSection(),
         settings: settingsSection(() => void attention.refresh()),

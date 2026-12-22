@@ -4,6 +4,7 @@ interface JellyfinApiClient {
     getUrl(path: string, query?: Record<string, string>): string;
     /** Without a dataType it resolves to the response itself. It always rejects with the response itself. */
     fetch<T = Response>(request: { type: 'GET' | 'POST' | 'PUT'; url: string; dataType?: 'json'; contentType?: string; data?: string }): Promise<T>;
+    serverId(): string;
     getUsers(): Promise<{ Id: string; Name: string; Policy: { IsAdministrator: boolean } }[]>;
     getPluginConfiguration<T>(pluginId: string): Promise<T>;
     updatePluginConfiguration(pluginId: string, configuration: object): Promise<unknown>;
@@ -19,6 +20,8 @@ interface Window {
 declare const Dashboard: {
     /** A plain string is shown as a toast. */
     alert(message: string): void;
+    showLoadingMsg(): void;
+    hideLoadingMsg(): void;
     dialogHelper: {
         createDialog(options: { removeOnClose: boolean; scrollY: boolean }): HTMLElement;
         open(dialog: HTMLElement): Promise<unknown>;

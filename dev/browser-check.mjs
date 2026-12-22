@@ -16,13 +16,33 @@ async function search(page, query) {
     await page.fill('#searchTextInput', query);
 }
 
+const entry = (page, menu) => page.locator(`${menu} .hopparrMenuEntry:visible`);
+
+/** From the top bar or, where that has no room, from the drawer. */
 async function openRequests(page) {
-    await page.locator('[aria-controls=app-user-menu]').click();
-    await page.locator('#app-user-menu .hopparrMenuEntry').click();
+    if (page.viewportSize().width < 900) {
+        await page.evaluate(() => { location.hash = '#/home'; });
+        await page.locator('.MuiToolbar-root button:has([data-testid=MenuIcon])').click();
+        await entry(page, '.MuiDrawer-root').click();
+    } else await entry(page, '.MuiToolbar-root').click();
+}
+
+const openDialog = (page, title) => card(page, title).locator('.hopparrCardPoster').click();
+
+async function closeDialog(page) {
+    await dialog(page).locator('.hopparrDialogClose').click();
+    await dialog(page).waitFor({ state: 'detached' });
 }
 
 async function desktopEnglish() {
     const page = await login('anna', 'en-US', DESKTOP);
+    await search(page, 'harbor slow');
+    await appears('says that it is still looking', page.locator('.hopparrSearch').getByText('Looking for more movies…'));
+    await page.waitForTimeout(1500);
+    check('no "no results" while looking', await page.locator('.noItemsMessage:visible').count() === 0);
+    await shot(page, 'desktop-searching-en');
+    await card(page, 'Winter Harbor').waitFor();
+    check('nor when only Hopparr has a result', await page.locator('.noItemsMessage:visible').count() === 0 && await page.locator('.hopparrLoading').count() === 0);
     await search(page, 'win');
     await appears('en: section heading', page.getByText('Not in the library yet'));
     const library = await libraryResults(page).locator('.card').first().elementHandle();
@@ -31,9 +51,24 @@ async function desktopEnglish() {
     check('no poster falls back to an icon', await card(page, 'Winterland').locator('.cardImageIcon').count() === 1);
     await shot(page, 'desktop-search-en');
 
+    // The button is on the poster, and only under the mouse.
+    const hovered = card(page, 'The Lost Winter');
+    const opacity = () => hovered.locator('.hopparrOverlay').evaluate(node => getComputedStyle(node).opacity);
+    check('no button without the mouse', await opacity() === '0');
+    await hovered.locator('.cardText-first').hover();
+    await page.waitForTimeout(400);
+    check('button under the mouse', await opacity() === '1');
+    const [posterBox, buttonBox] = [await hovered.locator('.cardScalable').boundingBox(), await hovered.getByRole('button', { name: 'Request' }).boundingBox()];
+    check('inside the poster', buttonBox.y > posterBox.y && buttonBox.y + buttonBox.height < posterBox.y + posterBox.height && buttonBox.x >= posterBox.x && buttonBox.x + buttonBox.width <= posterBox.x + posterBox.width);
+    await shot(page, 'desktop-hover-en');
+
     // Every outcome of a request.
-    await card(page, 'The Lost Winter').getByRole('button', { name: 'Request' }).click();
+    await hovered.getByRole('button', { name: 'Request' }).click();
     await appears('dialog shows the overview', dialog(page).getByText('Balatonon'));
+    const address = name => dialog(page).getByRole('link', { name, exact: true }).getAttribute('href');
+    check('links to IMDb and TMDB', await address('IMDb') === 'https://www.imdb.com/title/tt0000001/' && await address('TMDB') === 'https://www.themoviedb.org/movie/1');
+    const [dialogBox, closeBox] = [await dialog(page).boundingBox(), await dialog(page).getByRole('button', { name: 'Close' }).boundingBox()];
+    check('X in the top right corner', closeBox.y - dialogBox.y < 20 && dialogBox.x + dialogBox.width - closeBox.x - closeBox.width < 25, JSON.stringify([dialogBox, closeBox]));
     await shot(page, 'desktop-dialog-en');
     await dialog(page).getByRole('button', { name: 'Request' }).click();
     await appears('spinner while searching', dialog(page).locator('.hopparrSpinner'), 1000);
@@ -53,8 +88,8 @@ async function desktopEnglish() {
         await card(page, title).getByRole('button', { name: 'Request' }).click();
         await dialog(page).getByRole('button', { name: 'Request' }).click();
         await appears(`${title}: ${status}`, dialog(page).getByText(status, { exact: true }));
-        await dialog(page).getByRole('button', { name: 'Close' }).click();
-        await dialog(page).waitFor({ state: 'detached' });
+        if (title === 'Winterland') check('no IMDb link without an ID', await dialog(page).getByRole('link').count() === 1);
+        await closeDialog(page);
     }
     await appears('requested one moves on by itself', card(page, 'Slow Winter').getByText('Downloading'), 12000);
     await shot(page, 'desktop-statuses-en');
@@ -70,12 +105,16 @@ async function desktopEnglish() {
         await card(page, title).getByRole('button', { name: 'Request' }).click();
         await dialog(page).getByRole('button', { name: 'Request' }).click();
         await appears(`${title}: ${reason}`, dialog(page).getByText(reason));
-        await dialog(page).getByRole('button', { name: 'Close' }).click();
-        await dialog(page).waitFor({ state: 'detached' });
+        await closeDialog(page);
     }
     await page.waitForTimeout(1500);
     check('refusals stay on the cards', await page.locator('.hopparrCard').getByRole('button', { name: 'Request' }).count() === 0);
-    check('one "no results" message', await page.locator('.noItemsMessage:visible').count() === 1);
+    check('no "no results" next to results', await page.locator('.noItemsMessage:visible').count() === 0);
+    await search(page, 'nothing like it');
+    await appears('"no results" when really nothing is found', page.locator('.noItemsMessage:visible'));
+    check('and only once', await page.locator('.noItemsMessage:visible').count() === 1);
+    await search(page, 'summer');
+    await card(page, 'Next Summer').waitFor();
     await shot(page, 'desktop-refusals-en');
     await search(page, 'win');
     // Neither is in the library (any more), so both can be requested again.
@@ -89,18 +128,39 @@ async function desktopEnglish() {
         look();
     });
     await openRequests(page);
-    await appears('my requests page', page.locator('.hopparrRow'));
+    await appears('my requests page', page.locator('.hopparrRequests .hopparrCard'));
     check('no flash of "page not found"', await page.evaluate(() => window.flashes) === 0, await page.evaluate(() => window.flashes));
     check('page title', await page.title() === 'My requests', await page.title());
-    await appears('titles in the display language', page.locator('.hopparrRow').getByText('The Lost Winter (2023)'));
-    check('five requests listed', await page.locator('.hopparrRow').count() === 5);
+    await appears('titles in the display language', page.locator('.hopparrRequests .hopparrCard').getByText('The Lost Winter'));
+    check('five requests listed', await page.locator('.hopparrRequests .hopparrCard').count() === 5);
     await shot(page, 'desktop-requests-en');
+
+    // Where the cards lead.
+    await appears('a denied one says why, as text', card(page, 'Winter Tales of the River').getByText('It is on another service, <b>sorry</b>.'));
+    await openDialog(page, 'Winter Tales of the River');
+    await appears('denied: the dialog says why', dialog(page).getByText('It is on another service, <b>sorry</b>.'));
+    await appears('and offers to request it again', dialog(page).getByRole('button', { name: 'Request' }));
+    await shot(page, 'desktop-denied-en');
+    await closeDialog(page);
+    check('still on my requests', page.url().includes('#/hopparr') && await page.locator('.hopparrRequests .hopparrCard').count() === 5);
+    await openDialog(page, 'Winter Harbor');
+    await appears('not found yet: the dialog with its status', dialog(page).getByText('Logged, this may take longer'));
+    await appears('and its overview', dialog(page).getByText('A lighthouse keeper'));
+    await closeDialog(page);
+    await openDialog(page, 'Slow Winter');
+    await appears('ready but deleted since: can be requested', dialog(page).getByRole('button', { name: 'Request' }));
+    await closeDialog(page);
+    await openDialog(page, 'The Lost Winter');
+    await page.waitForURL(/#\/details\?id=/, { timeout: 8000 }).then(() => check('ready: the movie\'s own page', true), () => check('ready: the movie\'s own page', false, page.url()));
+    await appears('of the right movie', page.getByText('Winter Sun').first());
+    await page.goBack();
+    await page.locator('.hopparrRequests .hopparrCard').first().waitFor();
 
     // Away and back.
     await page.goBack();
     await appears('back to search: section returns', page.locator('.hopparrCard'));
     await page.goForward();
-    await appears('forward to requests', page.locator('.hopparrRow'));
+    await appears('forward to requests', page.locator('.hopparrRequests .hopparrCard'));
     await page.evaluate(() => { location.hash = '#/home'; });
     await page.waitForTimeout(1000);
     await search(page, 'harbor');
@@ -131,6 +191,8 @@ async function desktopEnglish() {
     check('forged identity ignored', JSON.parse(forged.body).length === 5 && JSON.parse(mine.body).length === 5, forged.body.slice(0, 200));
 }
 
+const openedFromDrawer = page => entry(page, '.MuiDrawer-root').click();
+
 async function phoneHungarian() {
     const page = await login('admin', 'hu-HU', PHONE);
     await search(page, 'tél');
@@ -138,22 +200,23 @@ async function phoneHungarian() {
     await appears('hu: title and original title', page.getByText('2023 · The Lost Winter'));
     check('HTML in data stays text', await page.getByText('A tél <b>királynője</b>').count() === 1);
     await shot(page, 'phone-search-hu');
-    await card(page, 'A tél <b>királynője</b>').getByRole('button', { name: 'Kérem' }).click();
+    check('no button on the poster without a mouse', await page.locator('.hopparrOverlay').count() === 0);
+    await openDialog(page, 'A tél <b>királynője</b>');
     await shot(page, 'phone-dialog-hu');
     check('HTML in the overview is not run', await page.title() !== 'hacked' && await dialog(page).locator('img[src="x"]').count() === 0);
     await dialog(page).getByRole('button', { name: 'Kérem' }).click();
     await appears('hu: downloading', dialog(page).getByText('Letöltés folyamatban'));
-    await dialog(page).getByRole('button', { name: 'Bezárás' }).click();
-    await dialog(page).waitFor({ state: 'detached' });
+    await closeDialog(page);
     await search(page, 'nyár');
-    await card(page, 'Jövő nyár').getByRole('button', { name: 'Kérem' }).click();
+    await openDialog(page, 'Jövő nyár');
     await dialog(page).getByRole('button', { name: 'Kérem' }).click();
     await appears('hu: refusal', dialog(page).getByText('Még nem jelent meg'));
-    await dialog(page).getByRole('button', { name: 'Bezárás' }).click();
-    await dialog(page).waitFor({ state: 'detached' });
-    await page.locator('[aria-controls=app-user-menu]').click();
+    await closeDialog(page);
+    await page.evaluate(() => { location.hash = '#/home'; });
+    await page.locator('.MuiToolbar-root button:has([data-testid=MenuIcon])').click();
+    await entry(page, '.MuiDrawer-root').waitFor();
     await shot(page, 'phone-menu-hu');
-    await page.locator('#app-user-menu .hopparrMenuEntry').click();
+    await openedFromDrawer(page);
     await appears('hu: my requests', page.getByRole('heading', { name: 'Kéréseim' }));
     await appears('hu: ETA', page.getByText(/Hátravan: (1 óra|(1 óra )?\d+ perc)$/));
     await shot(page, 'phone-requests-hu');
@@ -162,8 +225,8 @@ async function phoneHungarian() {
         return boxes.some((a, i) => boxes.slice(i + 1).some(b => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
     });
     check('header buttons do not overlap', !overlaps);
-    check('own requests only', await page.locator('.hopparrRow').count() === 1);
-    check('menu closed', !await page.locator('#app-user-menu .hopparrMenuEntry').isVisible());
+    check('own requests only', await page.locator('.hopparrRequests .hopparrCard').count() === 1);
+    check('drawer closed', await entry(page, '.MuiDrawer-root').count() === 0);
     check('no script errors', page.errors.length === 0, page.errors.join('; '));
 }
 
@@ -200,11 +263,13 @@ async function lightTheme() {
     await page.reload();
     await search(page, 'win');
     await libraryResults(page).first().waitFor();
-    await card(page, 'Winterland').locator('.hopparrCardPoster').click();
+    await openDialog(page, 'Winterland');
     await shot(page, 'desktop-light-hu');
-    await page.goBack();
+    await dialog(page).getByRole('button', { name: 'Kérem' }).click();
+    await dialog(page).locator('.hopparrSpinner').waitFor({ state: 'detached' });
+    await closeDialog(page);
     await openRequests(page);
-    await page.locator('.hopparrRow').first().waitFor();
+    await page.locator('.hopparrRequests .hopparrCard').first().waitFor();
     await shot(page, 'desktop-light-requests-hu');
 }
 
@@ -212,53 +277,51 @@ async function lightTheme() {
 async function twoPeople() {
     const [anna, admin] = [await login('anna', 'hu-HU', DESKTOP), await login('admin', 'en-US', PHONE)];
     const request = async (page, title, label) => {
-        await card(page, title).getByRole('button', { name: label, exact: true }).click();
+        await openDialog(page, title);
         await dialog(page).getByRole('button', { name: label, exact: true }).click();
         await dialog(page).locator('.hopparrSpinner').waitFor({ state: 'detached' });
     };
-    const close = async (page, label) => {
-        await dialog(page).getByRole('button', { name: label }).click();
-        await dialog(page).waitFor({ state: 'detached' });
-    };
     await search(anna, 'win');
     await request(anna, 'Winter Harbor', 'Kérem');
-    await close(anna, 'Bezárás');
+    await closeDialog(anna);
     await request(anna, 'Az elveszett tél', 'Kérem');
-    await close(anna, 'Bezárás');
+    await closeDialog(anna);
     check('own request: no second button', await card(anna, 'Az elveszett tél').getByRole('button', { name: 'Kérem én is' }).count() === 0);
 
     await search(admin, 'win');
     const lost = card(admin, 'The Lost Winter');
     await appears('somebody else\'s status is shown', lost.getByText('Downloading'));
-    await appears('with a "Me too" button', lost.getByRole('button', { name: 'Me too' }));
-    await lost.scrollIntoViewIfNeeded();
+    await openDialog(admin, 'The Lost Winter');
+    await appears('with a "Me too" button', dialog(admin).getByRole('button', { name: 'Me too' }));
     await shot(admin, 'phone-metoo-en');
-    await openRequests(admin);
-    await appears('not in my requests yet', admin.getByText('You haven\'t requested anything yet.'));
-    await admin.goBack();
-    const meToo = await lost.getByRole('button', { name: 'Me too' }).elementHandle();
+    const meToo = await dialog(admin).getByRole('button', { name: 'Me too' }).elementHandle();
     await admin.waitForTimeout(5500);
     check('polling leaves the button alone', await meToo.evaluate(node => node.isConnected));
+    await closeDialog(admin);
     await appears('its status follows on screen', lost.getByText(/Adding to the library|Ready to watch/), 25000);
     await appears('until it is ready', lost.getByText('Ready to watch'), 12000);
-    check('no button when ready', await lost.getByRole('button', { name: 'Me too' }).count() === 0);
+    await openDialog(admin, 'The Lost Winter');
+    check('no button when ready', await dialog(admin).getByRole('button', { name: 'Me too' }).count() === 0);
+    await closeDialog(admin);
 
     await request(admin, 'Winter Harbor', 'Me too');
     await appears('joined: the status without the button', dialog(admin).getByText('Logged, this may take longer'));
     check('button gone after joining', await dialog(admin).getByRole('button', { name: 'Me too' }).count() === 0);
-    await close(admin, 'Close');
+    await closeDialog(admin);
 
     await request(admin, 'Slow Winter', 'Request');
-    await close(admin, 'Close');
+    await closeDialog(admin);
     await search(anna, 'slow w');
     await search(anna, 'Slow Winter');
+    // Not the card of the search before, which doesn't know of the request yet.
+    await card(anna, 'Slow Winter').locator('.hopparrStatus:not(:empty)').waitFor();
     await request(anna, 'Slow Winter', 'Kérem én is');
-    await close(anna, 'Bezárás');
+    await closeDialog(anna);
     await anna.waitForFunction(() => window.toasts.some(toast => toast.includes('Slow Winter')), null, { timeout: 25000 }).then(() => check('ready toast after joining', true));
     check('no toast for a movie only the other one wanted', !(await admin.evaluate(() => window.toasts)).some(toast => toast.includes('Lost Winter')));
     await openRequests(admin);
-    await appears('joined one is in my requests', admin.locator('.hopparrRow').getByText('Winter Harbor (2021)'));
-    check('and only joined or own ones', await admin.locator('.hopparrRow').count() === 2);
+    await appears('joined one is in my requests', admin.locator('.hopparrRequests .hopparrCard').getByText('Winter Harbor'));
+    check('and only joined or own ones', await admin.locator('.hopparrRequests .hopparrCard').count() === 2);
     check('answers never name another user', !(await api(admin, 'Hopparr/Search?q=win&lang=en')).body.includes(await anna.evaluate(() => ApiClient.getCurrentUserId())));
     check('no script errors', anna.errors.concat(admin.errors).length === 0, anna.errors.concat(admin.errors).join('; '));
 }
@@ -268,9 +331,9 @@ async function languageSetting() {
     const page = await login('anna', 'en-US', DESKTOP);
     await page.evaluate(() => localStorage.setItem(`${ApiClient.getCurrentUserId()}-language`, 'hu'));
     await page.reload();
-    await page.locator('[aria-controls=app-user-menu]').click();
-    await appears('menu follows the user setting', page.locator('#app-user-menu').getByText('Kéréseim'));
-    await appears('as Jellyfin does', page.locator('#app-user-menu').getByText('Beállítások'));
+    await appears('menu follows the user setting', page.locator('.MuiToolbar-root').getByText('Kéréseim'));
+    await appears('as Jellyfin does', page.locator('.MuiToolbar-root').getByText('Kedvencek'));
+    await shot(page, 'desktop-topbar-hu');
 }
 
 const scenarios = { twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };

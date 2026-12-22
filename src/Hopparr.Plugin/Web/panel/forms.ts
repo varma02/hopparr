@@ -85,9 +85,11 @@ export function longForm(submit: () => Promise<void>, ...cards: Node[]) {
     return onSubmit(element('form', 'hopparrForm hopparrStack', ...cards, element('div', 'hopparrSaveBar', pressed)), pressed, submit);
 }
 
-export function searchForm(label: string, search: (typed: string) => void) {
+/** @param options Fields beside the search field. */
+export function searchForm(search: (typed: string) => void, ...options: Node[]) {
     const typed = input('search');
-    const root = element('form', 'hp-card hopparrSearchForm', field(label, typed), submitButton(texts().find, 'search'));
+    const root = element('form', 'hp-card hopparrSearchForm',
+        field(texts().movieTitle, typed), ...options, submitButton(texts().find, 'search'));
     root.addEventListener('submit', event => {
         event.preventDefault();
         search(typed.value);
@@ -121,6 +123,13 @@ export function select(options: [value: string, label: string][], value?: string
     const created = element('select', 'hp-input hp-select', ...options.map(([value, label]) => new Option(label, value)));
     if (value !== undefined) created.value = value;
     return created;
+}
+
+/** A choice of how a list is sorted. */
+export function sortSelect<S extends string>(names: Record<S, string>, onChange: () => void) {
+    const created = select(Object.entries(names) as [S, string][]);
+    created.addEventListener('change', onChange);
+    return { root: field(texts().sortBy, created), value: () => created.value as S };
 }
 
 let fields = 0;

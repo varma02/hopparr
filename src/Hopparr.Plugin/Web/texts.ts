@@ -1,56 +1,29 @@
-const english = {
-    notInLibrary: 'Not in the library yet',
-    unavailable: 'Hopparr isn\'t available right now',
-    request: 'Request',
-    meToo: 'Me too',
-    close: 'Close',
-    sending: 'Looking for a copy…',
-    noOverview: 'No description available.',
-    myRequests: 'My requests',
-    noRequests: 'You haven\'t requested anything yet.',
-    calculating: 'calculating…',
-    timeLeft: 'Time left:',
-    isReady: 'is ready to watch!',
-    WaitingForApproval: 'Waiting for approval',
-    Searching: 'Requested',
-    NotFound: 'Logged, this may take longer',
-    Downloading: 'Downloading',
-    Importing: 'Adding to the library',
-    Ready: 'Ready to watch',
-    Failed: 'Something went wrong',
-    Denied: 'Request denied',
-    NotReleased: 'Not released yet',
-    AlreadyInLibrary: 'Already in the library',
-    UserBlocked: 'You can\'t request movies',
-};
-
-const hungarian: typeof english = {
-    notInLibrary: 'Még nincs a könyvtárban',
-    unavailable: 'A Hopparr most nem elérhető',
-    request: 'Kérem',
-    meToo: 'Kérem én is',
-    close: 'Bezárás',
-    sending: 'Keresem…',
-    noOverview: 'Nincs hozzá leírás.',
-    myRequests: 'Kéréseim',
-    noRequests: 'Még nem kértél semmit.',
-    calculating: 'számítás alatt…',
-    timeLeft: 'Hátravan:',
-    isReady: 'megnézhető!',
-    WaitingForApproval: 'Jóváhagyásra vár',
-    Searching: 'Kérve',
-    NotFound: 'Felírtuk, de eltarthat egy ideig',
-    Downloading: 'Letöltés folyamatban',
-    Importing: 'Mindjárt a könyvtárban',
-    Ready: 'Megnézhető',
-    Failed: 'Hiba történt',
-    Denied: 'Elutasítva',
-    NotReleased: 'Még nem jelent meg',
-    AlreadyInLibrary: 'Már a könyvtárban van',
-    UserBlocked: 'Nem kérhetsz filmeket',
-};
+import { readTranslations } from './translationFiles.js' with { type: 'macro' };
 
 /** Jellyfin keeps its display language here, for example "hu" or "en-us". */
-export const language = () => document.documentElement.lang.split('-')[0]!;
+const displayLanguage = () => document.documentElement.lang.toLowerCase();
 
-export const text = (key: keyof typeof english) => (language() === 'hu' ? hungarian : english)[key];
+export const language = () => displayLanguage().split('-')[0]!;
+
+/** The texts in the display language, and in English where a translation lacks one. */
+export function translated<T extends object>(all: Record<string, unknown> & { en: T }) {
+    const complete = new Map<string, T>();
+    return () => {
+        const name = [displayLanguage(), language()].find(name => name in all) ?? 'en';
+        if (!complete.has(name)) complete.set(name, merge(all.en, all[name]));
+        return complete.get(name)!;
+    };
+}
+
+function merge<T>(english: T, translation: unknown): T {
+    if (typeof english !== 'object' || english === null) return typeof translation === 'string' ? translation as T : english;
+    return Object.fromEntries(Object.entries(english).map(([key, value]) =>
+        [key, merge(value, (translation as Record<string, unknown> | undefined)?.[key])])) as T;
+}
+
+/** Puts values in the places marked {name}. */
+export const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (_, name: string) => values[name]!);
+
+const userTexts = translated(readTranslations('user'));
+
+export const text = (key: keyof ReturnType<typeof userTexts>) => userTexts()[key];

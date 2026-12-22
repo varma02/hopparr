@@ -1,5 +1,6 @@
 import { element } from '../dom';
 import { duration } from '../duration';
+import { fill } from '../texts';
 import { type DeletionPreview, type DeletionResult, errorCode, explain, get, type LibraryMovieView, type LibraryVersion, post } from './api';
 import { actionButton } from './forms';
 import { texts } from './texts';
@@ -75,7 +76,7 @@ const list = (title: string, items: string[]) => items.length === 0 ? [] : [
     element('ul', 'hopparrPath', ...items.map(item => element('li', '', item))),
 ];
 
-const seeding = (seconds: number) => seconds > 0 ? `${texts().mustSeed} ${duration(seconds)}` : texts().seededEnough;
+const seeding = (seconds: number) => seconds > 0 ? fill(texts().mustSeed, { time: duration(seconds) }) : texts().seededEnough;
 
 function choice(label: string) {
     const input = element('input', 'hp-radio');

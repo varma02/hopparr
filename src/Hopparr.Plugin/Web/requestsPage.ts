@@ -1,8 +1,10 @@
-import type { RequestView } from './api';
-import { element, poster, progressBar } from './dom';
+import { findInLibrary, getMovie, type RequestView } from './api';
+import { card } from './card';
+import { element, progressBar } from './dom';
+import { openMovieDialog } from './movieDialog';
 import { keepUpdated, own, refreshRequests } from './requests';
 import { requestStatus } from './requestStatus';
-import { text } from './texts';
+import { language, text } from './texts';
 
 export const REQUESTS_ROUTE = '#/hopparr';
 
@@ -10,28 +12,58 @@ export const REQUESTS_ROUTE = '#/hopparr';
 export function showRequestsPage(fallbackPage: HTMLElement) {
     fallbackPage.dataset.title = text('myRequests');
     fallbackPage.classList.add('hopparrPage');
-    const list = element('div', '');
+    const list = element('div', 'itemsContainer vertical-wrap');
     fallbackPage.append(element('div', 'hopparrRequests padded-left padded-right padded-bottom-page',
         element('h1', '', text('myRequests')),
         list));
 
-    // Kept between draws, so that posters don't reload.
-    const posters = new Map<string, Node>();
-    const row = (request: RequestView) => {
-        if (!posters.has(request.id)) posters.set(request.id, poster(request.posterUrl));
-        const details = element('div', 'hopparrRowText',
-            element('div', '', `${request.title} (${request.year})`),
-            ...requestStatus(request));
-        if (request.status === 'Downloading') details.append(progressBar(request.progress ?? 0));
-        return element('div', 'listItem listItem-border hopparrRow',
-            element('div', 'hopparrRowPoster', posters.get(request.id)!),
-            details);
-    };
+    // Cards stay while the list is the same, so that posters don't reload and clicks are not swallowed.
+    const cards = new Map<string, HTMLElement>();
+    let shown: string | undefined;
     const draw = () => {
+        const now = own?.map(request => request.id).join() ?? 'unavailable';
+        if (now === shown) return;
+        shown = now;
         if (!own) list.replaceChildren(element('p', 'hopparrNote secondary', text('unavailable')));
         else if (own.length === 0) list.replaceChildren(element('p', '', text('noRequests')));
-        else list.replaceChildren(...own.map(row));
+        else {
+            list.replaceChildren(...own.map(request => {
+                if (!cards.has(request.id)) cards.set(request.id, requestCard(request));
+                return cards.get(request.id)!;
+            }));
+        }
     };
     // Drawn only after the first answer: until then the list may belong to whoever was logged in before.
     void refreshRequests().then(() => keepUpdated(list, draw));
+}
+
+function requestCard(first: RequestView) {
+    let request = first;
+    const status = element('div', 'cardText cardTextCentered hopparrStatus');
+    const footer = element('div', '');
+    keepUpdated(status, () => {
+        request = own?.find(r => r.id === first.id) ?? request;
+        status.replaceChildren(...requestStatus(request));
+        footer.replaceChildren(...request.status === 'Downloading' ? [progressBar(request.progress ?? 0)] : []);
+    });
+    return card({ title: request.title, subtitle: `${request.year}`, posterUrl: request.posterUrl, onOpen: () => void openRequest(request), footer, status });
+}
+
+/** A movie that can be watched opens as Jellyfin opens it. Everything else, also one deleted since, opens our dialog. */
+async function openRequest(request: RequestView) {
+    Dashboard.showLoadingMsg();
+    try {
+        const [itemId] = request.status === 'Ready' ? await findInLibrary(request) : [];
+        if (itemId) {
+            location.hash = `#/details?id=${itemId}&serverId=${ApiClient.serverId()}`;
+            return;
+        }
+        const movie = await getMovie(request.tmdbId, language());
+        // The answer only has an active request. One that was denied is shown too, with the reason.
+        openMovieDialog({ ...movie, request: movie.request ?? (request.status === 'Denied' ? request : null) });
+    } catch {
+        Dashboard.alert(text('unavailable'));
+    } finally {
+        Dashboard.hideLoadingMsg();
+    }
 }

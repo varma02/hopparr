@@ -6,6 +6,7 @@ export type RequestStatus =
 export interface RequestView {
     id: string;
     tmdbId: number;
+    imdbId: string | null;
     title: string;
     year: number;
     posterUrl: string | null;
@@ -15,6 +16,7 @@ export interface RequestView {
     createdAt: string;
     /** False when only other users requested it. */
     isMine: boolean;
+    denialReason: string | null;
 }
 
 export type RefusalReason = 'NotReleased' | 'AlreadyInLibrary' | 'UserBlocked';
@@ -25,6 +27,7 @@ export interface RequestRefusal {
 
 export interface MovieResult {
     tmdbId: number;
+    imdbId: string | null;
     title: string;
     originalTitle: string;
     year: number;
@@ -37,6 +40,13 @@ export interface MovieResult {
 
 export const searchMovies = (q: string, lang: string) =>
     ApiClient.fetch<MovieResult[]>({ type: 'GET', url: ApiClient.getUrl('Hopparr/Search', { q, lang }), dataType: 'json' });
+
+export const getMovie = (tmdbId: number, lang: string) =>
+    ApiClient.fetch<MovieResult>({ type: 'GET', url: ApiClient.getUrl(`Hopparr/Movies/${tmdbId}`, { lang }), dataType: 'json' });
+
+/** The library's items for a movie. */
+export const findInLibrary = ({ tmdbId, imdbId }: RequestView) =>
+    ApiClient.fetch<string[]>({ type: 'GET', url: ApiClient.getUrl(`Hopparr/Library/${tmdbId}`, imdbId ? { imdbId } : {}), dataType: 'json' });
 
 export const getRequests = (lang: string) =>
     ApiClient.fetch<RequestView[]>({ type: 'GET', url: ApiClient.getUrl('Hopparr/Requests', { lang }), dataType: 'json' });

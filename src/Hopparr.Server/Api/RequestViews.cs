@@ -28,7 +28,8 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, ILogger<RequestV
                 torrent?.Progress,
                 (long?)torrent?.Eta?.TotalSeconds,
                 request.CreatedAt,
-                request.IsRequestedBy(caller.UserId));
+                request.IsRequestedBy(caller.UserId),
+                caller.IsAdmin || request.IsRequestedBy(caller.UserId) ? request.DenialReason : null);
         }).ToList();
     }
 

@@ -35,6 +35,9 @@ export interface ReleaseView {
     seeders: number;
     rejections: RejectionReason[];
     detailsUrl: string;
+    uploadedAt: string;
+    /** The release that the movie in the library was downloaded from. */
+    isInLibrary: boolean;
 }
 
 /** Every quality with its name on screen, best known first. */
@@ -95,6 +98,8 @@ export interface ServerSettings {
     profile: QualityProfile;
     globalLimit: RequestLimit | null;
     retryHours: number;
+    /** Of the Discord messages. */
+    alertLanguage: string;
 }
 
 export type UserLimitMode = 'Global' | 'Custom' | 'Unlimited' | 'Blocked';
@@ -138,6 +143,8 @@ export interface LibraryMovieView {
     year: number | null;
     versions: LibraryVersion[];
 }
+
+export type LibrarySort = 'Title' | 'TitleDescending' | 'Added' | 'Newest' | 'Oldest';
 
 export interface LibraryPage {
     movies: LibraryMovieView[];

@@ -10,7 +10,10 @@ public static class HopparrHeaders
     public const string IsAdmin = "X-Hopparr-Admin";
 }
 
-/// <summary>GET /api/search?q=...&amp;lang=hu returns a list of these: released movies that are not in the library.</summary>
+/// <summary>
+/// GET /api/search?q=...&amp;lang=hu returns a list of these: released movies that are not in the library. An IMDb ID or address
+/// as the query finds that movie. GET /api/movies/{tmdbId}?lang=hu returns any one movie.
+/// </summary>
 /// <remarks>Every endpoint that returns titles takes lang=hu or lang=en; without it they are English.</remarks>
 /// <param name="Request">The active request for this movie, if anyone made one. It is not mine when the user could still join it.</param>
 public sealed record MovieResult(
@@ -42,6 +45,7 @@ public enum RefusalReason
 /// <param name="Progress">0 to 1 while downloading.</param>
 /// <param name="EtaSeconds">Null while the download has no stable speed yet.</param>
 /// <param name="IsMine">Whether the calling user made or joined it. Who else did is only shown to admins.</param>
+/// <param name="DenialReason">What the admin wrote when denying it, if anything. Only for its requesters and admins.</param>
 public sealed record RequestView(
     Guid Id,
     int TmdbId,
@@ -53,4 +57,5 @@ public sealed record RequestView(
     double? Progress,
     long? EtaSeconds,
     DateTimeOffset CreatedAt,
-    bool IsMine);
+    bool IsMine,
+    string? DenialReason);

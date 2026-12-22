@@ -1,12 +1,12 @@
-import type { RequestStatus } from '../api';
+import type { RequestStatus, RequestView } from '../api';
 import { element } from '../dom';
 import { duration } from '../duration';
-import { language, text } from '../texts';
+import { fill, language, text } from '../texts';
 import { type AdminRequestView, explain, get, post } from './api';
-import { actionButton, type Section } from './forms';
+import { actionButton, field, type Section, textarea } from './forms';
 import { fact } from './releases';
 import { texts } from './texts';
-import { badge, type Color, emptyState, list, poster, problemAlert, progressBar } from './ui';
+import { badge, button, type Color, emptyState, list, modal, poster, problemAlert, progressBar } from './ui';
 
 const POLL = 5_000;
 const NEEDS_ADMIN: RequestStatus[] = ['WaitingForApproval', 'Failed', 'NotFound'];
@@ -61,15 +61,15 @@ export function requestsSection(searchManually: (movie: MovieToFind) => void, sh
 
     const drawRow = (view: AdminRequestView) => {
         const { request } = view;
-        const act = (action: 'approve' | 'deny') => async () => {
-            await post(`requests/${request.id}/${action}`);
+        const approve = async () => {
+            await post(`requests/${request.id}/approve`);
             await refresh();
         };
         const buttons = [];
-        if (request.status === 'WaitingForApproval') buttons.push(actionButton(texts().approve, act('approve'), 'hp-btn-primary', 'check'));
+        if (request.status === 'WaitingForApproval') buttons.push(actionButton(texts().approve, approve, 'hp-btn-primary', 'check'));
         if (request.status !== 'Importing' && request.status !== 'Ready')
             buttons.push(actionButton(texts().searchManually, async () => searchManually(request), '', 'search'));
-        if (NEEDS_ADMIN.includes(request.status)) buttons.push(actionButton(texts().deny, act('deny'), 'hp-btn-ghost hp-error', 'close'));
+        if (NEEDS_ADMIN.includes(request.status)) buttons.push(button(texts().deny, () => askToDeny(request, refresh), 'hp-btn-ghost hp-error', 'close'));
 
         const requestedAt = new Date(request.createdAt).toLocaleDateString(language(), { dateStyle: 'medium' });
         return element('div', 'hp-list-row hopparrRequest',
@@ -82,6 +82,7 @@ export function requestsSection(searchManually: (movie: MovieToFind) => void, sh
                 element('div', 'hopparrFacts',
                     fact('person', `${texts().requestedBy} ${view.requesters.map(requester => requester.userName).join(', ')} · ${requestedAt}`),
                     ...view.torrentName ? [fact('insert_drive_file', view.torrentName)] : [],
+                    ...request.denialReason ? [fact('comment', `${texts().deniedBecause} ${request.denialReason}`)] : [],
                     ...view.replaces ? [fact('swap_horiz', `${texts().replaces} ${view.replaces}`)] : [])),
             element('div', 'hopparrButtons', ...buttons));
     };
@@ -100,6 +101,23 @@ export function requestsSection(searchManually: (movie: MovieToFind) => void, sh
     };
 }
 
+/** The admin may tell the requesters why. */
+function askToDeny(request: RequestView, onDenied: () => Promise<void>) {
+    const dialog = modal();
+    const reason = textarea('');
+    reason.maxLength = 500;
+    reason.autofocus = true;
+    dialog.show(`${texts().deny}: ${request.title} (${request.year})`, [field(texts().denyReason, reason, texts().denyReasonHelp)], [
+        button(texts().cancel, dialog.close),
+        actionButton(texts().deny, async () => {
+            await post(`requests/${request.id}/deny`, { reason: reason.value });
+            dialog.close();
+            await onDenied();
+        }, 'hp-btn-error', 'close'),
+    ]);
+    void dialog.open();
+}
+
 function problem({ failure, importFailure, failureDetail }: AdminRequestView) {
     if (!failure) return [];
     return [
@@ -109,6 +127,6 @@ function problem({ failure, importFailure, failureDetail }: AdminRequestView) {
 }
 
 function progress(done: number | null, etaSeconds: number | null) {
-    const eta = `${text('timeLeft')} ${etaSeconds === null ? text('calculating') : duration(etaSeconds)}`;
+    const eta = fill(text('timeLeft'), { time: etaSeconds === null ? text('calculating') : duration(etaSeconds) });
     return [progressBar(done ?? 0, eta), element('div', 'hopparrHelp', eta)];
 }

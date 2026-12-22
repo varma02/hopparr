@@ -81,6 +81,11 @@ async function desktopEnglish() {
     await toast(page, 'test message', 'Test message sent');
     await button(formOf(page, 'Discord'), 'Save').click();
     check('an empty webhook is not sent', JSON.parse((await api(page, 'Hopparr/Admin/discord')).body).isWebhookSet);
+    check('messages are Hungarian at first', await field(page, 'Language of the messages').inputValue() === 'hu');
+    await page.evaluate(() => { window.toasts.length = 0; });
+    await field(page, 'Language of the messages').selectOption('en');
+    await toast(page, 'message language saved at once', 'Saved.');
+    check('and stored', JSON.parse((await api(page, 'Hopparr/Admin/settings')).body).alertLanguage === 'en');
     await field(page, 'Search again after this many hours').fill('12');
     await button(formOf(page, 'Automatic search'), 'Save').click();
     await toast(page, 'retry interval saved', 'Saved.');
@@ -107,7 +112,21 @@ async function desktopEnglish() {
     await appears('approved', row(page, 'Paper Lanterns').getByText(/Searching|Downloading/));
     check('no more approve button', await button(row(page, 'Paper Lanterns'), 'Approve').count() === 0);
     await button(row(page, 'Last Tram Home'), 'Deny').click();
-    await appears('denied', row(page, 'Last Tram Home').getByText('Denied'));
+    await appears('says who reads the reason', modal(page).getByText('Whoever requested the movie sees this'));
+    await button(modal(page), 'Cancel').click();
+    await modal(page).waitFor({ state: 'detached' });
+    check('cancel denies nothing', await button(row(page, 'Last Tram Home'), 'Deny').count() === 1);
+    await button(row(page, 'Last Tram Home'), 'Deny').click();
+    await modal(page).getByLabel('Reason (optional)').fill('Not for <i>children</i>');
+    await shot(page, 'panel-deny-en');
+    await button(modal(page), 'Deny').click();
+    await modal(page).waitFor({ state: 'detached' });
+    await appears('denied', row(page, 'Last Tram Home').getByText('Denied', { exact: true }));
+    await appears('with the reason, as text', row(page, 'Last Tram Home').getByText('Reason: Not for <i>children</i>'));
+    await button(row(page, 'The Silent Quay'), 'Deny').click();
+    await modal(page).waitFor();
+    await page.keyboard.press('Escape');
+    await modal(page).waitFor({ state: 'detached' });
 
     // Manual search.
     await button(row(page, 'The Silent Quay'), 'Search manually').click();
@@ -116,6 +135,15 @@ async function desktopEnglish() {
     await appears('all reasons', visible(page, '.hopparrProblem').getByText('quality not in the profile, too small, blocked word, language not accepted'));
     check('link to the site', await visible(page, '.hopparrReleaseName').first().getAttribute('href') === 'https://site.example/torrent/11000');
     await shot(page, 'panel-releases-en');
+    const sizes = () => visible(page, '.hopparrRelease').evaluateAll(rows => rows.slice(3).map(row => parseFloat(row.innerText.match(/([\d.,]+) [GM]iB/)[1])));
+    await field(page, 'Sort by').selectOption('Smallest');
+    const ascending = await sizes();
+    check('smallest first', ascending.every((size, i) => i === 0 || ascending[i - 1] <= size), ascending.join());
+    await field(page, 'Sort by').selectOption('Largest');
+    const descending = await sizes();
+    check('largest first', descending.length === 36 && descending[0] > descending[35] && descending.every((size, i) => i === 0 || descending[i - 1] >= size), descending.join());
+    await field(page, 'Sort by').selectOption('Best');
+    check('nothing is grayed out here', await visible(page, '.hopparrOwned').count() === 0);
     const remux = visible(page, '.hopparrRelease').filter({ hasText: 'REMUX' }).first();
     await button(remux, 'Download').click();
     const confirm = modal(page);
@@ -132,11 +160,14 @@ async function desktopEnglish() {
 
     await openTab(page, 'Manual search');
     const find = async title => {
-        await field(page, 'Movie title').fill(title);
+        await field(page, 'Movie title or IMDb ID').fill(title);
         await button(visible(page, '.hopparrSearchForm'), 'Search').click();
     };
     await find('nothing like it');
     await appears('no such movie', visible(page, 'p').getByText('No released movie'));
+    await find('tt0000002');
+    await row(page, 'Winter Harbor').waitFor().catch(() => {});
+    check('found by its IMDb ID', await visible(page, '.hopparrRequest').count() === 1, await visible(page, '.hopparrRequest').allInnerTexts());
     await find('winterland');
     await button(row(page, 'Winterland'), 'Show releases').click();
     await appears('no releases', visible(page, 'p').getByText('nCore has no release'));
@@ -277,9 +308,24 @@ async function movies() {
     await appears('last page', visible(page, '.hopparrPager').getByText('101–131 / 131'));
     check('no page after the last', await button(visible(page, '.hopparrPager'), 'Next').isDisabled());
     const find = async title => {
-        await field(page, 'Movie title').fill(title);
+        await field(page, 'Movie title or IMDb ID').fill(title);
         await button(visible(page, '.hopparrSearchForm'), 'Search').click();
     };
+    await find('');
+    const first = () => visible(page, '.hopparrLibraryMovie').first().innerText();
+    await visible(page, '.hopparrPager').getByText('1–50 / 131').waitFor();
+    const byTitle = await first();
+    await field(page, 'Sort by').selectOption('TitleDescending');
+    await page.waitForTimeout(1000);
+    check('sorted the other way at once', await first() !== byTitle, await first());
+    await field(page, 'Sort by').selectOption('Newest');
+    await page.waitForTimeout(1000);
+    const years = await visible(page, '.hopparrLibraryMovie .hopparrRowTitle').evaluateAll(titles => titles.map(title => Number(title.innerText.match(/\((\d{4})\)/)?.[1])).filter(Boolean));
+    check('newest first', years.length > 40 && years.every((year, i) => i === 0 || years[i - 1] >= year), years.join());
+    await field(page, 'Sort by').selectOption('Title');
+    await find('tt7777777');
+    await movie(page, 'Home Recording').waitFor().catch(() => {});
+    check('found by its IMDb ID', await visible(page, '.hopparrLibraryMovie').count() === 1);
     await find('nothing like it');
     await appears('no match', visible(page, 'p').getByText('No movie in the library has this title'));
 
@@ -287,12 +333,17 @@ async function movies() {
     await find('no identity');
     await button(movie(page, 'No Identity'), 'Replace').click();
     await appears('unidentified movie', visible(page, 'p').getByText('Identify it there first'));
-    await button(page.locator('.hopparrLibrary'), 'Back to the movies').click();
+    await button(page.locator('#hopparrPanel'), 'Back to the movies').click();
     await appears('back to the same search', movie(page, 'No Identity'));
     await find('broken');
     await button(movie(page, 'Broken Compass'), 'Replace').click();
     await appears('says that the old one stays', visible(page, 'p').getByText('stays playable until the new one'));
     await appears('releases', visible(page, 'h3').getByText('Hopparr could pick these (3)'));
+    check('in the manual search tab', (await page.locator('.hopparrTabs [aria-current=true]').innerText()).includes('Manual search'));
+    const owned = visible(page, '.hopparrOwned');
+    check('only the downloaded release is grayed out', await owned.count() === 1);
+    await appears('it says why', owned.getByText('Already in the library'));
+    check('and can\'t be downloaded again', await button(owned, 'Download').isDisabled());
     await shot(page, 'panel-replace-en');
     await button(visible(page, '.hopparrRelease').filter({ hasText: 'REMUX' }).first(), 'Download').click();
     const confirm = modal(page);
@@ -427,10 +478,12 @@ async function errors() {
         await page.route('**/Hopparr/Admin/requests/*/deny*', route => route.fulfill({ status: 409, json: answer }));
         const deny = button(row(page, /Silent Quay|néma kikötő/), locale === 'en-US' ? 'Deny' : 'Elutasítás');
         await deny.waitFor();
+        await deny.click();
+        const confirm = modal(page).getByRole('button', { name: locale === 'en-US' ? 'Deny' : 'Elutasítás', exact: true });
         const texts = [];
         for (answer of answers) {
             await page.evaluate(() => { window.toasts.length = 0; });
-            await deny.click();
+            await confirm.click();
             await page.waitForFunction(() => window.toasts.length > 0);
             texts.push(await page.evaluate(() => window.toasts[0]));
         }

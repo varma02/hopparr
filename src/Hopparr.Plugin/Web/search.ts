@@ -1,8 +1,9 @@
 import { type MovieResult, searchMovies } from './api';
-import { element, poster } from './dom';
+import { card } from './card';
+import { element } from './dom';
 import { openMovieDialog, subtitle } from './movieDialog';
 import { refreshRequests } from './requests';
-import { requestAction } from './requestStatus';
+import { requestAction, spinner } from './requestStatus';
 import { language, text } from './texts';
 
 /** The same delay as Jellyfin's own search. */
@@ -44,6 +45,7 @@ async function search() {
         target.replaceChildren();
         return;
     }
+    target.replaceChildren(spinner('searching'));
     const movies = await searchMovies(query, language()).catch(() => undefined);
     if (query !== currentQuery()) return;
     shownQuery = movies ? query : undefined;
@@ -56,20 +58,13 @@ function results(movies: MovieResult[]) {
     if (movies.length === 0) return [];
     return [
         element('h2', 'sectionTitle sectionTitle-cards padded-left padded-right', text('notInLibrary')),
-        element('div', 'itemsContainer vertical-wrap padded-left padded-right', ...movies.map(card)),
+        element('div', 'itemsContainer vertical-wrap padded-left padded-right', ...movies.map(movieCard)),
     ];
 }
 
-function card(movie: MovieResult) {
-    const openDetails = () => openMovieDialog(movie);
-    const image = element('button', 'cardImageContainer coveredImage cardContent hopparrCardPoster', poster(movie.posterUrl));
-    image.type = 'button';
-    image.setAttribute('aria-label', movie.title);
-    image.addEventListener('click', openDetails);
-    return element('div', 'card portraitCard hopparrCard',
-        element('div', 'cardBox cardBox-bottompadded',
-            element('div', 'cardScalable', element('div', 'cardPadder cardPadder-portrait'), image),
-            element('div', 'cardText cardTextCentered cardText-first', movie.title),
-            element('div', 'cardText cardTextCentered cardText-secondary', ...subtitle(movie)),
-            requestAction(movie, openDetails)));
+function movieCard(movie: MovieResult) {
+    const onOpen = () => openMovieDialog(movie);
+    const { status, choice } = requestAction(movie, onOpen);
+    status.classList.add('cardText', 'cardTextCentered');
+    return card({ title: movie.title, subtitle: subtitle(movie), posterUrl: movie.posterUrl, onOpen, overlay: choice, status });
 }

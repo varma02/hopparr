@@ -1,5 +1,5 @@
 import { createRequest, getRequest, getRequests, type MovieResult, type RequestStatus, type RequestView } from './api';
-import { language, text } from './texts';
+import { fill, language, text } from './texts';
 
 const MOVING: RequestStatus[] = ['Searching', 'Downloading', 'Importing'];
 const FAST_POLL = 5_000;
@@ -68,7 +68,7 @@ function announceReady(userId: string, requests: RequestView[]) {
     if (stored) {
         const announced = JSON.parse(stored) as string[];
         for (const r of ready) {
-            if (!announced.includes(r.id)) Dashboard.alert(`${r.title} ${text('isReady')}`);
+            if (!announced.includes(r.id)) Dashboard.alert(fill(text('isReady'), { title: r.title }));
         }
     }
     localStorage.setItem(key, JSON.stringify(ready.map(r => r.id)));

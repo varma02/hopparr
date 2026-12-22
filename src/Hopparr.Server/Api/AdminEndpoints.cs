@@ -25,12 +25,12 @@ public static class AdminEndpoints
             await views.ShowToAdminAsync(await service.ApproveAsync(id, ct), lang, caller, ct));
 
         admin.MapPost("/requests/{id:guid}/deny", (
-            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-            views.ShowToAdminAsync(service.Deny(id), lang, caller, ct));
+            Guid id, DenyRequest? body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
+            views.ShowToAdminAsync(service.Deny(id, body?.Reason), lang, caller, ct));
 
         admin.MapGet("/movies/{tmdbId:int}/releases", async (
             int tmdbId, RequestService service, ITorrentSite site, CancellationToken ct) =>
-            Show(await service.SearchReleasesAsync(tmdbId, ct), site));
+            Show(await service.SearchReleasesAsync(tmdbId, ct), site, isInLibrary: _ => false));
 
         admin.MapPost("/movies/{tmdbId:int}/download", async (
             int tmdbId, DownloadRelease body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
@@ -40,7 +40,9 @@ public static class AdminEndpoints
 
         admin.MapPut("/settings", (ServerSettings body, SettingsStore settings) =>
         {
-            if (body.RetryHours < 1 || !IsValid(body.GlobalLimit) || !IsValid(body.Profile)) throw new ApiException(ErrorCode.InvalidInput);
+            if (body.RetryHours < 1 || !IsValid(body.GlobalLimit) || !IsValid(body.Profile)
+                || !AlertText.Languages.Contains(body.AlertLanguage))
+                throw new ApiException(ErrorCode.InvalidInput);
             settings.Save(body);
             return settings.Get();
         });
@@ -78,7 +80,7 @@ public static class AdminEndpoints
             return new DiscordView(accounts.GetDiscordWebhook() is not null);
         });
 
-        admin.MapPost("/discord/test", (DiscordClient discord, CancellationToken ct) => discord.SendAsync(AlertText.Test, ct));
+        admin.MapPost("/discord/test", (DiscordClient discord, AlertText alertText, CancellationToken ct) => discord.SendAsync(alertText.Test, ct));
 
         admin.MapGet("/library", (LibraryMonitor library) =>
         {
@@ -88,12 +90,15 @@ public static class AdminEndpoints
 
         var movies = admin.MapGroup("/library/movies");
 
-        movies.MapGet("", (string? q, int? start, LibraryService library, CancellationToken ct) =>
-            start is < 0 ? throw new ApiException(ErrorCode.InvalidInput) : library.GetPageAsync(q, start ?? 0, ct));
+        movies.MapGet("", (string? q, LibrarySort? sort, int? start, LibraryService library, CancellationToken ct) =>
+            start is < 0 ? throw new ApiException(ErrorCode.InvalidInput) : library.GetPageAsync(q, sort ?? LibrarySort.Title, start ?? 0, ct));
 
         movies.MapGet("/{itemId:guid}/releases", async (
             Guid itemId, RequestService service, ITorrentSite site, CancellationToken ct) =>
-            Show(await service.SearchReleasesAsync(itemId, ct), site));
+        {
+            var (ranking, isInLibrary) = await service.SearchReplacementsAsync(itemId, ct);
+            return Show(ranking, site, isInLibrary);
+        });
 
         movies.MapPost("/{itemId:guid}/versions/{versionId:guid}/replace", async (
             Guid itemId, Guid versionId, DownloadRelease body, Language lang, Caller caller,
@@ -109,7 +114,7 @@ public static class AdminEndpoints
             library.DeleteAsync(itemId, versionId, body, ct));
     }
 
-    private static IEnumerable<ReleaseView> Show(Ranking ranking, ITorrentSite site) =>
+    private static IEnumerable<ReleaseView> Show(Ranking ranking, ITorrentSite site, Func<SiteTorrent, bool> isInLibrary) =>
         ranking.Accepted.Concat(ranking.Rejected).Select(c => new ReleaseView(
             c.Torrent.Id,
             c.Torrent.Name,
@@ -119,7 +124,9 @@ public static class AdminEndpoints
             c.Torrent.SizeBytes,
             c.Torrent.Seeders,
             c.Rejections,
-            site.DetailsUrl(c.Torrent.Id)));
+            site.DetailsUrl(c.Torrent.Id),
+            c.Torrent.UploadedAt,
+            isInLibrary(c.Torrent)));
 
     /// <summary>Only Discord itself, so that a typo is noticed and nobody can point Hopparr at another host.</summary>
     private static Uri ParseWebhook(string text) =>

@@ -5,7 +5,7 @@ public interface ITorrentSite
 {
     string Id { get; }
 
-    /// <summary>Searches by IMDb ID when the movie has one, otherwise by title.</summary>
+    /// <summary>Searches by IMDb ID, and by title only when the movie has none or nothing was found with it.</summary>
     Task<IReadOnlyList<SiteTorrent>> SearchMovieAsync(MovieQuery movie, CancellationToken ct);
 
     /// <summary>Reads the uploader's NFO or tech info. Null when the torrent has none that can be read.</summary>

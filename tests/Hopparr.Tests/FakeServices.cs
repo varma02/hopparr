@@ -64,7 +64,7 @@ public sealed class FakeServices : HttpMessageHandler
               "watch/providers": {"results": {}},
               "translations": {"translations": [
                 {"iso_639_1": "hu", "iso_3166_1": "HU", "data": {"title": "{{{hungarian}}}"}},
-                {"iso_639_1": "en", "iso_3166_1": "US", "data": {"title": "{{{english}}}"}}
+                {"iso_639_1": "en", "iso_3166_1": "US", "data": {"title": "{{{english}}}", "overview": "In English."}}
               ]}
             }
             """);

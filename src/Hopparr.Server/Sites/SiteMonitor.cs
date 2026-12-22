@@ -5,7 +5,7 @@ using Hopparr.Server.Storage;
 namespace Hopparr.Server.Sites;
 
 /// <summary>Every use of the site goes through here, so that a lost login or a changed page is alerted once.</summary>
-public sealed class SiteMonitor(ITorrentSite site, StatusStore statuses, AccountStore accounts)
+public sealed class SiteMonitor(ITorrentSite site, StatusStore statuses, AccountStore accounts, AlertText alertText)
 {
     public SiteView View => new(site.Id, statuses.Get<SiteStatus>(site.Id), accounts.GetSite(site.Id)?.UserName);
 
@@ -22,12 +22,12 @@ public sealed class SiteMonitor(ITorrentSite site, StatusStore statuses, Account
         }
         catch (SiteLoginRequiredException)
         {
-            statuses.Set(site.Id, SiteStatus.LoginRequired, AlertText.LoginRequired(site.Id));
+            statuses.Set(site.Id, SiteStatus.LoginRequired, alertText.LoginRequired(site.Id));
             throw;
         }
         catch (SiteLayoutException)
         {
-            statuses.Set(site.Id, SiteStatus.LayoutChanged, AlertText.LayoutChanged(site.Id));
+            statuses.Set(site.Id, SiteStatus.LayoutChanged, alertText.LayoutChanged(site.Id));
             throw;
         }
     }

@@ -53,5 +53,14 @@ dev/e2e/up.sh && dev/e2e/test.sh; dev/e2e/down.sh   # a whole request with real 
 dev/demo/demo.sh start      # a local demo with the real nCore and other web plugins (podman)
 ```
 
+## Translate
+Every text is in `translations/`, one file per language: `user` is what everybody sees, `panel` the admin panel, and `discord` the messages.
+
+1. Copy `en.json` to your language's code, such as `de.json` or `pt-br.json`, and translate the texts. Keep the names on the left and the placeholders, such as `{title}`.
+2. Run `./dev.sh test`. It tells you about missing texts and placeholders. A missing text appears in English.
+3. Build the plugin and the container image again.
+
+Users get the language they chose in Jellyfin, and English if it has no file here. The language of the Discord messages is chosen in the admin panel. Movie titles and descriptions exist only in Hungarian and English.
+
 ## Your data
 The `/data` volume holds the database, with your settings, nCore password and webhook, and the nCore session. Only Hopparr's own user can read these files. Keep backups of it private.

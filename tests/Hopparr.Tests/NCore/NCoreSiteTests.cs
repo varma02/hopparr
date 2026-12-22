@@ -69,6 +69,23 @@ public sealed class NCoreSiteTests : IDisposable
     }
 
     [Fact]
+    public async Task Titles_are_searched_when_the_imdb_id_finds_nothing()
+    {
+        _fake.Answer = request => Html(request.EndsWith("&miben=imdb")
+            ? """<title>nCore | x</title><div class="lista_mini_error">Nincs találat!</div>"""
+            : ListPage(
+                Row(1, "hd_hun", "A.Torony.2019.1080p.HUN"),
+                Row(2, "hd_hun", "A.Torony.2019.720p.HUN", imdb: "tt0000001"),
+                Row(3, "hd_hun", "A.Torony.2019.480p.HUN", imdb: "tt0000002")));
+
+        var torrents = await NewSite().SearchMovieAsync(ByImdb, default);
+
+        Assert.Equal(["1", "2"], torrents.Select(t => t.Id));
+        Assert.EndsWith("&miben=imdb", _fake.Requests[0]);
+        Assert.All(_fake.Requests.Skip(1), r => Assert.EndsWith("&miben=name", r));
+    }
+
+    [Fact]
     public async Task Nothing_found_is_not_the_same_as_an_unknown_page()
     {
         _fake.Answer = _ => Html("""<title>nCore | x</title><div class="lista_mini_error">Nincs találat!</div>""");

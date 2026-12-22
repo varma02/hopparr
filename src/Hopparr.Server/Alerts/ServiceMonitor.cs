@@ -9,7 +9,8 @@ public enum ServiceStatus { Ok, Refused, Unreachable }
 /// Carries every call to one service and alerts once when it refuses Hopparr's credentials or stays away. To callers,
 /// both are an <see cref="HttpRequestException"/> without a status code: worth trying again later.
 /// </summary>
-public sealed class ServiceMonitor(string service, StatusStore statuses, TimeProvider clock, HttpMessageHandler http)
+public sealed class ServiceMonitor(
+    string service, StatusStore statuses, AlertText alertText, TimeProvider clock, HttpMessageHandler http)
     : DelegatingHandler(http)
 {
     private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(20);
@@ -47,7 +48,7 @@ public sealed class ServiceMonitor(string service, StatusStore statuses, TimePro
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             response.Dispose();
-            Change(ServiceStatus.Refused, AlertText.CredentialsRefused(service));
+            Change(ServiceStatus.Refused, alertText.CredentialsRefused(service));
             throw new HttpRequestException($"{service} refused Hopparr's credentials");
         }
         if (response.StatusCode >= HttpStatusCode.InternalServerError)
@@ -68,7 +69,7 @@ public sealed class ServiceMonitor(string service, StatusStore statuses, TimePro
             // Nobody asked for a while, so nothing is known about the time in between.
             if (outage is null || now - outage.LastFailure > Patience) outage = new Outage(now, now);
             outage = outage with { LastFailure = now };
-            if (now - outage.Start >= Patience) Save(ServiceStatus.Unreachable, AlertText.Unreachable(service));
+            if (now - outage.Start >= Patience) Save(ServiceStatus.Unreachable, alertText.Unreachable(service));
         }
     }
 
