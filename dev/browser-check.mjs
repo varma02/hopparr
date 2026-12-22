@@ -237,6 +237,142 @@ async function phoneHungarian() {
     check('no script errors', page.errors.length === 0, page.errors.join('; '));
 }
 
+const notice = page => page.locator('#itemDetailPage:not(.hide) .hopparrNotice');
+const stub = (page, path) => page.request.post(`http://127.0.0.1:8080/stub/${path}`);
+
+const itemIds = page => page.evaluate(async () => {
+    const { Items } = await ApiClient.getItems(ApiClient.getCurrentUserId(), { Recursive: true, IncludeItemTypes: 'Movie' });
+    return Object.fromEntries(Items.map(item => [item.Name.split(' (')[0], item.Id]));
+});
+
+async function openItem(page, id) {
+    await page.evaluate(id => { location.hash = `#/details?id=${id}`; }, id);
+    await page.locator('#itemDetailPage:not(.hide) .nameContainer:not(:empty)').waitFor();
+}
+
+async function join(page, title, label) {
+    await search(page, title);
+    await openDialog(page, title);
+    await dialog(page).getByRole('button', { name: label }).click();
+    await dialog(page).getByRole('button', { name: label }).waitFor({ state: 'detached' });
+    await dialog(page).locator('.hopparrSpinner').waitFor({ state: 'detached' });
+    await closeDialog(page);
+}
+
+/** Movies that can be watched while they download. Needs a freshly started stub. */
+async function watching() {
+    const page = await login('anna', 'en-US', DESKTOP);
+    const goToMovie = dialog(page).getByRole('button', { name: 'Go to the movie' });
+
+    // From its request to the end, on screen all the time.
+    await search(page, 'quick');
+    await openDialog(page, 'Quick Show');
+    await dialog(page).getByRole('button', { name: 'Request' }).click();
+    await dialog(page).getByText('Downloading').waitFor();
+    check('at first it can\'t be watched', !await goToMovie.isVisible() && await dialog(page).getByText('Can be watched already').count() === 0);
+    await appears('then it can, while it downloads', dialog(page).getByText('Can be watched already'), 15000);
+    await appears('with a way to it', goToMovie);
+    check('fast enough: no warning', await dialog(page).getByText('may stop').count() === 0);
+    check('a toast says so', (await page.evaluate(() => window.toasts)).join() === 'Quick Show can be watched already, while the rest still downloads!', (await page.evaluate(() => window.toasts)).join());
+    await shot(page, 'desktop-watchable-en');
+    await appears('until it is ready', dialog(page).getByText('Ready to watch'), 25000);
+    check('no second toast', await page.evaluate(() => window.toasts.length) === 1);
+    await goToMovie.click();
+    await page.waitForFunction(() => window.toasts.some(toast => toast.includes('isn\'t in your library'))).then(() => check('says when Jellyfin doesn\'t have it', true));
+    await closeDialog(page);
+
+    // Found through the library, without a request of one's own.
+    const ids = await itemIds(page);
+    await openItem(page, ids['Slow River']);
+    await appears('notice on the movie\'s page, found by its IMDb ID', notice(page).getByText('Still downloading: 95%'));
+    await appears('with the warning', notice(page).getByText('It downloads slower than it plays, so it may stop. Better wait about 45 minutes.'));
+    await page.waitForTimeout(1000);
+    await shot(page, 'desktop-notice-en');
+    await openItem(page, ids['Winter Sun']);
+    await page.waitForTimeout(1500);
+    check('none for a complete movie', await notice(page).count() === 0);
+    await openItem(page, ids['Unfinished Song']);
+    await appears('paused, found by its TMDB ID', notice(page).getByText('Still downloading: 42% · Download paused'));
+    await appears('with its warning', notice(page).getByText('The download isn\'t progressing, so it may stop.'));
+    const headers = { 'X-Hopparr-Secret': 'stub-secret', 'X-Hopparr-Admin': 'true' };
+    const all = await (await page.request.get('http://127.0.0.1:8080/api/admin/requests?lang=en', { headers })).json();
+    await page.request.post(`http://127.0.0.1:8080/api/admin/requests/${all.find(view => view.request.tmdbId === 17).request.id}/resume?lang=en`, { headers });
+    await appears('it follows the download', notice(page).getByText('Still downloading: 95%'));
+    check('the warning goes too', await notice(page).getByText('may stop').count() === 0);
+    await stub(page, 'requests/17/Ready');
+    await notice(page).waitFor({ state: 'detached', timeout: 8000 }).then(() => check('gone when it is complete', true), () => check('gone when it is complete', false));
+    await page.goBack();
+    await page.waitForTimeout(500);
+    await page.goBack();
+    await appears('back at the other movie', notice(page).getByText('Better wait'));
+    check('only one notice', await notice(page).count() === 1);
+
+    // In search, in the dialog and on my requests.
+    await search(page, 'river');
+    const river = card(page, 'Slow River');
+    await appears('search card: can be watched', river.getByText('Can be watched already'));
+    await appears('search card: the warning', river.getByText('Better wait about 45 minutes'));
+    await openDialog(page, 'Slow River');
+    await appears('dialog: the warning', dialog(page).getByText('Better wait about 45 minutes'));
+    await shot(page, 'desktop-watchable-slow-en');
+    await goToMovie.click();
+    await page.waitForURL(/#\/details\?id=/);
+    await appears('the button leads to the movie', notice(page));
+    await page.goBack();
+    await river.waitFor();
+    check('one step back to the search', page.url().includes('query=river') && await dialog(page).count() === 0, page.url());
+    await join(page, 'Slow River', 'Me too');
+    await join(page, 'Early Show', 'Me too');
+    await search(page, 'clock');
+    await appears('stopped', card(page, 'Stopped Clock').getByText('Stopped', { exact: true }));
+    await join(page, 'Stopped Clock', 'Me too');
+    await openRequests(page);
+    await appears('my requests: the warning', card(page, 'Slow River').getByText('Better wait about 45 minutes'));
+    await appears('my requests: stopped', card(page, 'Stopped Clock').getByText('Stopped', { exact: true }));
+    check('no warning for the fast one', await card(page, 'Early Show').getByText('may stop').count() === 0);
+    await shot(page, 'desktop-requests-watchable-en');
+    await openDialog(page, 'Early Show');
+    await page.waitForURL(/#\/details\?id=/).then(() => check('its card opens the movie', page.url().includes(ids['Early Show']), page.url()));
+    await appears('which says that it still downloads', notice(page).getByText('Still downloading'));
+
+    // Usually nothing is downloading.
+    await stub(page, 'requests/15/Ready');
+    await stub(page, 'requests/16/Ready');
+    await notice(page).waitFor({ state: 'detached' });
+    let calls = 0;
+    page.on('request', request => { if (request.url().includes('Hopparr/Downloads')) calls++; });
+    await openItem(page, ids['Winter Sun']);
+    await page.waitForTimeout(7000);
+    check('then it asks once', calls === 1, calls);
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+/** The same on a phone, in Hungarian. Needs a freshly started stub. */
+async function watchingPhone() {
+    const page = await login('anna', 'hu-HU', PHONE);
+    await page.waitForTimeout(8000); // Until enough is downloaded.
+    for (const title of ['Korai vetítés', 'Lassú folyó', 'Félbehagyott dal']) await join(page, title, 'Kérem én is');
+    await page.waitForFunction(() => window.toasts.some(toast => toast.includes('Korai vetítés már nézhető, miközben'))).then(() => check('hu: toast', true));
+    await openDialog(page, 'Félbehagyott dal');
+    await appears('hu: paused', dialog(page).getByText('A letöltés szünetel'));
+    check('hu: without time left', await dialog(page).getByText('Hátravan').count() === 0);
+    await appears('hu: warning', dialog(page).getByText('Most nem halad a letöltés, ezért megakadhat.'));
+    await shot(page, 'phone-paused-hu');
+    await closeDialog(page);
+    await openRequests(page);
+    await appears('hu: watchable', card(page, 'Lassú folyó').getByText('Már nézhető'));
+    await appears('hu: how long to wait', card(page, 'Lassú folyó').getByText('Ennyit érdemes még várni: 45 perc.'));
+    check('no toast for those that may stop', (await page.evaluate(() => window.toasts)).filter(toast => /Lassú|Félbehagyott/.test(toast)).length === 0);
+    await shot(page, 'phone-requests-watchable-hu');
+    await openDialog(page, 'Lassú folyó');
+    await appears('hu: notice', notice(page).getByText('Még letöltődik: 95%'));
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    check('fits the screen', width <= 390, width);
+    await page.waitForTimeout(1000);
+    await shot(page, 'phone-notice-hu');
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
 async function legacyLayout() {
     const page = await login('admin', 'en-US', DESKTOP);
     await page.evaluate(() => localStorage.setItem('layout', 'desktop-legacy'));
@@ -270,7 +406,7 @@ async function lightTheme() {
     await page.reload();
     await search(page, 'win');
     await libraryResults(page).first().waitFor();
-    await openDialog(page, 'Winterland');
+    await openDialog(page, 'Az elveszett tél');
     await shot(page, 'desktop-light-hu');
     await dialog(page).getByRole('button', { name: 'Kérem' }).click();
     await dialog(page).locator('.hopparrSpinner').waitFor({ state: 'detached' });
@@ -278,6 +414,7 @@ async function lightTheme() {
     await openRequests(page);
     await page.locator('.hopparrRequests .hopparrCard').first().waitFor();
     await shot(page, 'desktop-light-requests-hu');
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
 }
 
 /** Two people want the same movie. Needs a freshly started stub. */
@@ -343,6 +480,6 @@ async function languageSetting() {
     await shot(page, 'desktop-topbar-hu');
 }
 
-const scenarios = { twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
+const scenarios = { watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
 await scenarios[process.argv[2]]();
 await finish();
