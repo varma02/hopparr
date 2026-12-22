@@ -21,8 +21,8 @@ internal static partial class TechInfoParser
 
     private static readonly Dictionary<string, string> LanguageCodes = new (string Code, string Names)[]
     {
-        ("hu", "hungarian magyar hun"),
-        ("en", "english angol eng"),
+        ("hu", "hungarian magyar hun hu"),
+        ("en", "english angol eng en"),
         ("de", "german nemet ger deu"),
         ("fr", "french francia fre fra"),
         ("es", "spanish spanyol spa"),
@@ -49,10 +49,25 @@ internal static partial class TechInfoParser
         ("he", "hebrew heber heb"),
         ("hi", "hindi hin"),
         ("th", "thai tha"),
+        ("id", "indonesian indonez"),
+        ("ms", "malay malaj"),
+        ("vi", "vietnamese vietnami vie"),
         ("ja", "japanese japan jpn"),
         ("ko", "korean koreai kor"),
         ("zh", "chinese kinai chi zho"),
     }.SelectMany(l => l.Names.Split(' ').Select(name => (name, l.Code))).ToDictionary(l => l.name, l => l.Code);
+
+    private static readonly string LanguageNames = string.Join('|', LanguageCodes.Keys);
+
+    /// <summary>
+    /// A language where an item starts: at the beginning, after a separator or right after another language. Only
+    /// ticked boxes, counts such as "2x", technical words ("DDP5.1 640 kbps") and one adjective may precede it.
+    /// The atomic group keeps the search fast on long lines.
+    /// </summary>
+    private static readonly Regex TrackStart = new(
+        @$"(?:^|[,/|&+;:]|\s{{2,}}|(?=\[)|\b(?:and|es)\b|(?<=\b(?:{LanguageNames}) )(?=[a-z]))"
+        + @"(?>(?:\[x\]|\[(?=\w)|\d+x(?=[a-z])|\b\w*\d\w*\b|\b(?:ddp?|dts|hd|ma|truehd|atmos|aac|flac|l?pcm|opus|[km]bps|khz|ch|srt|sup|pgs)\b|[^\w\[,/|&+;:])*)"
+        + @$"(?<track>(?:(?:traditional|simplified|brazilian|full|teljes|forced)[ :]+)?(?<language>{LanguageNames})(?![a-z]))");
 
     public static TechInfo Parse(string text)
     {
@@ -62,10 +77,14 @@ internal static partial class TechInfoParser
         HashSet<string>? section = null;
         var list = TrackList.Closed;
         string language = "", title = "", type = ""; // of the track being described by labels
+        var headingHasLanguages = false;
 
         var lines = text.Split('\n').Select(Clean).ToList();
         foreach (var line in lines)
         {
+            if (QuotedNfoPattern().IsMatch(line))
+                break;
+
             if (!line.Any(char.IsLetterOrDigit))
             {
                 if (list == TrackList.Started)
@@ -83,7 +102,9 @@ internal static partial class TechInfoParser
             {
                 EndSection();
                 section = heading.Groups["audio"].Success ? audio : subtitles;
-                AddLanguages(section, $"{qualifier},{value}");
+                headingHasLanguages = TrackStart.IsMatch($"{qualifier},{value}");
+                if (headingHasLanguages)
+                    language = $"{qualifier},{value}";
                 list = value == "" ? TrackList.Announced : TrackList.Started;
             }
             else if (labelled.Success)
@@ -106,7 +127,8 @@ internal static partial class TechInfoParser
                     case "forced" when value is "yes" or "igen":
                         type = "forced";
                         break;
-                    case var _ when label.StartsWith("language") || label.StartsWith("nyelv"):
+                    // After "Subtitles: English", a "Language" label is about something else, such as the movie.
+                    case var _ when !headingHasLanguages && (label.StartsWith("language") || label.StartsWith("nyelv")):
                         if (language != "")
                             EndTrack();
                         language = value;
@@ -165,12 +187,15 @@ internal static partial class TechInfoParser
         }
     }
 
-    /// <summary>Lower case, no accents, no box drawing, starting at the first meaningful character.</summary>
+    /// <summary>
+    /// Lower case, no accents, no box drawing, columns two spaces apart, "kbps" for "kb/s", starting at the first
+    /// meaningful character.
+    /// </summary>
     private static string Clean(string line)
     {
         line = TickedBoxPattern().Replace(line, "[x]");
-        line = DrawingPattern().Replace(line, "  ");
-        return LeadingDecorationPattern().Replace(line, "").TrimEnd().Fold();
+        line = ColumnPattern().Replace(DrawingPattern().Replace(line, "  "), "  ");
+        return LeadingDecorationPattern().Replace(line, "").TrimEnd().Fold().Replace("b/s", "bps");
     }
 
     /// <summary>Adds the language of every full track that starts with one. False when no language was named.</summary>
@@ -181,15 +206,12 @@ internal static partial class TechInfoParser
             return false;
 
         items = EmptyBoxPattern().Replace(items, "");
-        var tracks = ItemStartPattern().Matches(items)
-            .Where(match => LanguageCodes.ContainsKey(match.Groups["language"].Value))
-            .Select(match => (Start: match.Groups["track"].Index, Language: match.Groups["language"].Value))
-            .ToList();
+        var tracks = TrackStart.Matches(items);
         for (var i = 0; i < tracks.Count; i++)
         {
-            var end = i + 1 < tracks.Count ? tracks[i + 1].Start : items.Length;
-            if (IsFullTrack(items[tracks[i].Start..end]))
-                languages.Add(LanguageCodes[tracks[i].Language]);
+            var end = i + 1 < tracks.Count ? tracks[i + 1].Groups["track"].Index : items.Length;
+            if (IsFullTrack(items[tracks[i].Groups["track"].Index..end]))
+                languages.Add(LanguageCodes[tracks[i].Groups["language"].Value]);
         }
         return tracks.Count > 0;
     }
@@ -219,11 +241,15 @@ internal static partial class TechInfoParser
     [GeneratedRegex(@"^[^\p{L}\p{N}#\[]+")]
     private static partial Regex LeadingDecorationPattern();
 
-    /// <summary>"label....: value", "label.....value", "label : value" and "label_______".</summary>
-    [GeneratedRegex(@"^(?<label>.{1,40}?)\s*(?:[._]{3,}|:)[\s._:]*(?<value>.*)$")]
+    /// <summary>"The source release's own NFO:", which often lists tracks that this release does not have.</summary>
+    [GeneratedRegex(@"(?<!read\W?)\bnfo:$")]
+    private static partial Regex QuotedNfoPattern();
+
+    /// <summary>"label....: value", "label.....value", "label : value", "label > value" and "label_______".</summary>
+    [GeneratedRegex(@"^(?<label>.{1,40}?)(?:\s*(?:[._]{3,}|:)|\s+[<>]\s)[\s._:]*(?<value>.*)$")]
     private static partial Regex LabelPattern();
 
-    [GeneratedRegex(@"^(?:#\d+\s*)?(?:(?<audio>audio|hang(?:ok|sav(?:ok)?)?)|sub(?:s|titles?)?|felirat(?:ok)?|text|szoveg)\b(?<qualifier>.*)$")]
+    [GeneratedRegex(@"^(?:#\d+\s*)?(?:(?<audio>audio|hang(?:ok|sav(?:ok)?)?)|sub(?:s|titles?)?|felirat(?:ok)?|text|szoveg)\d*\b(?<qualifier>.*)$")]
     private static partial Regex HeadingPattern();
 
     /// <summary>"Audio source: Hungarian BD" is not about tracks.</summary>
@@ -240,7 +266,7 @@ internal static partial class TechInfoParser
     [GeneratedRegex("comment|kommentar|nincs")]
     private static partial Regex NotATrackPattern();
 
-    [GeneratedRegex("forced|kiegeszito|kenyszer")]
+    [GeneratedRegex("forced|kiegeszito|kenyszer|signs|foreign|idegen")]
     private static partial Regex ForcedPattern();
 
     [GeneratedRegex(@"full|teljes|sdh|[+&]\s*(?:forced|kiegeszito|kenyszer)")]
@@ -248,10 +274,6 @@ internal static partial class TechInfoParser
 
     [GeneratedRegex(@"^([a-z]+)\W+(?:e?-?ac-?3|ddp?|dts|truehd|aac|flac|l?pcm|opus|mp3)\b.*\d\s*kb")]
     private static partial Regex AudioTrackPattern();
-
-    /// <summary>The first word of an item, after a ticked box, a count such as "2x" or an adjective.</summary>
-    [GeneratedRegex(@"(?:^|[,/|&+;:]|\s{2,}|(?=\[)|\b(?:and|es)\b)(?:\[x\]|\d+x|\[(?=\w)|[^\w\[])*(?<track>(?:(?:traditional|simplified|brazilian|full|teljes|forced) )?(?<language>[a-z]+))")]
-    private static partial Regex ItemStartPattern();
 
     [GeneratedRegex(@"\b(\d{3,4})\s?[x×]\s?(\d{3,4})\b")]
     private static partial Regex ResolutionPattern();

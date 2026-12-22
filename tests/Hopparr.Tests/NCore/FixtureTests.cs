@@ -72,6 +72,38 @@ public class FixtureTests
     [InlineData("3986526", "en hu", "en hu", 1920, 1080)]
     [InlineData("4087234", "en hu", "en hu", 3840, 2160)]
     [InlineData("4100365", "hu ko", "hu", 1920, 1080)]
+    [InlineData("1544014", "en", "", null, null)]
+    // Known miss: it audio and en, fr, it subtitles; letters are part of the frame around the labels.
+    [InlineData("2108030", "", "", 720, 302)]
+    [InlineData("2126428", "hu", "hu", 720, 388)]
+    // Known miss: en audio and subtitles, labelled "Acoustic" and "Textual".
+    [InlineData("2260977", "", "", 720, 300)]
+    // Known miss: 16 more subtitle languages; a broken template prints them under "LANGUAGE: English".
+    [InlineData("2322904", "", "en", 1920, 1080)]
+    [InlineData("2934920", "en", "en hu", 854, 358)]
+    [InlineData("2987908", "fr", "en", 720, 388)]
+    [InlineData("3083227", "en", "ar cs da de el en es fi fr he hi hr hu id it ja ko ms nl no pl pt ro ru sv th tr vi zh", 720, 480)]
+    // Known miss: en audio and hu subtitles, written "Englis" and "Hungary".
+    [InlineData("3431572", "", "", 720, 404)]
+    [InlineData("3530149", "en", "", 720, 300)]
+    [InlineData("3752538", "hu ja", "en hu ja", 1280, 536)]
+    [InlineData("3752539", "hu ja", "en hu ja", 1920, 804)]
+    [InlineData("3753595", "hu ja", "en hu ja", 1920, 804)]
+    [InlineData("3794630", "hu", "hu", 720, 302)]
+    [InlineData("3804482", "en hu", "en hu", 1920, 804)]
+    [InlineData("3804965", "en hu", "en hu", 1920, 804)]
+    [InlineData("3888998", "en", "", null, null)]
+    [InlineData("3896997", "en hu", "en hu", 1920, 800)]
+    [InlineData("3896998", "en hu", "en hu", 1280, 520)]
+    [InlineData("3959698", "en", "en hu", 3840, 2160)]
+    [InlineData("4086519", "en hu", "en hu", 1920, 1080)]
+    [InlineData("4116926", "en hu", "en hu", 1920, 1080)]
+    [InlineData("4182697", "en", "en es fr", 1280, 720)]
+    [InlineData("4201921", "en hu", "en hu", 1920, 1080)]
+    [InlineData("4281591", "en", "en es", 1920, 1080)]
+    [InlineData("4286764", "en", "en es fr", 1920, 1080)]
+    [InlineData("4287373", "hu", "", 1920, 1080)]
+    [InlineData("965235", "en hu", "en hu", 1920, 1080)]
     public void Tech_info_matches_what_a_person_reads(string id, string audio, string subtitles, int? width, int? height)
     {
         var info = TechInfoParser.Parse(NCorePages.NfoText(Fixtures.Page($"ajax-nfo-{id}"))!);

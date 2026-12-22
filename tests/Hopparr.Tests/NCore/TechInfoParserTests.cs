@@ -182,10 +182,52 @@ public class TechInfoParserTests
     [InlineData("Hungarian forced, English", "en")]
     [InlineData("Hungarian forced, full English", "en")]
     [InlineData("Forced Hungarian, Traditional Chinese", "zh")]
+    [InlineData("Forced: Hungarian, Full: English", "en")]
+    [InlineData("Hungarian (signs & songs), English", "en")]
+    [InlineData("magyar, csak az idegen nyelvu reszekhez", "")]
+    [InlineData("Italian (Hungarian fansub)", "it")]
+    [InlineData("English\nLanguage.....: Hungarian", "en")]
     [InlineData("English, magyar kiegészítő", "en")]
     [InlineData("English, Hungarian   (SRT)   Forced", "en")]
     public void Forced_only_subtitles_do_not_count(string value, string expected) =>
         AssertTracks("", expected, null, null, $"SUBTiTLES....: {value}");
+
+    [Theory]
+    [InlineData("AUDIO1.......: DDP5.1 448 kb/s Hungarian\nAUDIO2.......: DTS-HD MA 7.1 English")]
+    [InlineData("Audio: [AAC] HuN 2.0 @ 128kbps\n       en AAC 2.0 96 kb/s")]
+    [InlineData("|  AUDIO     > Hungarian 96kb/s 2ch AAC, English  |")]
+    [InlineData("Audio: English Hungarian")]
+    public void Audio_languages_after_technical_words_or_each_other(string text) => AssertTracks("en hu", "", null, null, text);
+
+    [Fact]
+    public void Long_repetitive_lines_do_not_hang() =>
+        AssertTracks("", "", null, null, "Audio: " + string.Concat(Enumerable.Repeat("1x ", 500)));
+
+    [Fact]
+    public void Tracks_of_a_quoted_source_nfo_do_not_count()
+    {
+        AssertTracks("hu", "en", 1280, 720, """
+            Audio:       HUN 2.0 192kbps
+            Subtitles:   ENG
+
+            MADEUP nfo:
+
+               RESOLUTiON....: 1280x720
+               AUDiO.........: German DTS 5.1 1536 kbps
+               SUBTiTLES.....: English, Hungarian
+            """);
+    }
+
+    [Fact]
+    public void A_type_below_the_languages_tells_which_are_forced_only()
+    {
+        AssertTracks("", "en", null, null, """
+            SUBTiTLES....: Hungarian │ English
+            FORMAT.......: srt       │ srt
+            TYPE.........: Forced    │ Full
+            """);
+        AssertTracks("", "", null, null, "Subtitle: Hungarian\nForced: Yes");
+    }
 
     [Theory]
     [InlineData("Magyar Blu-ray lemezrol szarmazik, magyar felirattal.")]
@@ -197,6 +239,9 @@ public class TechInfoParserTests
     [InlineData("Audio source: Hungarian DVD")]
     [InlineData("AUDIO\nFormat: AC3\nNOTES\nLanguage: Hungarian")]
     [InlineData("Subtitles are Hungarian")]
+    [InlineData("Audio: DTS 5.1 from the Hungarian disc")]
+    [InlineData("Subtitles: 2, see the Hungarian forum")]
+    [InlineData("Subtitles: English2Hungarian")]
     public void Unsupported_languages_are_left_out(string text) => AssertTracks("", "", null, null, text);
 
     private static void AssertTracks(string audio, string subtitles, int? width, int? height, string text)
