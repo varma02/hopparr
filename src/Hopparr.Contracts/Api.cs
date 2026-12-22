@@ -55,8 +55,8 @@ public enum RefusalReason
 /// <param name="IsPaused">The download was paused, in the admin panel or in qBittorrent.</param>
 /// <param name="IsWatchable">Only while downloading: Jellyfin has the movie already, and its beginning can be played.</param>
 /// <param name="WaitSeconds">
-/// Only when it is watchable: how much longer to wait, so that playing it now would not catch up with the download. 0 when the
-/// download is fast enough; null when nobody can tell, because it is paused or has no speed.
+/// Only when it is watchable: how much longer to wait, so that playing it now would not catch up with the download, with a
+/// margin for Jellyfin, which reads up to 4 minutes ahead when it converts a movie. 0 when the download is fast enough; null when nobody can tell, because it is paused or has no speed.
 /// </param>
 public sealed record RequestView(
     Guid Id,
