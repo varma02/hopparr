@@ -10,18 +10,23 @@ const DEBOUNCE = 500;
 
 let section: HTMLElement | undefined;
 let timer: number | undefined;
+/** The query whose results are shown; undefined when the last search failed. */
+let shownQuery: string | undefined;
 
 export function showSearchSection(searchPage: HTMLElement) {
-    section = element('div', 'hopparrSearch padded-bottom-page');
+    section = element('div', 'hopparrSearch');
     searchPage.append(section);
     void refreshRequests();
     void search();
 }
 
-export function searchAfterTyping() {
+/** Runs after typing, and after going back, which also happens each time a dialog closes. */
+export function searchIfChanged() {
     if (!section?.isConnected) return;
     clearTimeout(timer);
-    timer = window.setTimeout(() => void search(), DEBOUNCE);
+    timer = window.setTimeout(() => {
+        if (currentQuery() !== shownQuery) void search();
+    }, DEBOUNCE);
 }
 
 /** The search page keeps its query and library filter in the URL. */
@@ -35,11 +40,13 @@ async function search() {
     const target = section!;
     const query = currentQuery();
     if (!query) {
+        shownQuery = query;
         target.replaceChildren();
         return;
     }
     const movies = await searchMovies(query, language()).catch(() => undefined);
     if (query !== currentQuery()) return;
+    shownQuery = movies ? query : undefined;
     target.replaceChildren(...movies ? results(movies) : [
         element('p', 'hopparrNote secondary padded-left padded-right', text('unavailable')),
     ]);

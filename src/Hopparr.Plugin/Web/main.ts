@@ -2,7 +2,7 @@ import css from './hopparr.css' with { type: 'text' };
 import { keepMenuEntry } from './menu';
 import { startPolling } from './requests';
 import { REQUESTS_ROUTE, showRequestsPage } from './requestsPage';
-import { searchAfterTyping, showSearchSection } from './search';
+import { searchIfChanged, showSearchSection } from './search';
 
 const style = document.createElement('style');
 style.textContent = css;
@@ -14,8 +14,8 @@ document.addEventListener('viewbeforeshow', event => {
     if (page.id === 'searchPage') showSearchSection(page);
     if (page.id === 'fallbackPage' && location.hash === REQUESTS_ROUTE && window.ApiClient?.getCurrentUserId()) showRequestsPage(page);
 });
-document.addEventListener('input', searchAfterTyping);
-window.addEventListener('popstate', searchAfterTyping);
+document.addEventListener('input', searchIfChanged);
+window.addEventListener('popstate', searchIfChanged);
 
 keepMenuEntry();
 startPolling();

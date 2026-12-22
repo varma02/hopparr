@@ -1,27 +1,32 @@
-import type { MovieResult, RequestView } from './api';
+import type { MovieResult, RequestStatus, RequestView } from './api';
 import { button, element } from './dom';
 import { keepUpdated, own, sending, sendRequest } from './requests';
 import { language, text } from './texts';
 
-/** The request button of a movie, or what became of its request. */
+/** Nothing left to join: the movie is there, or won't come. */
+const FINAL: RequestStatus[] = ['Ready', 'Denied'];
+
+/** What became of a movie's request, and the button to request it or to join somebody else's request. */
 export function requestAction(movie: MovieResult, onRequest: () => void = () => void sendRequest(movie)) {
-    const action = element('div', 'hopparrAction');
-    let drawn = '';
+    const status = element('div', 'hopparrStatus');
+    const choice = element('div', '');
+    const action = element('div', 'hopparrAction', status, choice);
+    let shownLabel: 'request' | 'meToo' | undefined;
     keepUpdated(action, () => {
         const request = own?.find(r => r.TmdbId === movie.TmdbId) ?? movie.Request;
         const isSending = sending.has(movie.TmdbId);
+        if (isSending) status.replaceChildren(element('div', 'hopparrSpinner'), text('sending'));
+        else status.replaceChildren(...request ? requestStatus(request) : [], movie.Refusal ? text(movie.Refusal) : '');
+
+        let label: typeof shownLabel;
+        if (isSending || movie.Refusal) label = undefined;
+        else if (!request) label = 'request';
+        else if (!request.IsMine && !FINAL.includes(request.Status)) label = 'meToo';
         // Replacing an unchanged button would swallow a click or drop the focus.
-        const state = JSON.stringify([isSending, request]);
-        if (state === drawn) return;
-        drawn = state;
-        if (isSending) {
-            action.replaceChildren(element('span', 'hopparrSpinner'), text('sending'));
-        } else if (request) {
-            action.replaceChildren(...requestStatus(request));
-        } else {
-            action.replaceChildren(button('button-submit', text('request'), onRequest));
-        }
-    });
+        if (label === shownLabel) return;
+        shownLabel = label;
+        choice.replaceChildren(...label ? [button('button-submit', text(label), onRequest)] : []);
+    }, movie);
     return action;
 }
 

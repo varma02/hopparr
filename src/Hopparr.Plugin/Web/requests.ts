@@ -1,5 +1,5 @@
-import { createRequest, getRequests, type MovieResult, type RequestStatus, type RequestView } from './api';
-import { text } from './texts';
+import { createRequest, getRequest, getRequests, type MovieResult, type RequestStatus, type RequestView } from './api';
+import { language, text } from './texts';
 
 const MOVING: RequestStatus[] = ['Searching', 'Downloading', 'Importing'];
 const FAST_POLL = 5_000;
@@ -10,30 +10,42 @@ export let own: RequestView[] | undefined;
 let lastPoll = 0;
 /** TMDB IDs of the movies whose request is being sent. */
 export const sending = new Set<number>();
-const views = new Map<Element, () => void>();
+/** What is on screen; the movie is given when the view shows that movie's request. */
+const views = new Map<Element, { draw: () => void; movie?: MovieResult }>();
 
 /** Draws now, and again after every change for as long as the element stays on the page. */
-export function keepUpdated(shown: Element, draw: () => void) {
-    views.set(shown, draw);
+export function keepUpdated(shown: Element, draw: () => void, movie?: MovieResult) {
+    views.set(shown, { draw, movie });
     draw();
 }
 
 function redraw() {
-    for (const [shown, draw] of views) {
-        if (shown.isConnected) draw();
+    for (const [shown, view] of views) {
+        if (shown.isConnected) view.draw();
         else views.delete(shown);
     }
+}
+
+/** Requests on screen that only other users made: the user's own list doesn't contain those. */
+function othersOnScreen() {
+    const movies = new Set([...views].filter(([shown]) => shown.isConnected).map(([, view]) => view.movie));
+    return [...movies].filter(movie => movie?.Request?.IsMine === false) as (MovieResult & { Request: RequestView })[];
 }
 
 export async function refreshRequests() {
     lastPoll = Date.now();
     const userId = ApiClient.getCurrentUserId()!;
+    const refreshOthers = othersOnScreen().map(async movie => {
+        movie.Request = await getRequest(movie.Request.Id, language());
+    });
     try {
-        own = await getRequests();
+        own = await getRequests(language());
         announceReady(userId, own);
     } catch {
         own = undefined;
     }
+    // One that fails keeps its last known status.
+    await Promise.allSettled(refreshOthers);
     redraw();
 }
 
@@ -41,7 +53,9 @@ export async function refreshRequests() {
 export function startPolling() {
     setInterval(() => {
         if (document.hidden || !window.ApiClient?.getCurrentUserId()) return;
-        const isMoving = [...views.keys()].some(shown => shown.isConnected) && own?.some(r => MOVING.includes(r.Status));
+        const isAnythingShown = [...views.keys()].some(shown => shown.isConnected);
+        const requests = [...own ?? [], ...othersOnScreen().map(movie => movie.Request)];
+        const isMoving = isAnythingShown && requests.some(r => MOVING.includes(r.Status));
         if (isMoving || Date.now() - lastPoll >= SLOW_POLL) void refreshRequests();
     }, FAST_POLL);
 }
@@ -64,7 +78,9 @@ export async function sendRequest(movie: MovieResult) {
     sending.add(movie.TmdbId);
     redraw();
     try {
-        movie.Request = await createRequest(movie.TmdbId);
+        const answer = await createRequest(movie.TmdbId);
+        if ('Reason' in answer) movie.Refusal = answer.Reason;
+        else movie.Request = answer;
     } catch {
         Dashboard.alert(text('unavailable'));
     }

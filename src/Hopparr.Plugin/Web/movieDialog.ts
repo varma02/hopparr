@@ -4,6 +4,10 @@ import { requestAction } from './requestStatus';
 import { text } from './texts';
 
 export function openMovieDialog(movie: MovieResult) {
+    // Closing a dialog goes back to the address it was opened from. KefinTweaks sets the outdated "#/search.html",
+    // which Jellyfin would redirect, rebuilding the search page and losing the scroll position.
+    history.replaceState(history.state, '', location.href.replace('#/search.html', '#/search'));
+
     const { createDialog, open, close } = Dashboard.dialogHelper;
     const dialog = createDialog({ removeOnClose: true, scrollY: true });
     dialog.classList.add('hopparrDialog');

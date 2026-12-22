@@ -41,8 +41,12 @@ public sealed class HopparrController(
         Forward<IReadOnlyList<MovieResult>>(HttpMethod.Get, $"/api/search?q={Uri.EscapeDataString(q)}&lang={Uri.EscapeDataString(lang)}");
 
     [HttpGet("Requests")]
-    public Task<ActionResult<IReadOnlyList<RequestView>>> GetRequests() =>
-        Forward<IReadOnlyList<RequestView>>(HttpMethod.Get, "/api/requests");
+    public Task<ActionResult<IReadOnlyList<RequestView>>> GetRequests(string lang) =>
+        Forward<IReadOnlyList<RequestView>>(HttpMethod.Get, $"/api/requests?lang={Uri.EscapeDataString(lang)}");
+
+    [HttpGet("Requests/{id:guid}")]
+    public Task<ActionResult<RequestView>> GetRequest(Guid id, string lang) =>
+        Forward<RequestView>(HttpMethod.Get, $"/api/requests/{id}?lang={Uri.EscapeDataString(lang)}");
 
     [HttpPost("Requests")]
     public Task<ActionResult<RequestView>> CreateRequest(CreateRequest request) =>
@@ -55,7 +59,7 @@ public sealed class HopparrController(
     {
         try
         {
-            using var response = await Send(configuration, HttpMethod.Get, "/api/requests");
+            using var response = await Send(configuration, HttpMethod.Get, "/api/requests?lang=en");
             return response.StatusCode switch
             {
                 HttpStatusCode.OK => ConnectionTest.Connected,
@@ -74,6 +78,11 @@ public sealed class HopparrController(
         try
         {
             using var response = await Send(Plugin.Instance.Configuration, method, path, content);
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                return Conflict(await response.Content.ReadFromJsonAsync<RequestRefusal>(HttpContext.RequestAborted));
+            }
+
             response.EnsureSuccessStatusCode();
             return Ok(await response.Content.ReadFromJsonAsync<T>(HttpContext.RequestAborted));
         }

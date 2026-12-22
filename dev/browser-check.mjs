@@ -25,7 +25,8 @@ async function appears(name, locator, timeout = 10000) {
 async function login(user, locale, device) {
     const page = await (await browser.newContext({ ...device, locale })).newPage();
     page.errors = [];
-    page.on('pageerror', error => page.errors.push(error.message));
+    // KefinTweaks 0.5.3 throws this on every start, also without Hopparr.
+    page.on('pageerror', error => error.message !== 'ApiClient is not available' && page.errors.push(error.message));
     await page.goto(`${BASE}/web/`);
     const name = page.locator('#txtManualName');
     const manual = page.locator('.btnManual');
@@ -48,10 +49,14 @@ async function login(user, locale, device) {
 
 const shot = (page, name) => page.waitForTimeout(500).then(() => page.screenshot({ path: `/d/screenshots/${name}.png` }));
 const card = (page, title) => page.locator('.hopparrCard', { has: page.getByText(title, { exact: true }) });
+// Jellyfin's own results, or those KefinTweaks shows instead.
+const libraryResults = page => page.locator('.searchResults:visible, #smart-search-results:visible');
 const dialog = page => page.locator('.hopparrDialog');
 
 async function search(page, query) {
     await page.evaluate(() => { location.hash = '#/search'; });
+    // KefinTweaks replaces the search field, and empties it, shortly after the page opens.
+    if (await page.evaluate(() => window.KefinTweaksConfig)) await page.locator('#smart-search-wrapper').waitFor();
     await page.fill('#searchTextInput', query);
 }
 
@@ -73,10 +78,9 @@ async function desktopEnglish() {
     const page = await login('anna', 'en-US', DESKTOP);
     await search(page, 'win');
     await appears('en: section heading', page.getByText('Not in the library yet'));
-    await page.locator('.searchResults').waitFor();
-    const order = await page.evaluate(() => document.querySelector('.hopparrSearch').getBoundingClientRect().top
-        - document.querySelector('.searchResults').getBoundingClientRect().bottom);
-    check('section is below the library results', order >= 0, order);
+    const library = await libraryResults(page).locator('.card').first().elementHandle();
+    const gap = await page.evaluate(card => document.querySelector('.hopparrSearch').getBoundingClientRect().top - card.getBoundingClientRect().bottom, library);
+    check('section is below the library results', gap >= 0, gap);
     check('no poster falls back to an icon', await card(page, 'Winterland').locator('.cardImageIcon').count() === 1);
     await shot(page, 'desktop-search-en');
 
@@ -91,8 +95,11 @@ async function desktopEnglish() {
     await appears('card behind it follows', card(page, 'The Lost Winter').getByText('Downloading'));
     await appears('ETA appears', dialog(page).getByText(/Time left: (1 hour|(1 hour )?\d+ minutes?)$/), 12000);
     await shot(page, 'desktop-downloading-en');
+    const cardBehind = await card(page, 'The Lost Winter').elementHandle();
     await page.goBack();
     await dialog(page).waitFor({ state: 'detached' }).then(() => check('browser back closes the dialog only', page.url().includes('query=win')));
+    await page.waitForTimeout(1500);
+    check('the search page behind it is untouched', await cardBehind.evaluate(node => node.isConnected));
 
     const outcomes = { 'Winter Harbor': 'Logged, this may take longer', 'Winter Tales of the River': 'Waiting for approval', 'Slow Winter': 'Requested', 'Winterland': 'Something went wrong' };
     for (const [title, status] of Object.entries(outcomes)) {
@@ -107,8 +114,24 @@ async function desktopEnglish() {
     await page.waitForFunction(() => window.toasts.some(toast => toast.includes('Slow Winter')), null, { timeout: 30000 });
     await shot(page, 'desktop-toast-en');
     await page.waitForTimeout(6000);
-    const toasts = await page.evaluate(() => window.toasts);
-    check('one toast per ready movie', toasts.sort().join() === 'Az elveszett tél is ready to watch!,Slow Winter is ready to watch!', toasts.join());
+    const toasts = await page.evaluate(() => window.toasts.filter(toast => toast.includes('ready to watch')));
+    check('one toast per ready movie', toasts.sort().join() === 'Slow Winter is ready to watch!,The Lost Winter is ready to watch!', toasts.join());
+
+    // Refusals say why instead of offering the button again.
+    await search(page, 'summer');
+    for (const [title, reason] of Object.entries({ 'Next Summer': 'Not released yet', 'Old Summer': 'Already in the library', 'Forbidden Summer': 'You can\'t request movies' })) {
+        await card(page, title).getByRole('button', { name: 'Request' }).click();
+        await dialog(page).getByRole('button', { name: 'Request' }).click();
+        await appears(`${title}: ${reason}`, dialog(page).getByText(reason));
+        await dialog(page).getByRole('button', { name: 'Close' }).click();
+        await dialog(page).waitFor({ state: 'detached' });
+    }
+    await page.waitForTimeout(1500);
+    check('refusals stay on the cards', await page.locator('.hopparrCard').getByRole('button', { name: 'Request' }).count() === 0);
+    check('one "no results" message', await page.locator('.noItemsMessage:visible').count() === 1);
+    await shot(page, 'desktop-refusals-en');
+    await search(page, 'win');
+    await page.locator('.hopparrCard').first().waitFor();
 
     // My requests, watching for a flash of "page not found".
     await page.evaluate(() => {
@@ -120,6 +143,7 @@ async function desktopEnglish() {
     await appears('my requests page', page.locator('.hopparrRow'));
     check('no flash of "page not found"', await page.evaluate(() => window.flashes) === 0, await page.evaluate(() => window.flashes));
     check('page title', await page.title() === 'My requests', await page.title());
+    await appears('titles in the display language', page.locator('.hopparrRow').getByText('The Lost Winter (2023)'));
     check('five requests listed', await page.locator('.hopparrRow').count() === 5);
     await shot(page, 'desktop-requests-en');
 
@@ -153,8 +177,8 @@ async function desktopEnglish() {
         return (await fetch(ApiClient.getUrl('Hopparr/Test'), { method: 'POST', headers, body: '{}' })).status;
     });
     check('connection test refused', test === 403, test);
-    const mine = await api(page, 'Hopparr/Requests');
-    const forged = await api(page, 'Hopparr/Requests?userId=00000000000000000000000000000001', { 'X-Hopparr-User': '00000000-0000-0000-0000-000000000001', 'X-Hopparr-Admin': 'true' });
+    const mine = await api(page, 'Hopparr/Requests?lang=en');
+    const forged = await api(page, 'Hopparr/Requests?lang=en&userId=00000000000000000000000000000001', { 'X-Hopparr-User': '00000000-0000-0000-0000-000000000001', 'X-Hopparr-Admin': 'true' });
     check('forged identity ignored', JSON.parse(forged.body).length === 5 && JSON.parse(mine.body).length === 5, forged.body.slice(0, 200));
 }
 
@@ -172,12 +196,23 @@ async function phoneHungarian() {
     await appears('hu: downloading', dialog(page).getByText('Letöltés folyamatban'));
     await dialog(page).getByRole('button', { name: 'Bezárás' }).click();
     await dialog(page).waitFor({ state: 'detached' });
+    await search(page, 'nyár');
+    await card(page, 'Jövő nyár').getByRole('button', { name: 'Kérem' }).click();
+    await dialog(page).getByRole('button', { name: 'Kérem' }).click();
+    await appears('hu: refusal', dialog(page).getByText('Még nem jelent meg'));
+    await dialog(page).getByRole('button', { name: 'Bezárás' }).click();
+    await dialog(page).waitFor({ state: 'detached' });
     await page.locator('[aria-controls=app-user-menu]').click();
     await shot(page, 'phone-menu-hu');
     await page.locator('#app-user-menu .hopparrMenuEntry').click();
     await appears('hu: my requests', page.getByRole('heading', { name: 'Kéréseim' }));
     await appears('hu: ETA', page.getByText(/Hátravan: (1 óra|(1 óra )?\d+ perc)$/));
     await shot(page, 'phone-requests-hu');
+    const overlaps = await page.evaluate(() => {
+        const boxes = [...document.querySelectorAll('.MuiToolbar-root a, .MuiToolbar-root button')].map(e => e.getBoundingClientRect()).filter(box => box.width);
+        return boxes.some((a, i) => boxes.slice(i + 1).some(b => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+    });
+    check('header buttons do not overlap', !overlaps);
     check('own requests only', await page.locator('.hopparrRow').count() === 1);
     check('menu closed', !await page.locator('#app-user-menu .hopparrMenuEntry').isVisible());
     check('no script errors', page.errors.length === 0, page.errors.join('; '));
@@ -221,7 +256,7 @@ async function legacyLayoutAndSettings() {
 async function containerDown() {
     const page = await login('anna', 'hu-HU', PHONE);
     await search(page, 'winter');
-    await appears('library results still shown', page.locator('.searchResults .card'));
+    await appears('library results still shown', libraryResults(page).locator('.card'));
     await appears('one quiet line', page.getByText('A Hopparr most nem elérhető'));
     await shot(page, 'phone-down-hu');
     await openRequests(page);
@@ -237,18 +272,74 @@ async function transformationMissing() {
     await shot(page, 'desktop-settings-missing-hu');
 }
 
+/** After desktopEnglish, whose requests it shows. */
 async function lightTheme() {
     const page = await login('anna', 'hu-HU', DESKTOP);
     await page.evaluate(() => localStorage.setItem(`${ApiClient.getCurrentUserId()}-appTheme`, 'light'));
     await page.reload();
     await search(page, 'win');
-    await page.locator('.searchResults').waitFor();
+    await libraryResults(page).first().waitFor();
     await card(page, 'Winterland').locator('.hopparrCardPoster').click();
     await shot(page, 'desktop-light-hu');
     await page.goBack();
     await openRequests(page);
     await page.locator('.hopparrRow').first().waitFor();
     await shot(page, 'desktop-light-requests-hu');
+}
+
+/** Two people want the same movie. Needs a freshly started stub. */
+async function twoPeople() {
+    const [anna, admin] = [await login('anna', 'hu-HU', DESKTOP), await login('admin', 'en-US', PHONE)];
+    const request = async (page, title, label) => {
+        await card(page, title).getByRole('button', { name: label, exact: true }).click();
+        await dialog(page).getByRole('button', { name: label, exact: true }).click();
+        await dialog(page).locator('.hopparrSpinner').waitFor({ state: 'detached' });
+    };
+    const close = async (page, label) => {
+        await dialog(page).getByRole('button', { name: label }).click();
+        await dialog(page).waitFor({ state: 'detached' });
+    };
+    await search(anna, 'win');
+    await request(anna, 'Winter Harbor', 'Kérem');
+    await close(anna, 'Bezárás');
+    await request(anna, 'Az elveszett tél', 'Kérem');
+    await close(anna, 'Bezárás');
+    check('own request: no second button', await card(anna, 'Az elveszett tél').getByRole('button', { name: 'Kérem én is' }).count() === 0);
+
+    await search(admin, 'win');
+    const lost = card(admin, 'The Lost Winter');
+    await appears('somebody else\'s status is shown', lost.getByText('Downloading'));
+    await appears('with a "Me too" button', lost.getByRole('button', { name: 'Me too' }));
+    await lost.scrollIntoViewIfNeeded();
+    await shot(admin, 'phone-metoo-en');
+    await openRequests(admin);
+    await appears('not in my requests yet', admin.getByText('You haven\'t requested anything yet.'));
+    await admin.goBack();
+    const meToo = await lost.getByRole('button', { name: 'Me too' }).elementHandle();
+    await admin.waitForTimeout(5500);
+    check('polling leaves the button alone', await meToo.evaluate(node => node.isConnected));
+    await appears('its status follows on screen', lost.getByText(/Adding to the library|Ready to watch/), 25000);
+    await appears('until it is ready', lost.getByText('Ready to watch'), 12000);
+    check('no button when ready', await lost.getByRole('button', { name: 'Me too' }).count() === 0);
+
+    await request(admin, 'Winter Harbor', 'Me too');
+    await appears('joined: the status without the button', dialog(admin).getByText('Logged, this may take longer'));
+    check('button gone after joining', await dialog(admin).getByRole('button', { name: 'Me too' }).count() === 0);
+    await close(admin, 'Close');
+
+    await request(admin, 'Slow Winter', 'Request');
+    await close(admin, 'Close');
+    await search(anna, 'slow w');
+    await search(anna, 'Slow Winter');
+    await request(anna, 'Slow Winter', 'Kérem én is');
+    await close(anna, 'Bezárás');
+    await anna.waitForFunction(() => window.toasts.some(toast => toast.includes('Slow Winter')), null, { timeout: 25000 }).then(() => check('ready toast after joining', true));
+    check('no toast for a movie only the other one wanted', !(await admin.evaluate(() => window.toasts)).some(toast => toast.includes('Lost Winter')));
+    await openRequests(admin);
+    await appears('joined one is in my requests', admin.locator('.hopparrRow').getByText('Winter Harbor (2021)'));
+    check('and only joined or own ones', await admin.locator('.hopparrRow').count() === 2);
+    check('answers never name another user', !(await api(admin, 'Hopparr/Search?q=win&lang=en')).body.includes(await anna.evaluate(() => ApiClient.getCurrentUserId())));
+    check('no script errors', anna.errors.concat(admin.errors).length === 0, anna.errors.concat(admin.errors).join('; '));
 }
 
 /** The user's own language setting wins over the browser's. */
@@ -261,7 +352,7 @@ async function languageSetting() {
     await appears('as Jellyfin does', page.locator('#app-user-menu').getByText('Beállítások'));
 }
 
-const scenarios = { transformationMissing, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayoutAndSettings, containerDown };
+const scenarios = { twoPeople, transformationMissing, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayoutAndSettings, containerDown };
 await scenarios[process.argv[2]]();
 await browser.close();
 process.exitCode = failures ? 1 : 0;

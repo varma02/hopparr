@@ -28,8 +28,10 @@ public sealed class ScriptInjection(ILogger<ScriptInjection> logger) : IHostedSe
         var payload = JsonSerializer.Serialize(new
         {
             id = Plugin.Instance.Id,
-            // Matched anywhere in the path: without the anchors it would also hit chunks like "session-login-index-html.*.js".
-            fileNamePattern = @"^index\.html$",
+            // File Transformation runs only one pattern's callbacks per file, and prefers a pattern equal to the file name.
+            // Other plugins register exactly this one, so any other spelling would lose to theirs and never run.
+            // As a regex it also matches chunks like "session-login-index-html.*.js"; AddScript leaves those unchanged.
+            fileNamePattern = "index.html",
             callbackAssembly = typeof(ScriptInjection).Assembly.FullName,
             callbackClass = typeof(ScriptInjection).FullName,
             callbackMethod = nameof(AddScript),
@@ -51,6 +53,7 @@ public sealed class ScriptInjection(ILogger<ScriptInjection> logger) : IHostedSe
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
+    /// <summary>Changes nothing in a file without a head, such as the web client's chunks.</summary>
     public static string AddScript(IndexHtml file)
     {
         var build = typeof(ScriptInjection).Module.ModuleVersionId;
