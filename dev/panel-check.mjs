@@ -1,0 +1,332 @@
+// Checks the admin panel against the test server from dev/test-server.sh, like browser-check.mjs. Run one scenario at a time:
+//   podman run --rm --pod hopparr-plugin-test --security-opt label=disable -v "$PWD/dev/.run/node:/n" -v "$PWD/dev:/d" \
+//     mcr.microsoft.com/playwright:v1.66.1-noble node /d/panel-check.mjs desktopEnglish
+// desktopEnglish and phoneHungarian each need a freshly started stub; containerDown needs it stopped.
+import { api, appears, BASE, check, DESKTOP, finish, login, PHONE, shot } from './browser.mjs';
+
+const STUB = 'http://127.0.0.1:8080/stub';
+const PASSWORD = 'n0t-a-real-password';
+const visible = (page, selector) => page.locator(`#hopparrPanel:not(.hide) ${selector}:visible`);
+const row = (page, title) => visible(page, '.hopparrRow').filter({ hasText: title });
+const button = (scope, name) => scope.getByRole('button', { name, exact: true }).and(scope.locator(':visible'));
+const field = (page, label) => page.locator('#hopparrPanel').getByLabel(label, { exact: true }).and(page.locator(':visible'));
+const formOf = (page, heading) => page.locator('#hopparrPanel .hopparrForm').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
+const banner = (page, text) => page.locator('#hopparrPanel .hopparrAttention').filter({ hasText: text });
+const openTab = (page, name) => page.locator('.hopparrTabs').getByRole('button', { name, exact: true }).click();
+
+async function openPanel(page) {
+    await page.goto(`${BASE}/web/#/configurationpage?name=Hopparr`);
+    await visible(page, '.hopparrTabs').waitFor();
+}
+
+async function toast(page, name, text) {
+    await page.waitForFunction(text => window.toasts.some(toast => toast.includes(text)), text, { timeout: 12000 })
+        .then(() => check(name, true), async () => check(name, false, await page.evaluate(() => window.toasts.join(' | '))));
+    await page.evaluate(() => { window.toasts.length = 0; });
+}
+
+async function desktopEnglish() {
+    const page = await login('admin', 'en-US', DESKTOP);
+    await page.evaluate(() => { location.hash = '#/dashboard'; });
+    await page.locator('a[href*="configurationpage?name=Hopparr"]').click();
+    await appears('opens from the dashboard menu', visible(page, '.hopparrTabs'));
+
+    await appears('attention: no credentials', banner(page, 'user name and password are not set'));
+    await appears('attention: no webhook', banner(page, 'No Discord webhook'));
+    await row(page, 'Paper Lanterns').waitFor();
+    const order = await visible(page, 'h2').allInnerTexts();
+    check('those that need the admin come first', order.join() === 'Needs you,In progress,Finished', order.join());
+    await appears('failure in plain words', row(page, 'Last Tram Home').getByText('not mounted at the same path'));
+    await appears('ETA', row(page, 'Nine Bridges').getByText(/Time left: .*minutes?/));
+    await shot(page, 'panel-requests-en');
+
+    // Settings, with the errors on the way.
+    await button(row(page, 'The Silent Quay'), 'Search manually').click();
+    await appears('manual search without a login says so', visible(page, 'p').getByText('nCore needs a new login first'));
+    await banner(page, 'user name').click();
+    await appears('attention opens the settings', formOf(page, 'nCore login'));
+    await button(formOf(page, 'nCore login'), 'Log in').click();
+    await toast(page, 'login before credentials', 'Save the nCore user name and password first');
+    await field(page, 'User name').fill('tester');
+    await field(page, 'Password').fill(PASSWORD);
+    await button(formOf(page, 'nCore'), 'Save').click();
+    await toast(page, 'credentials saved', 'Saved.');
+    check('password field is emptied', await field(page, 'Password').inputValue() === '');
+    check('password is never returned', !(await api(page, 'Hopparr/Admin/site')).body.includes(PASSWORD));
+    await appears('attention: login needed', banner(page, 'nCore needs a new login'));
+    await field(page, '2FA code').fill('111111');
+    await button(formOf(page, 'nCore login'), 'Log in').click();
+    await toast(page, 'wrong code', 'nCore refused the login');
+    await field(page, '2FA code').fill('123456');
+    await button(formOf(page, 'nCore login'), 'Log in').click();
+    await toast(page, 'logged in', 'Logged in to nCore');
+    await banner(page, 'nCore').waitFor({ state: 'detached' }).then(() => check('attention is gone', true));
+    check('no test message without a webhook', await button(formOf(page, 'Discord'), 'Send a test message').isDisabled());
+    await field(page, 'Webhook address').fill('https://example.com/hook');
+    await button(formOf(page, 'Discord'), 'Save').click();
+    await toast(page, 'other hosts refused', 'isn\'t valid');
+    await field(page, 'Webhook address').fill('https://discord.com/api/webhooks/1/abc');
+    await button(formOf(page, 'Discord'), 'Save').click();
+    await toast(page, 'webhook saved', 'Saved.');
+    await button(formOf(page, 'Discord'), 'Send a test message').click();
+    await toast(page, 'test message', 'Test message sent');
+    await button(formOf(page, 'Discord'), 'Save').click();
+    check('an empty webhook is not sent', JSON.parse((await api(page, 'Hopparr/Admin/discord')).body).isWebhookSet);
+    await field(page, 'Search again after this many hours').fill('12');
+    await button(formOf(page, 'Automatic search'), 'Save').click();
+    await toast(page, 'retry interval saved', 'Saved.');
+    await page.request.post(`${STUB}/library/CannotLink`);
+    await button(formOf(page, 'Library'), 'Check again').click();
+    await appears('library problem with its detail', formOf(page, 'Library').getByText('Permission denied'));
+    await page.request.post(`${STUB}/site/LayoutChanged`);
+    await openTab(page, 'Requests');
+    await appears('attention: library', banner(page, 'can\'t create links'));
+    await appears('attention: site changed', banner(page, 'unexpected page'));
+    await shot(page, 'panel-attention-en');
+    await page.request.post(`${STUB}/library/Ok`);
+    await page.request.post(`${STUB}/site/Ok`);
+
+    // Approve and deny.
+    await button(row(page, 'Paper Lanterns'), 'Approve').click();
+    await appears('approved', row(page, 'Paper Lanterns').getByText(/Searching|Downloading/));
+    check('no more approve button', await button(row(page, 'Paper Lanterns'), 'Approve').count() === 0);
+    await button(row(page, 'Last Tram Home'), 'Deny').click();
+    await appears('denied', row(page, 'Last Tram Home').getByText('Denied'));
+
+    // Manual search.
+    await button(row(page, 'The Silent Quay'), 'Search manually').click();
+    await appears('acceptable releases', visible(page, 'h3').getByText('Hopparr could pick these (3)'));
+    await appears('rejected releases', visible(page, 'h3').getByText('Hopparr would not pick these (36)'));
+    await appears('all reasons', visible(page, '.hopparrProblem').getByText('quality not in the profile, too small, blocked word, language not accepted'));
+    check('link to the site', await visible(page, '.hopparrReleaseName').first().getAttribute('href') === 'https://site.example/torrent/11000');
+    await shot(page, 'panel-releases-en');
+    const remux = visible(page, '.hopparrRelease').filter({ hasText: 'REMUX' }).first();
+    await button(remux, 'Download').click();
+    const confirm = page.locator('.dialog.opened');
+    await appears('confirmation names the reason', confirm.getByText('too large'));
+    await shot(page, 'panel-confirm-en');
+    await confirm.locator('.btnCancel, .button-cancel').first().click();
+    await confirm.waitFor({ state: 'detached' });
+    await page.waitForTimeout(500);
+    check('cancel downloads nothing', await visible(page, '.hopparrRelease').count() === 39);
+    await button(remux, 'Download').click();
+    await confirm.locator('.button-submit, .btnOption:not(.button-cancel)').first().click();
+    await toast(page, 'download started', 'Download started');
+    await appears('back at the requests, with the torrent', row(page, 'The Silent Quay').getByText('REMUX'));
+
+    await openTab(page, 'Manual search');
+    const find = async title => {
+        await field(page, 'Movie title').fill(title);
+        await button(visible(page, '.hopparrSearchForm'), 'Search').click();
+    };
+    await find('nothing like it');
+    await appears('no such movie', visible(page, 'p').getByText('No released movie'));
+    await find('winterland');
+    await button(row(page, 'Winterland'), 'Show releases').click();
+    await appears('no releases', visible(page, 'p').getByText('nCore has no release'));
+    await find('old summer');
+    await button(row(page, 'Old Summer'), 'Show releases').click();
+    await button(visible(page, '.hopparrRelease').first(), 'Download').click();
+    await toast(page, 'refused download', 'already in the library');
+    // A slow answer for one movie must not replace what was looked for since.
+    await find('harbor');
+    await button(row(page, 'Winter Harbor'), 'Show releases').click();
+    await find('queen');
+    await row(page, 'Queen of Winter').waitFor();
+    await page.waitForTimeout(2500);
+    check('stale releases dropped', await row(page, 'Queen of Winter').count() === 1);
+
+    // Quality profile.
+    await openTab(page, 'Quality');
+    const ranks = visible(page, '.hopparrQuality');
+    await ranks.first().waitFor();
+    const quality = name => visible(page, '.hopparrRank').filter({ hasText: name });
+    const down = button(quality('Blu-ray 720p'), 'Move down');
+    await down.click();
+    check('focus stays on the button', await down.evaluate(node => node === document.activeElement));
+    await button(quality('HDTV 720p'), 'Remove').click();
+    await page.getByLabel('Add a quality…').selectOption('Remux2160');
+    await quality('Remux 2160p').getByLabel('Max. GiB').fill('40.5');
+    await quality('WEBRip 720p').getByLabel('Last resort GiB').fill('');
+    const lastTier = visible(page, '.hopparrRank').last();
+    await button(lastTier, 'Move up').click();
+    await button(visible(page, '.hopparrForm'), 'Add a line').click();
+    await visible(page, '.hopparrRank').last().getByLabel('Add…').first().selectOption('de');
+    await button(visible(page, '.hopparrRank').last(), 'Remove: German').click();
+    await visible(page, '.hopparrRank').last().getByLabel('Add…').first().selectOption('en');
+    await visible(page, '.hopparrRank').last().getByLabel('Add…').last().selectOption('hu');
+    await field(page, 'Minimum seeders').fill('3');
+    await page.getByLabel('Blocked words').fill(' cam \n\nhun sub ');
+    await openTab(page, 'Requests');
+    await openTab(page, 'Quality');
+    check('edits survive switching tabs', await field(page, 'Minimum seeders').inputValue() === '3');
+    await shot(page, 'panel-quality-en');
+    await button(visible(page, '.hopparrForm'), 'Save').click();
+    await toast(page, 'profile saved', 'Saved.');
+    const { profile, retryHours } = JSON.parse((await api(page, 'Hopparr/Admin/settings')).body);
+    check('order', profile.qualities.map(q => q.quality).join() === 'WebDl1080,BluRay720,WebRip1080,WebDl720,WebRip720,BluRay1080,Remux1080,Hdtv1080,Remux2160', JSON.stringify(profile.qualities));
+    check('sizes', profile.qualities[8].maxGiB === 40.5 && profile.qualities[8].minGiB === null && profile.qualities[4].lastResortGiB === null);
+    check('language tiers', JSON.stringify(profile.languageTiers) === JSON.stringify([
+        { audio: ['hu', 'original'], subtitles: [] }, { audio: [], subtitles: ['hu'] }, { audio: ['hu'], subtitles: [] }, { audio: ['en'], subtitles: ['hu'] },
+    ]), JSON.stringify(profile.languageTiers));
+    check('words and seeders', profile.blockedWords.join('|') === 'cam|hun sub' && profile.minSeeders === 3);
+    check('other settings untouched', retryHours === 12);
+
+    // Users.
+    await openTab(page, 'Users');
+    await appears('administrators are exempt', visible(page, 'p').getByText('admin: Administrator, no limit applies'));
+    await field(page, 'Limit').selectOption('Custom');
+    await field(page, 'Movies').fill('3');
+    await field(page, 'anna').selectOption('Custom');
+    await field(page, 'Movies').last().fill('10');
+    await field(page, 'In how many days').last().fill('30');
+    await button(visible(page, '.hopparrForm'), 'Save').click();
+    await toast(page, 'limits saved', 'Saved.');
+    await shot(page, 'panel-users-en');
+    const annaId = await page.evaluate(async () => (await ApiClient.getUsers()).find(user => user.Name === 'anna').Id);
+    const limits = async () => JSON.parse((await api(page, 'Hopparr/Admin/users/limits')).body);
+    check('own limit stored', (await limits()).some(l => l.userId.replaceAll('-', '') === annaId && l.mode === 'Custom' && l.limit.movies === 10 && l.limit.days === 30));
+    check('global limit stored', JSON.stringify(JSON.parse((await api(page, 'Hopparr/Admin/settings')).body).globalLimit) === '{"movies":3,"days":7}');
+    await page.reload();
+    await openTab(page, 'Users');
+    await field(page, 'anna').waitFor();
+    check('shown again after a reload', await field(page, 'anna').inputValue() === 'Custom' && await field(page, 'Movies').last().inputValue() === '10');
+    await field(page, 'anna').selectOption('Blocked');
+    await button(visible(page, '.hopparrForm'), 'Save').click();
+    await page.waitForTimeout(1000);
+    check('blocked', (await limits())[0].mode === 'Blocked');
+    await field(page, 'anna').selectOption('Global');
+    await button(visible(page, '.hopparrForm'), 'Save').click();
+    await page.waitForTimeout(1000);
+    check('back to the global limit', (await limits()).length === 0);
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+async function phoneHungarian() {
+    const page = await login('admin', 'hu-HU', PHONE);
+    await openPanel(page);
+    await page.request.post(`${STUB}/site/Ok`);
+    await row(page, 'Papírlámpások').waitFor();
+    const fits = async name => {
+        const width = await page.evaluate(() => document.documentElement.scrollWidth);
+        check(`${name} fits the screen`, width <= 390, width);
+        await shot(page, `panel-phone-${name}-hu`);
+    };
+    await fits('requests');
+    await button(row(page, 'A néma kikötő'), 'Kézi keresés').click();
+    await appears('releases', visible(page, '.hopparrRelease'));
+    await fits('releases');
+    await openTab(page, 'Minőség');
+    await visible(page, '.hopparrQuality').first().waitFor();
+    await button(visible(page, '.hopparrRank').nth(1), 'Feljebb').tap();
+    check('moved by tapping', (await visible(page, '.hopparrQualityName').first().innerText()) === 'WEB-DL 1080p');
+    await fits('quality');
+    await visible(page, '.hopparrLanguages').first().scrollIntoViewIfNeeded();
+    await fits('languages');
+    await openTab(page, 'Felhasználók');
+    await field(page, 'anna').selectOption('Custom');
+    await fits('users');
+    await openTab(page, 'Beállítások');
+    await formOf(page, 'nCore').waitFor();
+    await fits('settings');
+    await formOf(page, 'Discord').scrollIntoViewIfNeeded();
+    await fits('settings2');
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+/** Every error the container can answer has its own text, in both languages. */
+async function errors() {
+    const codes = ['InvalidInput', 'MovieNotFound', 'RequestNotFound', 'WrongStatus', 'SiteLoginRequired', 'SiteCredentialsMissing', 'SiteLoginRejected',
+        'SiteLayoutChanged', 'DiscordWebhookMissing', 'ServiceUnavailable'].map(code => ({ code }));
+    const answers = [...codes, ...['NotReleased', 'AlreadyInLibrary', 'UserBlocked'].map(reason => ({ reason })), {}];
+    for (const locale of ['en-US', 'hu-HU']) {
+        const page = await login('admin', locale, DESKTOP);
+        await openPanel(page);
+        let answer;
+        await page.route('**/Hopparr/Admin/requests/*/deny*', route => route.fulfill({ status: 409, json: answer }));
+        const deny = button(row(page, /Silent Quay|néma kikötő/), locale === 'en-US' ? 'Deny' : 'Elutasítás');
+        await deny.waitFor();
+        const texts = [];
+        for (answer of answers) {
+            await page.evaluate(() => { window.toasts.length = 0; });
+            await deny.click();
+            await page.waitForFunction(() => window.toasts.length > 0);
+            texts.push(await page.evaluate(() => window.toasts[0]));
+        }
+        console.log(texts.join('\n'));
+        check(`${locale}: each has its own text`, new Set(texts).size === answers.length && !texts.some(text => !text || text.includes('undefined')));
+    }
+}
+
+/** What a normal user gets, also with forged headers. */
+async function forbidden() {
+    const page = await login('anna', 'en-US', DESKTOP);
+    const forged = { 'X-Hopparr-Admin': 'true', 'X-Hopparr-User': '00000000-0000-0000-0000-000000000001', 'X-Hopparr-Secret': 'stub-secret' };
+    for (const path of ['requests', 'settings', 'site', 'discord', 'library', 'users/limits', 'movies/1/releases']) {
+        check(`${path} refused`, (await api(page, `Hopparr/Admin/${path}`, forged)).status === 403);
+    }
+    const write = await page.evaluate(async () => {
+        const headers = { 'Content-Type': 'application/json' };
+        ApiClient.setRequestHeaders(headers);
+        const call = async (method, path) => (await fetch(ApiClient.getUrl(`Hopparr/Admin/${path}`), { method, headers, body: '{}' })).status;
+        return [await call('PUT', 'site/credentials'), await call('PUT', 'discord'), await call('POST', 'site/login'), await call('PUT', 'settings')].join();
+    });
+    check('writing refused', write === '403,403,403,403', write);
+    check('without a login', await page.evaluate(async () => (await fetch(ApiClient.getUrl('Hopparr/Admin/settings'))).status) === 401);
+    await page.goto(`${BASE}/web/#/configurationpage?name=Hopparr`);
+    await page.waitForTimeout(3000);
+    check('the panel does not open', await page.locator('.hopparrTabs:visible').count() === 0);
+}
+
+/** With the stub stopped. The admin finds out why, and can still reach and repair the connection. */
+async function containerDown() {
+    const page = await login('admin', 'en-US', DESKTOP);
+    await openPanel(page);
+    await appears('attention: unreachable', banner(page, 'can\'t be reached'));
+    await banner(page, 'can\'t be reached').click();
+    const connection = formOf(page, 'Connection');
+    const test = async (name, expected) => {
+        await button(connection, 'Test connection').click();
+        await appears(name, connection.getByText(expected));
+    };
+    await test('unreachable', 'can\'t be reached at this address');
+    await shot(page, 'panel-down-en');
+    await field(page, 'Container URL').fill('hopparr:8080');
+    await test('address without http://', 'can\'t be reached at this address');
+    await field(page, 'Container URL').fill('http://127.0.0.1:8080');
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+/** A wrong secret, saved and then repaired in the panel. */
+async function connection() {
+    const page = await login('admin', 'en-US', DESKTOP);
+    await openPanel(page);
+    await openTab(page, 'Settings');
+    await field(page, 'Shared secret').fill('wrong');
+    await button(formOf(page, 'Connection'), 'Save').click();
+    await toast(page, 'saved', 'Saved.');
+    await appears('attention: wrong secret', banner(page, 'the shared secret is wrong'));
+    check('the user is not logged out by it', await page.evaluate(() => !!ApiClient.getCurrentUserId()) && page.url().includes('Hopparr'));
+    await openPanel(page);
+    await page.reload();
+    await openTab(page, 'Settings');
+    await field(page, 'Shared secret').fill('stub-secret');
+    await button(formOf(page, 'Connection'), 'Test connection').click();
+    await appears('test with the typed secret', formOf(page, 'Connection').getByText('Connected.'));
+    await button(formOf(page, 'Connection'), 'Save').click();
+    await appears('the other settings appear', formOf(page, 'Discord'));
+    await banner(page, 'shared secret').waitFor({ state: 'detached' }).then(() => check('attention is gone', true));
+}
+
+/** With File Transformation's folder moved away and Jellyfin restarted. */
+async function transformationMissing() {
+    const page = await login('admin', 'hu-HU', DESKTOP);
+    await openPanel(page);
+    await appears('the panel warns', page.getByText('szkriptje nem töltődött be'));
+    await appears('and works', row(page, 'Papírlámpások'));
+    await shot(page, 'panel-script-missing-hu');
+}
+
+const scenarios = { desktopEnglish, phoneHungarian, errors, forbidden, containerDown, connection, transformationMissing };
+await scenarios[process.argv[2]]();
+await finish();

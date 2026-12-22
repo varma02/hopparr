@@ -1,5 +1,5 @@
 import type { RequestView } from './api';
-import { element, poster } from './dom';
+import { element, poster, progressBar } from './dom';
 import { keepUpdated, own, refreshRequests } from './requests';
 import { requestStatus } from './requestStatus';
 import { text } from './texts';
@@ -18,13 +18,13 @@ export function showRequestsPage(fallbackPage: HTMLElement) {
     // Kept between draws, so that posters don't reload.
     const posters = new Map<string, Node>();
     const row = (request: RequestView) => {
-        if (!posters.has(request.Id)) posters.set(request.Id, poster(request.PosterUrl));
+        if (!posters.has(request.id)) posters.set(request.id, poster(request.posterUrl));
         const details = element('div', 'hopparrRowText',
-            element('div', '', `${request.Title} (${request.Year})`),
+            element('div', '', `${request.title} (${request.year})`),
             ...requestStatus(request));
-        if (request.Status === 'Downloading') details.append(progressBar(request.Progress ?? 0));
+        if (request.status === 'Downloading') details.append(progressBar(request.progress ?? 0));
         return element('div', 'listItem listItem-border hopparrRow',
-            element('div', 'hopparrRowPoster', posters.get(request.Id)!),
+            element('div', 'hopparrRowPoster', posters.get(request.id)!),
             details);
     };
     const draw = () => {
@@ -34,10 +34,4 @@ export function showRequestsPage(fallbackPage: HTMLElement) {
     };
     // Drawn only after the first answer: until then the list may belong to whoever was logged in before.
     void refreshRequests().then(() => keepUpdated(list, draw));
-}
-
-function progressBar(progress: number) {
-    const bar = element('div', 'itemProgressBarForeground');
-    bar.style.width = `${progress * 100}%`;
-    return element('div', 'itemProgressBar', bar);
 }

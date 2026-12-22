@@ -10,7 +10,7 @@
     <ProjectReference Include="../Hopparr.Contracts/Hopparr.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Web/settings.html" LogicalName="settings.html" />
+    <EmbeddedResource Include="Web/panel.html" LogicalName="panel.html" />
     <!-- Compiled from Web/*.ts by build-plugin.sh. -->
     <EmbeddedResource Include="obj/web/*.js" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>

@@ -1,37 +1,38 @@
-/* Mirrors Hopparr.Contracts. Jellyfin leaves out properties that are null. */
+/* Mirrors Hopparr.Contracts, as the container writes it: the plugin passes its answers through unchanged. */
 
 export type RequestStatus =
     'WaitingForApproval' | 'Searching' | 'NotFound' | 'Downloading' | 'Importing' | 'Ready' | 'Failed' | 'Denied';
 
 export interface RequestView {
-    Id: string;
-    TmdbId: number;
-    Title: string;
-    Year: number;
-    PosterUrl?: string;
-    Status: RequestStatus;
-    Progress?: number;
-    EtaSeconds?: number;
+    id: string;
+    tmdbId: number;
+    title: string;
+    year: number;
+    posterUrl: string | null;
+    status: RequestStatus;
+    progress: number | null;
+    etaSeconds: number | null;
+    createdAt: string;
     /** False when only other users requested it. */
-    IsMine: boolean;
+    isMine: boolean;
 }
 
 export type RefusalReason = 'NotReleased' | 'AlreadyInLibrary' | 'UserBlocked';
 
 export interface RequestRefusal {
-    Reason: RefusalReason;
+    reason: RefusalReason;
 }
 
 export interface MovieResult {
-    TmdbId: number;
-    Title: string;
-    OriginalTitle: string;
-    Year: number;
-    Overview?: string;
-    PosterUrl?: string;
-    Request?: RequestView;
+    tmdbId: number;
+    title: string;
+    originalTitle: string;
+    year: number;
+    overview: string | null;
+    posterUrl: string | null;
+    request: RequestView | null;
     /** Set here when a request for it is refused; not part of the search answer. */
-    Refusal?: RefusalReason;
+    refusal?: RefusalReason;
 }
 
 export const searchMovies = (q: string, lang: string) =>
@@ -43,13 +44,13 @@ export const getRequests = (lang: string) =>
 export const getRequest = (id: string, lang: string) =>
     ApiClient.fetch<RequestView>({ type: 'GET', url: ApiClient.getUrl(`Hopparr/Requests/${id}`, { lang }), dataType: 'json' });
 
-export const createRequest = (tmdbId: number) =>
+export const createRequest = (tmdbId: number, lang: string) =>
     ApiClient.fetch<RequestView | RequestRefusal>({
         type: 'POST',
-        url: ApiClient.getUrl('Hopparr/Requests'),
+        url: ApiClient.getUrl('Hopparr/Requests', { lang }),
         dataType: 'json',
         contentType: 'application/json',
-        data: JSON.stringify({ TmdbId: tmdbId }),
+        data: JSON.stringify({ tmdbId }),
     }).catch((error: unknown) => {
         // ApiClient rejects with the response itself.
         if (error instanceof Response && error.status === 409) return error.json() as Promise<RequestRefusal>;

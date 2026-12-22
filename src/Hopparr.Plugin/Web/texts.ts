@@ -22,16 +22,6 @@ const english = {
     NotReleased: 'Not released yet',
     AlreadyInLibrary: 'Already in the library',
     UserBlocked: 'You can\'t request movies',
-    containerUrl: 'Container URL',
-    containerUrlHelp: 'The address where Jellyfin reaches the Hopparr container, for example http://hopparr:8080',
-    secret: 'Shared secret',
-    secretHelp: 'Must be the same as the secret set for the container.',
-    save: 'Save',
-    test: 'Test connection',
-    Connected: 'Connected.',
-    WrongSecret: 'The container answered, but the secret is wrong.',
-    Unreachable: 'The container can\'t be reached at this address.',
-    scriptMissing: 'Hopparr\'s script is not loaded in this page, so users see nothing of it. Check that the File Transformation plugin is installed and active, restart Jellyfin, then reload this page.',
 };
 
 const hungarian: typeof english = {
@@ -58,16 +48,6 @@ const hungarian: typeof english = {
     NotReleased: 'Még nem jelent meg',
     AlreadyInLibrary: 'Már a könyvtárban van',
     UserBlocked: 'Nem kérhetsz filmeket',
-    containerUrl: 'A konténer címe',
-    containerUrlHelp: 'Ezen a címen éri el a Jellyfin a Hopparr konténert, például http://hopparr:8080',
-    secret: 'Közös titok',
-    secretHelp: 'Ugyanaz legyen, mint amit a konténernél megadtál.',
-    save: 'Mentés',
-    test: 'Kapcsolat tesztelése',
-    Connected: 'A kapcsolat rendben.',
-    WrongSecret: 'A konténer válaszolt, de a titok hibás.',
-    Unreachable: 'A konténer nem érhető el ezen a címen.',
-    scriptMissing: 'A Hopparr szkriptje nem töltődött be ezen az oldalon, így a felhasználók semmit sem látnak belőle. Nézd meg, hogy a File Transformation bővítmény telepítve van-e és aktív-e, indítsd újra a Jellyfint, majd töltsd újra ezt az oldalt.',
 };
 
 /** Jellyfin keeps its display language here, for example "hu" or "en-us". */

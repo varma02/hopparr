@@ -1,0 +1,53 @@
+/* The admin panel. Only what Jellyfin's own classes don't cover; colors come from the theme. */
+
+.hopparrTabs { display: flex; overflow-x: auto; margin: 0 -1em 1em; }
+.hopparrAttention { display: flex; align-items: center; gap: 0.75em; width: 100%; margin-bottom: 0.5em; border: 0; font: inherit; text-align: start; cursor: pointer; }
+
+.hopparrButtons { display: flex; flex-wrap: wrap; gap: 0.5em; margin-top: 0.5em; }
+.hopparrButtons > .raised { margin: 0; }
+.hopparrProblem { color: var(--jf-palette-warning-main, #ffa726); }
+.hopparrRow { padding: 0.75em 0; }
+.hopparrRowText { overflow-wrap: anywhere; }
+
+.hopparrSearchForm { display: flex; align-items: flex-end; gap: 1em; }
+.hopparrSearchForm > .inputContainer { flex: 1; margin-bottom: 0; }
+.hopparrSearchForm > .raised { margin: 0; }
+.hopparrWaiting { display: flex; align-items: center; gap: 0.75em; }
+.hopparrRelease { align-items: center; }
+.hopparrRelease > .raised { flex-shrink: 0; margin: 0; }
+.hopparrReleaseName { display: inline; padding: 0; margin: 0; text-align: start; }
+
+.hopparrForm { margin-bottom: 2em; }
+.hopparrForm > .raised { margin-inline: 0; }
+.hopparrTextarea { display: block; }
+.hopparrTextarea > .emby-input { display: block; width: 100%; resize: vertical; }
+.hopparrRank { display: flex; align-items: center; gap: 1em; padding: 0.5em 0; }
+.hopparrRank > :first-child { flex: 1; min-width: 0; }
+.hopparrRankButtons { display: flex; flex-shrink: 0; }
+.hopparrRank:first-child .hopparrUp, .hopparrRank:last-child .hopparrDown { visibility: hidden; }
+.hopparrQuality { display: flex; align-items: center; gap: 1em; }
+.hopparrQualityName { flex: 1; }
+.hopparrSizes, .hopparrLimitNumbers { display: flex; gap: 0.5em; }
+.hopparrSizes > .inputContainer { width: 7em; margin: 0; }
+.hopparrLanguages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; margin: 0.5em 0; }
+.hopparrLanguages > .selectContainer { width: 11em; margin: 0; }
+/* Lists that add something have no visible label. */
+#hopparrPanel .selectLabel:empty { display: none; }
+#hopparrPanel .selectLabel:empty ~ .selectArrowContainer { top: 0; bottom: 0; display: flex; align-items: center; }
+#hopparrPanel .selectLabel:empty ~ .selectArrowContainer > .selectArrow { margin: 0; }
+.hopparrChip { display: inline-flex; align-items: center; padding-inline-start: 0.75em; border-radius: 1em; background: rgba(128, 128, 128, 0.25); }
+
+.hopparrLimit { display: flex; gap: 1em; }
+.hopparrLimit > .selectContainer { flex: 1; }
+.hopparrLimitNumbers > .inputContainer { width: 9em; }
+
+@media (max-width: 600px) {
+    .hopparrRelease, .hopparrQuality, .hopparrLimit { flex-direction: column; align-items: stretch; }
+    .hopparrQuality { gap: 0.25em; }
+    .hopparrRelease { gap: 0.5em; }
+    .hopparrRelease > .raised { align-self: flex-start; }
+    .hopparrRank { align-items: flex-start; gap: 0.5em; }
+    .hopparrRankButtons { flex-direction: column; }
+    .hopparrLimit { gap: 0; }
+    .hopparrSizes > .inputContainer, .hopparrLimitNumbers > .inputContainer { flex: 1; width: auto; min-width: 0; }
+}

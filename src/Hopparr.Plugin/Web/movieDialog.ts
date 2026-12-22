@@ -12,11 +12,11 @@ export function openMovieDialog(movie: MovieResult) {
     const dialog = createDialog({ removeOnClose: true, scrollY: true });
     dialog.classList.add('hopparrDialog');
     dialog.append(element('div', 'hopparrDialogContent',
-        element('div', 'hopparrDialogPoster', poster(movie.PosterUrl)),
+        element('div', 'hopparrDialogPoster', poster(movie.posterUrl)),
         element('div', 'hopparrDialogText',
-            element('h2', '', movie.Title),
+            element('h2', '', movie.title),
             element('div', 'secondary', ...subtitle(movie)),
-            element('p', '', movie.Overview || text('noOverview')),
+            element('p', '', movie.overview || text('noOverview')),
             element('div', 'hopparrDialogButtons',
                 requestAction(movie),
                 button('button-cancel', text('close'), () => close(dialog))))));
@@ -25,5 +25,5 @@ export function openMovieDialog(movie: MovieResult) {
 
 /** The year, and the original title when it differs. */
 export function subtitle(movie: MovieResult) {
-    return movie.OriginalTitle === movie.Title ? [`${movie.Year}`] : [`${movie.Year} · ${movie.OriginalTitle}`];
+    return movie.originalTitle === movie.title ? [`${movie.year}`] : [`${movie.year} · ${movie.originalTitle}`];
 }

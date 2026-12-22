@@ -1,6 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json;
 using Hopparr.Contracts;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
@@ -30,6 +28,8 @@ public sealed class HopparrController(
     IAuthorizationContext authorizationContext,
     ILogger<HopparrController> logger) : ControllerBase
 {
+    private const string AdminPath = "Admin/{**path:regex(^[[a-zA-Z0-9/-]]+$)}";
+
     [HttpGet("main.js")]
     [AllowAnonymous]
     [ResponseCache(Duration = 31536000)]
@@ -37,20 +37,21 @@ public sealed class HopparrController(
         File(typeof(Plugin).Assembly.GetManifestResourceStream("main.js")!, "text/javascript");
 
     [HttpGet("Search")]
-    public Task<ActionResult<IReadOnlyList<MovieResult>>> Search(string q, string lang) =>
-        Forward<IReadOnlyList<MovieResult>>(HttpMethod.Get, $"/api/search?q={Uri.EscapeDataString(q)}&lang={Uri.EscapeDataString(lang)}");
+    public Task<IActionResult> Search() => Forward("search");
 
     [HttpGet("Requests")]
-    public Task<ActionResult<IReadOnlyList<RequestView>>> GetRequests(string lang) =>
-        Forward<IReadOnlyList<RequestView>>(HttpMethod.Get, $"/api/requests?lang={Uri.EscapeDataString(lang)}");
+    [HttpPost("Requests")]
+    public Task<IActionResult> Requests() => Forward("requests");
 
     [HttpGet("Requests/{id:guid}")]
-    public Task<ActionResult<RequestView>> GetRequest(Guid id, string lang) =>
-        Forward<RequestView>(HttpMethod.Get, $"/api/requests/{id}?lang={Uri.EscapeDataString(lang)}");
+    public Task<IActionResult> GetRequest(Guid id) => Forward($"requests/{id}");
 
-    [HttpPost("Requests")]
-    public Task<ActionResult<RequestView>> CreateRequest(CreateRequest request) =>
-        Forward<RequestView>(HttpMethod.Post, "/api/requests", JsonContent.Create(request));
+    /// <summary>The admin API's paths consist of these characters only. Without dots and escapes, no path can lead out of it.</summary>
+    [HttpGet(AdminPath)]
+    [HttpPost(AdminPath)]
+    [HttpPut(AdminPath)]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    public Task<IActionResult> Admin(string path) => Forward($"admin/{path}");
 
     /// <summary>Tests the values typed on the settings page, before they are saved.</summary>
     [HttpPost("Test")]
@@ -73,22 +74,28 @@ public sealed class HopparrController(
         }
     }
 
-    private async Task<ActionResult<T>> Forward<T>(HttpMethod method, string path, HttpContent? content = null)
+    /// <summary>Passes the call and its answer through unchanged. Bodies are never logged: they can contain passwords.</summary>
+    private async Task<IActionResult> Forward(string path)
     {
+        var content = Request.HasJsonContentType()
+            ? new StreamContent(Request.Body) { Headers = { ContentType = new("application/json") } }
+            : null;
         try
         {
-            using var response = await Send(Plugin.Instance.Configuration, method, path, content);
-            if (response.StatusCode == HttpStatusCode.Conflict)
+            using var response = await Send(
+                Plugin.Instance.Configuration, new HttpMethod(Request.Method), $"/api/{path}{Request.QueryString}", content);
+            // This is about the plugin's secret. The browser would take it for a problem with the user's own login.
+            if (response.StatusCode == HttpStatusCode.Unauthorized) throw new HttpRequestException("wrong secret");
+            return new ContentResult
             {
-                return Conflict(await response.Content.ReadFromJsonAsync<RequestRefusal>(HttpContext.RequestAborted));
-            }
-
-            response.EnsureSuccessStatusCode();
-            return Ok(await response.Content.ReadFromJsonAsync<T>(HttpContext.RequestAborted));
+                StatusCode = (int)response.StatusCode,
+                ContentType = response.Content.Headers.ContentType?.ToString(),
+                Content = await response.Content.ReadAsStringAsync(HttpContext.RequestAborted),
+            };
         }
         catch (Exception exception) when (IsConnectionFailure(exception))
         {
-            logger.LogWarning("The Hopparr container did not answer {Method} {Path}: {Reason}", method, path, exception.Message);
+            logger.LogWarning("The Hopparr container did not answer {Method} {Path}: {Reason}", Request.Method, path, exception.Message);
             return StatusCode(StatusCodes.Status502BadGateway);
         }
     }
@@ -104,8 +111,8 @@ public sealed class HopparrController(
         return await httpClientFactory.CreateClient(NamedClient.Default).SendAsync(message, HttpContext.RequestAborted);
     }
 
-    /// <summary>No answer, an error answer, an unreadable answer, or an address that is not a URL.</summary>
+    /// <summary>No answer, or an address that is not a URL.</summary>
     private static bool IsConnectionFailure(Exception exception) =>
-        exception is HttpRequestException or TaskCanceledException or JsonException
+        exception is HttpRequestException or TaskCanceledException
             or UriFormatException or InvalidOperationException or NotSupportedException;
 }

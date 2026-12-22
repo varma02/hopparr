@@ -12,10 +12,16 @@ export function button(className: string, label: string, onClick: () => void) {
     return created;
 }
 
-export function poster(url: string | undefined) {
+export function poster(url: string | null) {
     if (!url) return element('span', 'cardImageIcon material-icons movie');
     const image = element('img', 'hopparrPoster');
     image.src = url;
     image.alt = '';
     return image;
+}
+
+export function progressBar(progress: number) {
+    const bar = element('div', 'itemProgressBarForeground');
+    bar.style.width = `${progress * 100}%`;
+    return element('div', 'itemProgressBar', bar);
 }

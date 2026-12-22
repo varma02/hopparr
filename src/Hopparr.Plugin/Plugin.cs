@@ -29,8 +29,8 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public IEnumerable<PluginPageInfo> GetPages() =>
     [
-        new() { Name = Name, EmbeddedResourcePath = "settings.html" },
-        new() { Name = "hopparr-settings.js", EmbeddedResourcePath = "settings.js" },
+        new() { Name = Name, EmbeddedResourcePath = "panel.html", EnableInMainMenu = true, MenuIcon = "playlist_add_check" },
+        new() { Name = "hopparr-panel.js", EmbeddedResourcePath = "panel.js" },
     ];
 }
 

@@ -2,52 +2,8 @@
 // Run one scenario at a time from the project folder, desktopEnglish first and on a freshly started stub:
 //   podman run --rm --pod hopparr-plugin-test --security-opt label=disable -v "$PWD/dev/.run/node:/n" -v "$PWD/dev:/d" \
 //     mcr.microsoft.com/playwright:v1.66.1-noble node /d/browser-check.mjs desktopEnglish
-import { chromium } from '/n/node_modules/playwright/index.mjs';
+import { api, appears, BASE, check, DESKTOP, finish, login, PHONE, shot } from './browser.mjs';
 
-const BASE = 'http://127.0.0.1:8096';
-const DESKTOP = { viewport: { width: 1360, height: 850 } };
-const PHONE = {
-    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
-    userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36',
-};
-let failures = 0;
-const browser = await chromium.launch();
-
-function check(name, passed, detail = '') {
-    if (!passed) failures++;
-    console.log(`${passed ? 'PASS' : 'FAIL'}  ${name}${passed ? '' : `  ${detail}`}`);
-}
-
-async function appears(name, locator, timeout = 10000) {
-    await locator.first().waitFor({ timeout }).then(() => check(name, true), error => check(name, false, error.message.split('\n')[0]));
-}
-
-async function login(user, locale, device) {
-    const page = await (await browser.newContext({ ...device, locale })).newPage();
-    page.errors = [];
-    // KefinTweaks 0.5.3 throws this on every start, also without Hopparr.
-    page.on('pageerror', error => error.message !== 'ApiClient is not available' && page.errors.push(error.message));
-    await page.goto(`${BASE}/web/`);
-    const name = page.locator('#txtManualName');
-    const manual = page.locator('.btnManual');
-    await name.or(manual).first().waitFor();
-    await page.waitForTimeout(1500);
-    if (await manual.isVisible()) await manual.click();
-    await name.fill(user);
-    await page.fill('#txtManualPassword', `${user}-test`);
-    await page.locator('.manualLoginForm button[type=submit]').click();
-    await page.waitForURL('**/#/home*');
-    // Toasts vanish after a few seconds, so they are recorded with the time they appeared.
-    await page.evaluate(() => {
-        window.toasts = [];
-        new MutationObserver(changes => changes.forEach(change => change.addedNodes.forEach(node => {
-            if (node.classList?.contains('toast')) window.toasts.push(node.textContent);
-        }))).observe(document.body, { childList: true, subtree: true });
-    });
-    return page;
-}
-
-const shot = (page, name) => page.waitForTimeout(500).then(() => page.screenshot({ path: `/d/screenshots/${name}.png` }));
 const card = (page, title) => page.locator('.hopparrCard', { has: page.getByText(title, { exact: true }) });
 // Jellyfin's own results, or those KefinTweaks shows instead.
 const libraryResults = page => page.locator('.searchResults:visible, #smart-search-results:visible');
@@ -63,15 +19,6 @@ async function search(page, query) {
 async function openRequests(page) {
     await page.locator('[aria-controls=app-user-menu]').click();
     await page.locator('#app-user-menu .hopparrMenuEntry').click();
-}
-
-async function api(page, path, headers = {}) {
-    return page.evaluate(async ([path, headers]) => {
-        const all = {};
-        ApiClient.setRequestHeaders(all);
-        const response = await fetch(ApiClient.getUrl(path), { headers: { ...all, ...headers } });
-        return { status: response.status, body: await response.text() };
-    }, [path, headers]);
 }
 
 async function desktopEnglish() {
@@ -131,7 +78,9 @@ async function desktopEnglish() {
     check('one "no results" message', await page.locator('.noItemsMessage:visible').count() === 1);
     await shot(page, 'desktop-refusals-en');
     await search(page, 'win');
-    await page.locator('.hopparrCard').first().waitFor();
+    // Neither is in the library (any more), so both can be requested again.
+    await appears('a movie deleted after it was ready can be requested', card(page, 'The Lost Winter').getByRole('button', { name: 'Request' }));
+    await appears('and so can a denied one', card(page, 'Winter Tales of the River').getByRole('button', { name: 'Request' }));
 
     // My requests, watching for a flash of "page not found".
     await page.evaluate(() => {
@@ -218,28 +167,8 @@ async function phoneHungarian() {
     check('no script errors', page.errors.length === 0, page.errors.join('; '));
 }
 
-async function legacyLayoutAndSettings() {
+async function legacyLayout() {
     const page = await login('admin', 'en-US', DESKTOP);
-    await page.evaluate(() => { location.hash = `#/configurationpage?name=Hopparr`; });
-    await page.waitForFunction(() => document.querySelector('#hopparrUrl')?.value);
-    check('no missing-script warning', !await page.locator('#hopparrScriptMissing').isVisible());
-    const test = async (name, expected) => {
-        await page.click('#hopparrTest');
-        await appears(name, page.locator('#hopparrTestResult', { hasText: expected }));
-    };
-    await test('connection ok', 'Connected.');
-    await shot(page, 'desktop-settings-en');
-    await page.fill('#hopparrSecret', 'wrong');
-    await test('wrong secret', 'the secret is wrong');
-    await page.fill('#hopparrUrl', 'http://127.0.0.1:9');
-    await test('unreachable', 'can\'t be reached');
-    await page.fill('#hopparrUrl', 'hopparr:8080');
-    await test('address without http://', 'can\'t be reached');
-    await page.fill('#hopparrUrl', 'http://127.0.0.1:8080');
-    await page.fill('#hopparrSecret', 'stub-secret');
-    await page.locator('#hopparrSettingsPage button[type=submit]').click();
-    await appears('saved', page.locator('.toast'));
-
     await page.evaluate(() => localStorage.setItem('layout', 'desktop-legacy'));
     await page.goto(`${BASE}/web/#/home`);
     await page.reload();
@@ -262,14 +191,6 @@ async function containerDown() {
     await openRequests(page);
     await appears('requests page says so too', page.locator('.hopparrRequests').getByText('A Hopparr most nem elérhető'));
     check('no script errors', page.errors.length === 0, page.errors.join('; '));
-}
-
-/** With File Transformation's folder moved away and Jellyfin restarted. */
-async function transformationMissing() {
-    const page = await login('admin', 'hu-HU', DESKTOP);
-    await page.evaluate(() => { location.hash = `#/configurationpage?name=Hopparr`; });
-    await appears('settings page warns', page.getByText('szkriptje nem töltődött be'));
-    await shot(page, 'desktop-settings-missing-hu');
 }
 
 /** After desktopEnglish, whose requests it shows. */
@@ -352,7 +273,6 @@ async function languageSetting() {
     await appears('as Jellyfin does', page.locator('#app-user-menu').getByText('Beállítások'));
 }
 
-const scenarios = { twoPeople, transformationMissing, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayoutAndSettings, containerDown };
+const scenarios = { twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
 await scenarios[process.argv[2]]();
-await browser.close();
-process.exitCode = failures ? 1 : 0;
+await finish();

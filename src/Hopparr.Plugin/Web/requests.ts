@@ -29,14 +29,14 @@ function redraw() {
 /** Requests on screen that only other users made: the user's own list doesn't contain those. */
 function othersOnScreen() {
     const movies = new Set([...views].filter(([shown]) => shown.isConnected).map(([, view]) => view.movie));
-    return [...movies].filter(movie => movie?.Request?.IsMine === false) as (MovieResult & { Request: RequestView })[];
+    return [...movies].filter(movie => movie?.request?.isMine === false) as (MovieResult & { request: RequestView })[];
 }
 
 export async function refreshRequests() {
     lastPoll = Date.now();
     const userId = ApiClient.getCurrentUserId()!;
     const refreshOthers = othersOnScreen().map(async movie => {
-        movie.Request = await getRequest(movie.Request.Id, language());
+        movie.request = await getRequest(movie.request.id, language());
     });
     try {
         own = await getRequests(language());
@@ -54,8 +54,8 @@ export function startPolling() {
     setInterval(() => {
         if (document.hidden || !window.ApiClient?.getCurrentUserId()) return;
         const isAnythingShown = [...views.keys()].some(shown => shown.isConnected);
-        const requests = [...own ?? [], ...othersOnScreen().map(movie => movie.Request)];
-        const isMoving = isAnythingShown && requests.some(r => MOVING.includes(r.Status));
+        const requests = [...own ?? [], ...othersOnScreen().map(movie => movie.request)];
+        const isMoving = isAnythingShown && requests.some(r => MOVING.includes(r.status));
         if (isMoving || Date.now() - lastPoll >= SLOW_POLL) void refreshRequests();
     }, FAST_POLL);
 }
@@ -63,27 +63,27 @@ export function startPolling() {
 /** A toast for each request that became ready since this browser last looked. */
 function announceReady(userId: string, requests: RequestView[]) {
     const key = `hopparr-ready-${userId}`;
-    const ready = requests.filter(r => r.Status === 'Ready');
+    const ready = requests.filter(r => r.status === 'Ready');
     const stored = localStorage.getItem(key);
     if (stored) {
         const announced = JSON.parse(stored) as string[];
         for (const r of ready) {
-            if (!announced.includes(r.Id)) Dashboard.alert(`${r.Title} ${text('isReady')}`);
+            if (!announced.includes(r.id)) Dashboard.alert(`${r.title} ${text('isReady')}`);
         }
     }
-    localStorage.setItem(key, JSON.stringify(ready.map(r => r.Id)));
+    localStorage.setItem(key, JSON.stringify(ready.map(r => r.id)));
 }
 
 export async function sendRequest(movie: MovieResult) {
-    sending.add(movie.TmdbId);
+    sending.add(movie.tmdbId);
     redraw();
     try {
-        const answer = await createRequest(movie.TmdbId);
-        if ('Reason' in answer) movie.Refusal = answer.Reason;
-        else movie.Request = answer;
+        const answer = await createRequest(movie.tmdbId, language());
+        if ('reason' in answer) movie.refusal = answer.reason;
+        else movie.request = answer;
     } catch {
         Dashboard.alert(text('unavailable'));
     }
-    sending.delete(movie.TmdbId);
+    sending.delete(movie.tmdbId);
     await refreshRequests();
 }

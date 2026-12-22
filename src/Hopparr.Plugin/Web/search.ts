@@ -62,14 +62,14 @@ function results(movies: MovieResult[]) {
 
 function card(movie: MovieResult) {
     const openDetails = () => openMovieDialog(movie);
-    const image = element('button', 'cardImageContainer coveredImage cardContent hopparrCardPoster', poster(movie.PosterUrl));
+    const image = element('button', 'cardImageContainer coveredImage cardContent hopparrCardPoster', poster(movie.posterUrl));
     image.type = 'button';
-    image.setAttribute('aria-label', movie.Title);
+    image.setAttribute('aria-label', movie.title);
     image.addEventListener('click', openDetails);
     return element('div', 'card portraitCard hopparrCard',
         element('div', 'cardBox cardBox-bottompadded',
             element('div', 'cardScalable', element('div', 'cardPadder cardPadder-portrait'), image),
-            element('div', 'cardText cardTextCentered cardText-first', movie.Title),
+            element('div', 'cardText cardTextCentered cardText-first', movie.title),
             element('div', 'cardText cardTextCentered cardText-secondary', ...subtitle(movie)),
             requestAction(movie, openDetails)));
 }
