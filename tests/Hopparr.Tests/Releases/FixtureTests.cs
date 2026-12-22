@@ -50,10 +50,10 @@ public partial class FixtureTests(ITestOutputHelper output)
     }
 
     [FixtureTheory]
-    [InlineData("dune2", "tt15239678", "en", "3740288 3726265", "3740288")]
-    [InlineData("oppenheimer", "tt15398776", "en", "3645755 3645754", "")]
-    [InlineData("a-tanu", "tt0065067", "hu", "3086835 2988475", "")]
-    [InlineData("parasite", "tt6751668", "ko", "3082789 4236342", "3082789 4236342 3089970 3082788 3089971")]
+    [InlineData("dune2", "tt15239678", "en", "3726265 3726264", "")]
+    [InlineData("oppenheimer", "tt15398776", "en", "", "3640171 3640193")] // The smallest allowed quality is 10.69 GiB.
+    [InlineData("a-tanu", "tt0065067", "hu", "", "")] // Only exists as HDTV, SD and DVD.
+    [InlineData("parasite", "tt6751668", "ko", "3082788 3089971", "3082788")]
     public void PicksFromRealSearches(
         string search, string imdbId, string originalLanguage, string firstTwo, string expectedFetches)
     {
@@ -73,14 +73,13 @@ public partial class FixtureTests(ITestOutputHelper output)
             output.WriteLine(
                 $"{c.Torrent.Name} | {c.Torrent.SizeBytes / (double)(1L << 30):F2} GiB | {c.Torrent.Seeders} | {c.Quality} | " +
                 $"{string.Join('+', c.AudioLanguages)} | tier {c.LanguageTier} | {string.Join(' ', c.Rejections)}");
-        Assert.Equal(firstTwo.Split(' '), ranking.Accepted.Take(2).Select(c => c.Torrent.Id));
+        Assert.Equal(firstTwo.Split(' ', StringSplitOptions.RemoveEmptyEntries), ranking.Accepted.Take(2).Select(c => c.Torrent.Id));
         Assert.Equal(expectedFetches.Split(' ', StringSplitOptions.RemoveEmptyEntries), techInfo.Keys);
     }
 
     /// <summary>Read by hand from the NFO samples of the torrents the default profile asks about.</summary>
     private static readonly Dictionary<string, TechInfo> TechInfoFromNfo = new()
     {
-        ["3740288"] = new(new HashSet<string> { "en", "hu" }, new HashSet<string> { "en", "hu" }, 1920, 804),
         ["3082788"] = new(new HashSet<string> { "hu", "ko" }, new HashSet<string> { "hu", "en" }, 1280, 536),
     };
 

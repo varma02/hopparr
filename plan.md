@@ -26,8 +26,9 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 
 ## Choosing a release
 - **Matching:** the IMDb ID is the main identifier wherever one exists: nCore search, the Jellyfin library, the Radarr import and folder names (`[imdbid-tt...]`). TMDB ID or title plus year is used only when there is none.
-- **Language order (adjustable):** Hungarian + English audio, Hungarian audio, other audio with Hungarian subtitles, otherwise not found.
+- **Language order (adjustable):** Hungarian + the movie's original language, Hungarian audio, other audio with full Hungarian subtitles, otherwise not found.
 - **Quality profiles like Radarr:** allowed qualities in order, size limits, minimum seeders, preferred and blocked words.
+- **Default profile (adjustable):** BluRay 720p, WEB 1080p, WEB 720p, BluRay 1080p, Remux 1080p, each at most 10 GB. SD and HDTV are not picked automatically.
 - **No automatic upgrades for now:** Hopparr stops at the first suitable release. You can still replace a movie by manual search.
 - nCore's category shows whether a release is Hungarian. Its NFO or tech info file (MediaInfo/BDInfo) lists the exact audio and subtitle languages, so that decides; the release name is only a first hint.
 

@@ -12,21 +12,21 @@ public sealed record QualityProfile(
     IReadOnlyList<string> PreferredWords,
     IReadOnlyList<string> BlockedWords)
 {
+    /// <summary>Favours small files: 720p Blu-ray encodes usually come first in size, then web releases.</summary>
     public static QualityProfile Default { get; } = new(
         Qualities:
         [
-            new(Quality.BluRay1080, MaxGiB: 25),
-            new(Quality.WebDl1080, MaxGiB: 25),
-            new(Quality.WebRip1080, MaxGiB: 25),
-            new(Quality.Hdtv1080, MaxGiB: 25),
-            new(Quality.BluRay720, MaxGiB: 12),
-            new(Quality.WebDl720, MaxGiB: 12),
-            new(Quality.WebRip720, MaxGiB: 12),
-            new(Quality.Hdtv720, MaxGiB: 12),
+            new(Quality.BluRay720, MaxGiB: 10),
+            new(Quality.WebDl1080, MaxGiB: 10),
+            new(Quality.WebRip1080, MaxGiB: 10),
+            new(Quality.WebDl720, MaxGiB: 10),
+            new(Quality.WebRip720, MaxGiB: 10),
+            new(Quality.BluRay1080, MaxGiB: 10),
+            new(Quality.Remux1080, MaxGiB: 10),
         ],
         LanguageTiers:
         [
-            new(Audio: ["hu", "en"], Subtitles: []),
+            new(Audio: ["hu", LanguageTier.Original], Subtitles: []),
             new(Audio: ["hu"], Subtitles: []),
             new(Audio: [], Subtitles: ["hu"]),
         ],
@@ -38,5 +38,11 @@ public sealed record QualityProfile(
 /// <summary>Size limits are per movie; null means no limit.</summary>
 public sealed record AllowedQuality(Quality Quality, double? MinGiB = null, double? MaxGiB = null);
 
-/// <summary>ISO 639-1 codes a release must all have. An empty list accepts any language.</summary>
-public sealed record LanguageTier(IReadOnlyList<string> Audio, IReadOnlyList<string> Subtitles);
+/// <summary>
+/// ISO 639-1 codes a release must all have, or <see cref="Original"/>. An empty list accepts any language.
+/// </summary>
+public sealed record LanguageTier(IReadOnlyList<string> Audio, IReadOnlyList<string> Subtitles)
+{
+    /// <summary>Stands for the language the movie was made in.</summary>
+    public const string Original = "original";
+}

@@ -123,10 +123,9 @@ public static class ReleaseRanker
             name.IsProper ? 0 : 1,
             -torrent.Seeders);
 
-        // A Hungarian movie has no use for a dub, so its own audio satisfies every audio requirement.
         int TierOf(Func<string, bool> hasAudio, Func<string, bool> hasSubtitles) => IndexOf(
             profile.LanguageTiers,
-            t => (t.Audio.All(hasAudio) || (originalLanguage == "hu" && hasAudio("hu")))
+            t => t.Audio.All(l => hasAudio(l == Releases.LanguageTier.Original ? originalLanguage : l))
                 && t.Subtitles.All(hasSubtitles));
     }
 

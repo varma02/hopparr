@@ -10,6 +10,16 @@ public class ReleaseRankerTests
     private static readonly MovieQuery Movie = new("tt0000001", "Vasrét", "Iron Meadow", 2024);
     private static readonly Dictionary<string, TechInfo?> NothingFetched = [];
 
+    /// <summary>Independent of the default profile, which only reflects taste.</summary>
+    private static readonly QualityProfile Profile = QualityProfile.Default with
+    {
+        Qualities =
+        [
+            new(Quality.BluRay1080, MaxGiB: 25), new(Quality.WebDl1080, MaxGiB: 25), new(Quality.Hdtv1080, MaxGiB: 25),
+            new(Quality.WebDl720, MaxGiB: 12),
+        ],
+    };
+
     private static SiteTorrent Torrent(
         string name, double gib = 10, int seeders = 50, string? imdbId = "tt0000001", bool hungarian = true,
         TorrentFormat format = TorrentFormat.Hd) =>
@@ -24,7 +34,7 @@ public class ReleaseRankerTests
         IEnumerable<SiteTorrent> torrents, Dictionary<string, TechInfo?>? techInfo = null,
         QualityProfile? profile = null, MovieQuery? movie = null, string originalLanguage = "en") =>
         ReleaseRanker.Rank(
-            torrents, profile ?? QualityProfile.Default, movie ?? Movie, originalLanguage, techInfo ?? NothingFetched);
+            torrents, profile ?? Profile, movie ?? Movie, originalLanguage, techInfo ?? NothingFetched);
 
     [Fact]
     public void OrdersByLanguageThenQualityThenWordsThenProperThenSeeders()
@@ -39,7 +49,7 @@ public class ReleaseRankerTests
             "Iron.Meadow.2024.1080p.WEB-DL.HUN-F",
         ];
         var torrents = expected.Select((name, i) => Torrent(name, seeders: i == 4 ? 90 : 50)).Reverse();
-        var profile = QualityProfile.Default with { PreferredWords = ["atmos"] };
+        var profile = Profile with { PreferredWords = ["atmos"] };
 
         Assert.Equal(expected, Rank(torrents, profile: profile).Accepted.Select(c => c.Torrent.Name));
     }
@@ -54,7 +64,7 @@ public class ReleaseRankerTests
     [InlineData("Iron.Meadow.2024.1080p.Extras.WEB-DL.HUN-A", 10, 50, RejectionReason.ExtrasOnly)]
     public void RejectsWithTheReason(string name, double gib, int seeders, RejectionReason reason)
     {
-        var profile = QualityProfile.Default with
+        var profile = Profile with
         {
             Qualities = [new(Quality.WebDl1080, MinGiB: 1, MaxGiB: 25)],
             BlockedWords = ["H.265"],
@@ -68,7 +78,7 @@ public class ReleaseRankerTests
     [Fact]
     public void BlockedWordInTheTitleDoesNotReject()
     {
-        var profile = QualityProfile.Default with { BlockedWords = ["iron"] };
+        var profile = Profile with { BlockedWords = ["iron"] };
         Assert.Single(Rank([Torrent("Iron.Meadow.2024.1080p.WEB-DL.HUN-A")], profile: profile).Accepted);
     }
 
@@ -137,6 +147,17 @@ public class ReleaseRankerTests
         var ranking = Rank([Torrent("Iron.Meadow.2024.1080p.WEB-DL.HUN-A")], originalLanguage: "hu");
         Assert.Equal(0, Assert.Single(ranking.Accepted).LanguageTier);
         Assert.Empty(ranking.FetchNext);
+    }
+
+    [Theory]
+    [InlineData("hu ja", 0)]
+    [InlineData("hu en", 1)]
+    [InlineData("ja", null)]
+    public void OriginalLanguageFollowsTheMovie(string audio, int? tier)
+    {
+        const string name = "Iron.Meadow.2024.1080p.WEB-DL-A";
+        var ranking = Rank([Torrent(name)], new() { [name] = Tech(audio) }, originalLanguage: "ja");
+        Assert.Equal(tier, ranking.Accepted.Concat(ranking.Rejected).Single().LanguageTier);
     }
 
     [Fact]
