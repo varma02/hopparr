@@ -1,7 +1,7 @@
 import { element } from '../dom';
 import { type DiscordView, get, type LibraryView, post, put, saveSettings, sendDiscordTest, type ServerSettings, type SiteView } from './api';
 import { type Configuration, saveConfiguration, savedConfiguration, testConnection } from './connection';
-import { actionButton, field, form, input, loadedSection, numberInput, type Section } from './forms';
+import { actionButton, field, form, input, loadedSection, numberInput, run, type Section } from './forms';
 import { texts } from './texts';
 
 /** The connection stays usable when the container can't be reached; the rest needs the container. */
@@ -97,21 +97,28 @@ function discordForm(discord: DiscordView, onChange: () => void) {
         await sendDiscordTest();
         Dashboard.alert(texts().testSent);
     });
+    const remove = actionButton(texts().removeWebhook, async () => {
+        Dashboard.confirm(texts().webhookMissing, `${texts().removeWebhook}?`, isConfirmed => {
+            if (isConfirmed) void run(remove, () => save(null));
+        });
+    });
     const show = ({ isWebhookSet }: DiscordView) => {
         state.textContent = isWebhookSet ? texts().webhookSet : texts().webhookMissing;
         sendTest.disabled = !isWebhookSet;
+        remove.classList.toggle('hide', !isWebhookSet);
     };
     show(discord);
+    const save = async (webhookUrl: string | null) => {
+        show(await put<DiscordView>('discord', { webhookUrl }));
+        webhook.value = '';
+        Dashboard.alert(texts().saved);
+        onChange();
+    };
     return form('Discord', texts().save,
-        async () => {
-            show(await put<DiscordView>('discord', { webhookUrl: webhook.value.trim() }));
-            webhook.value = '';
-            Dashboard.alert(texts().saved);
-            onChange();
-        },
+        () => save(webhook.value.trim()),
         state,
         field(webhook),
-        sendTest);
+        element('div', 'hopparrButtons', sendTest, remove));
 }
 
 function retryForm(settings: ServerSettings) {

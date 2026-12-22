@@ -22,8 +22,8 @@ export async function appears(name, locator, timeout = 10000) {
 export async function login(user, locale, device) {
     const page = await (await browser.newContext({ ...device, locale })).newPage();
     page.errors = [];
-    // Not Hopparr's: KefinTweaks 0.5.3 throws the first on every start, Jellyfin's own queries the second when a page is left early.
-    const known = ['ApiClient is not available', 'CancelledError'];
+    // Not Hopparr's: KefinTweaks 0.5.3 throws the first on every start; Jellyfin itself the others when a page is left early.
+    const known = ['ApiClient is not available', 'CancelledError', 't.scrollHandler is not a function'];
     page.on('pageerror', error => known.includes(error.message) || page.errors.push(error.message));
     await page.goto(`${BASE}/web/`);
     const name = page.locator('#txtManualName');

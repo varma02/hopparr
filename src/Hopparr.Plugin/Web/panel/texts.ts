@@ -1,8 +1,8 @@
 import type { RefusalReason, RequestStatus } from '../api';
 import { language } from '../texts';
-import type { ErrorCode, FailureReason, ImportFailure, LibraryView, RejectionReason, SiteView, UserLimitMode } from './api';
+import type { ErrorCode, FailureReason, ImportFailure, LibraryFileKind, LibraryView, RejectionReason, SiteView, UserLimitMode } from './api';
 
-export type Tab = 'requests' | 'search' | 'profile' | 'users' | 'settings';
+export type Tab = 'requests' | 'search' | 'library' | 'profile' | 'users' | 'settings';
 export type Connection = 'Connected' | 'WrongSecret' | 'Unreachable';
 
 interface Texts {
@@ -26,6 +26,7 @@ interface Texts {
     failures: Record<FailureReason, string>;
     importFailures: Record<ImportFailure, string>;
     requestedBy: string;
+    replaces: string;
     approve: string;
     deny: string;
     searchManually: string;
@@ -46,6 +47,37 @@ interface Texts {
     download: string;
     downloadAnyway: string;
     downloadStarted: string;
+
+    fileKinds: Record<LibraryFileKind, string>;
+    previous: string;
+    next: string;
+    emptyLibrary: string;
+    noLibraryMovies: string;
+    replace: string;
+    replaceHelp: string;
+    backToList: string;
+    delete: string;
+    cancel: string;
+    close: string;
+    back: string;
+    filesDeleted: string;
+    targetStays: string;
+    targetGone: string;
+    realFileWarning: string;
+    torrentsWithFile: string;
+    mustSeed: string;
+    seededEnough: string;
+    seedingNote: string;
+    otherLinks: string;
+    onlyLibrary: string;
+    withTorrents: string;
+    reallyDelete: string;
+    lossWarning: string;
+    torrentsDeleted: string;
+    libraryDeleted: string;
+    deleteAll: string;
+    deleted: string;
+    leftBehind: string;
 
     qualities: string;
     qualitiesHelp: string;
@@ -97,6 +129,7 @@ interface Texts {
     webhook: string;
     webhookMissing: string;
     sendTest: string;
+    removeWebhook: string;
     testSent: string;
     automaticSearch: string;
     retryHours: string;
@@ -107,19 +140,23 @@ interface Texts {
 }
 
 const english: Texts = {
-    tabs: { requests: 'Requests', search: 'Manual search', profile: 'Quality', users: 'Users', settings: 'Settings' },
+    tabs: { requests: 'Requests', search: 'Manual search', library: 'Movies', profile: 'Quality', users: 'Users', settings: 'Settings' },
     unavailable: 'The Hopparr container can\'t be reached.',
     unexpectedError: 'Something unexpected went wrong. The Hopparr container\'s log may say more.',
     errors: {
         InvalidInput: 'Something you entered isn\'t valid.',
         MovieNotFound: 'TMDB doesn\'t know this movie.',
         RequestNotFound: 'This request no longer exists.',
+        MovieNotIdentified: 'Jellyfin doesn\'t know which movie this is. Identify it there first: open the movie, then choose "Identify" in its menu.',
         WrongStatus: 'The request has moved on, so this isn\'t possible now.',
         SiteLoginRequired: 'nCore needs a new login first. You can do that under Settings.',
         SiteCredentialsMissing: 'Save the nCore user name and password first.',
         SiteLoginRejected: 'nCore refused the login: wrong user name, password or 2FA code.',
         SiteLayoutChanged: 'nCore answered with an unexpected page. The site has probably changed.',
         DiscordWebhookMissing: 'Save a Discord webhook first.',
+        LibraryFileUntouchable: 'Hopparr can\'t replace or delete this file.',
+        LibraryChanged: 'Nothing was deleted, because something has changed since. This is how things are now; check it again.',
+        LibraryNotWritable: 'Some files could not be deleted, probably because of missing permissions. The movie is still listed.',
         ServiceUnavailable: 'A service Hopparr depends on isn\'t answering. Try again later.',
     },
     refusals: {
@@ -167,6 +204,7 @@ const english: Texts = {
         FileSystem: 'Disk error: missing permissions or a full disk, for example.',
     },
     requestedBy: 'Requested by:',
+    replaces: 'Replaces:',
     approve: 'Approve',
     deny: 'Deny',
     searchManually: 'Search manually',
@@ -197,6 +235,45 @@ const english: Texts = {
     download: 'Download',
     downloadAnyway: 'Download anyway?',
     downloadStarted: 'Download started.',
+
+    fileKinds: {
+        Link: 'Link to a download',
+        BrokenLink: 'Broken link: the downloaded file is gone, so this can\'t be played',
+        RealFile: 'Real file in the library',
+        Missing: 'There is no file here any more; Jellyfin drops it at its next scan',
+        OutsideLibrary: 'Outside Hopparr\'s library folder, so Hopparr leaves it alone',
+        InLinkedFolder: 'Its folder is itself a link to a download, so Hopparr leaves it alone',
+        Folder: 'DVD or Blu-ray folder, which Hopparr can\'t replace or delete',
+    },
+    previous: 'Previous',
+    next: 'Next',
+    emptyLibrary: 'Jellyfin has no movies yet.',
+    noLibraryMovies: 'No movie in the library has this title.',
+    replace: 'Replace',
+    replaceHelp: 'The old file stays playable until the new one is there.',
+    backToList: 'Back to the movies',
+    delete: 'Delete',
+    cancel: 'Cancel',
+    close: 'Close',
+    back: 'Back',
+    filesDeleted: 'Deleted from the library:',
+    targetStays: 'The downloaded file stays:',
+    targetGone: 'The downloaded file is already gone:',
+    realFileWarning: 'This is the movie itself, not a link to a download. If you delete it, the data is lost for good.',
+    torrentsWithFile: 'Torrents that contain this file:',
+    mustSeed: 'still has to seed for',
+    seededEnough: 'has seeded long enough',
+    seedingNote: 'The seeding time follows nCore\'s rules, so it means nothing for torrents from elsewhere.',
+    otherLinks: 'If you delete the torrent, these library links go too, because they would stop working:',
+    onlyLibrary: 'Only from the library',
+    withTorrents: 'Also the torrent and its files',
+    reallyDelete: 'Really delete all of this?',
+    lossWarning: 'The downloaded files are lost for good, and seeding stops.',
+    torrentsDeleted: 'Torrents, with all their files:',
+    libraryDeleted: 'From the library:',
+    deleteAll: 'Delete all of this',
+    deleted: 'Deleted',
+    leftBehind: 'Left in the folder:',
 
     qualities: 'Qualities, best first',
     qualitiesHelp: 'Hopparr picks only the qualities listed here. An empty size means no limit. Up to the last resort size, a release is picked only when nothing smaller fits.',
@@ -256,6 +333,7 @@ const english: Texts = {
     webhookSet: 'A webhook is set. Its address is never shown; enter a new one to replace it.',
     webhookMissing: 'No Discord webhook is set, so you get no alerts.',
     sendTest: 'Send a test message',
+    removeWebhook: 'Remove the webhook',
     testSent: 'Test message sent.',
     automaticSearch: 'Automatic search',
     retryHours: 'Search again after this many hours',
@@ -271,19 +349,23 @@ const english: Texts = {
 };
 
 const hungarian: Texts = {
-    tabs: { requests: 'Kérések', search: 'Kézi keresés', profile: 'Minőség', users: 'Felhasználók', settings: 'Beállítások' },
+    tabs: { requests: 'Kérések', search: 'Kézi keresés', library: 'Filmek', profile: 'Minőség', users: 'Felhasználók', settings: 'Beállítások' },
     unavailable: 'A Hopparr konténer nem érhető el.',
     unexpectedError: 'Váratlan hiba történt. A Hopparr konténer naplójában lehet több részlet.',
     errors: {
         InvalidInput: 'Valamelyik megadott érték nem érvényes.',
         MovieNotFound: 'A TMDB nem ismeri ezt a filmet.',
         RequestNotFound: 'Ez a kérés már nem létezik.',
+        MovieNotIdentified: 'A Jellyfin nem tudja, melyik film ez. Előbb ott azonosítsd: nyisd meg a filmet, és a menüjében válaszd az „Azonosítás” pontot.',
         WrongStatus: 'A kérés közben továbblépett, ezért ez most nem lehetséges.',
         SiteLoginRequired: 'Előbb újra be kell jelentkezni az nCore-ra. Ezt a Beállításoknál teheted meg.',
         SiteCredentialsMissing: 'Előbb mentsd el az nCore felhasználónevet és jelszót.',
         SiteLoginRejected: 'Az nCore elutasította a belépést: hibás a felhasználónév, a jelszó vagy a 2FA kód.',
         SiteLayoutChanged: 'Az nCore váratlan oldallal válaszolt. Valószínűleg megváltozott.',
         DiscordWebhookMissing: 'Előbb mentsd el a Discord webhookot.',
+        LibraryFileUntouchable: 'Ezt a fájlt a Hopparr nem tudja lecserélni vagy törölni.',
+        LibraryChanged: 'Semmi nem törlődött, mert közben megváltozott valami. Ez a mostani helyzet, nézd át újra.',
+        LibraryNotWritable: 'Néhány fájlt nem sikerült törölni, valószínűleg hiányzó jogosultság miatt. A film továbbra is a listában van.',
         ServiceUnavailable: 'Nem válaszol egy szolgáltatás, amelyre a Hopparrnak szüksége van. Próbáld újra később.',
     },
     refusals: {
@@ -331,6 +413,7 @@ const hungarian: Texts = {
         FileSystem: 'Lemezhiba, például hiányzó jogosultság vagy betelt lemez.',
     },
     requestedBy: 'Kérte:',
+    replaces: 'Ezt cseréli le:',
     approve: 'Jóváhagyás',
     deny: 'Elutasítás',
     searchManually: 'Kézi keresés',
@@ -361,6 +444,45 @@ const hungarian: Texts = {
     download: 'Letöltés',
     downloadAnyway: 'Biztosan letöltöd?',
     downloadStarted: 'A letöltés elindult.',
+
+    fileKinds: {
+        Link: 'Letöltésre mutató link',
+        BrokenLink: 'Hibás link: a letöltött fájl már nincs meg, ezért nem játszható le',
+        RealFile: 'Valódi fájl a könyvtárban',
+        Missing: 'Itt már nincs fájl; a Jellyfin a következő átvizsgáláskor kiveszi',
+        OutsideLibrary: 'A Hopparr könyvtármappáján kívül van, ezért nem nyúl hozzá',
+        InLinkedFolder: 'A mappája maga is egy letöltésre mutató link, ezért a Hopparr nem nyúl hozzá',
+        Folder: 'DVD- vagy Blu-ray-mappa, ezt a Hopparr nem tudja lecserélni vagy törölni',
+    },
+    previous: 'Előző',
+    next: 'Következő',
+    emptyLibrary: 'A Jellyfinben még nincs film.',
+    noLibraryMovies: 'Nincs ilyen című film a könyvtárban.',
+    replace: 'Csere',
+    replaceHelp: 'A régi fájl addig lejátszható marad, amíg az új meg nem érkezik.',
+    backToList: 'Vissza a filmekhez',
+    delete: 'Törlés',
+    cancel: 'Mégse',
+    close: 'Bezárás',
+    back: 'Vissza',
+    filesDeleted: 'Ez törlődik a könyvtárból:',
+    targetStays: 'A letöltött fájl megmarad:',
+    targetGone: 'A letöltött fájl már nincs meg:',
+    realFileWarning: 'Ez maga a film, nem egy letöltésre mutató link. Ha törlöd, az adat végleg elvész.',
+    torrentsWithFile: 'Ezt a fájlt tartalmazó torrentek:',
+    mustSeed: 'még ennyit kell seedelni:',
+    seededEnough: 'eleget seedelt',
+    seedingNote: 'A seedelési idő az nCore szabályai szerint értendő, máshonnan származó torrentnél nem jelent semmit.',
+    otherLinks: 'Ha a torrentet is törlöd, ezek a linkek is törlődnek a könyvtárból, mert már nem működnének:',
+    onlyLibrary: 'Csak a könyvtárból',
+    withTorrents: 'A torrentet és a fájljait is',
+    reallyDelete: 'Biztosan törlöd mindezt?',
+    lossWarning: 'A letöltött fájlok végleg elvesznek, és a seedelés leáll.',
+    torrentsDeleted: 'Torrentek, az összes fájljukkal:',
+    libraryDeleted: 'A könyvtárból:',
+    deleteAll: 'Törlöm mindezt',
+    deleted: 'Törölve',
+    leftBehind: 'A mappában maradt:',
 
     qualities: 'Minőségek, a legjobb elöl',
     qualitiesHelp: 'A Hopparr csak az itt felsorolt minőségekből választ. Az üres méret azt jelenti, hogy nincs korlát. A végső méretig csak akkor választ kiadást, ha kisebb nem felel meg.',
@@ -420,6 +542,7 @@ const hungarian: Texts = {
     webhookSet: 'Van megadva webhook. A címe sosem látszik; ha cserélnéd, add meg az újat.',
     webhookMissing: 'Nincs megadva Discord webhook, ezért nem kapsz értesítést.',
     sendTest: 'Próbaüzenet küldése',
+    removeWebhook: 'Webhook törlése',
     testSent: 'A próbaüzenet elment.',
     automaticSearch: 'Automatikus keresés',
     retryHours: 'Ennyi óra múlva keres újra',

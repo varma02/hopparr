@@ -1,5 +1,6 @@
 import { button, element } from '../dom';
 import { explain } from './api';
+import { texts } from './texts';
 
 /** One tab of the panel. */
 export interface Section {
@@ -24,6 +25,19 @@ export function loadedSection(load: () => Promise<Node[]>): Section {
             }
         },
     };
+}
+
+/** Content that is loaded again and again. Only the latest answer is shown: an earlier one may arrive after it. */
+export function latestContent() {
+    const root = element('div', '');
+    let latest = 0;
+    const show = async (waitingFor: string, load: () => Promise<Node[]>) => {
+        const mine = ++latest;
+        root.replaceChildren(element('p', 'hopparrWaiting', element('span', 'hopparrSpinner'), waitingFor));
+        const content = await load().catch(async error => [element('p', '', await explain(error))]);
+        if (mine === latest) root.replaceChildren(...content);
+    };
+    return { root, show };
 }
 
 /** The button is disabled while it works. An error becomes a toast. */
@@ -52,6 +66,18 @@ export function form(title: string, submitLabel: string, submit: () => Promise<v
         void run(submitButton, submit);
     });
     return created;
+}
+
+export function searchForm(label: string, search: (typed: string) => void) {
+    const typed = input('search', label);
+    const submit = element('button', 'raised button-submit emby-button', texts().find);
+    submit.type = 'submit';
+    const root = element('form', 'hopparrSearchForm', field(typed), submit);
+    root.addEventListener('submit', event => {
+        event.preventDefault();
+        search(typed.value);
+    });
+    return { root, input: typed };
 }
 
 /** Jellyfin turns an element with one of its names in "is" into its own control when it enters the page, and adds the label. */

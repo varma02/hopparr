@@ -73,6 +73,7 @@ export function requestsSection(searchManually: (movie: MovieToFind) => void): S
                 ...problem(view),
                 element('div', 'secondary', `${texts().requestedBy} ${view.requesters.map(requester => requester.userName).join(', ')} · ${requestedAt}`),
                 ...view.torrentName ? [element('div', 'secondary', view.torrentName)] : [],
+                ...view.replaces ? [element('div', 'secondary', `${texts().replaces} ${view.replaces}`)] : [],
                 ...request.status === 'Downloading' ? progress(request.progress, request.etaSeconds) : [],
                 element('div', 'hopparrButtons', ...buttons)));
     };

@@ -1,10 +1,11 @@
 // Checks the admin panel against the test server from dev/test-server.sh, like browser-check.mjs. Run one scenario at a time:
 //   podman run --rm --pod hopparr-plugin-test --security-opt label=disable -v "$PWD/dev/.run/node:/n" -v "$PWD/dev:/d" \
 //     mcr.microsoft.com/playwright:v1.66.1-noble node /d/panel-check.mjs desktopEnglish
-// desktopEnglish and phoneHungarian each need a freshly started stub; containerDown needs it stopped.
+// desktopEnglish, phoneHungarian, movies and moviesPhone each need a freshly started stub; containerDown needs it stopped.
 import { api, appears, BASE, check, DESKTOP, finish, login, PHONE, shot } from './browser.mjs';
 
 const STUB = 'http://127.0.0.1:8080/stub';
+const ID = '00000000-0000-0000-0000-000000000001';
 const PASSWORD = 'n0t-a-real-password';
 const visible = (page, selector) => page.locator(`#hopparrPanel:not(.hide) ${selector}:visible`);
 const row = (page, title) => visible(page, '.hopparrRow').filter({ hasText: title });
@@ -39,6 +40,12 @@ async function desktopEnglish() {
     await appears('failure in plain words', row(page, 'Last Tram Home').getByText('not mounted at the same path'));
     await appears('ETA', row(page, 'Nine Bridges').getByText(/Time left: .*minutes?/));
     await shot(page, 'panel-requests-en');
+
+    await page.request.post(`${STUB}/site/LayoutChanged`);
+    await openTab(page, 'Requests');
+    await appears('attention: a changed site, also without credentials', banner(page, 'unexpected page'));
+    check('next to the missing credentials', await banner(page, 'user name and password are not set').count() === 1);
+    await page.request.post(`${STUB}/site/LoginRequired`);
 
     // Settings, with the errors on the way.
     await button(row(page, 'The Silent Quay'), 'Search manually').click();
@@ -75,6 +82,13 @@ async function desktopEnglish() {
     await field(page, 'Search again after this many hours').fill('12');
     await button(formOf(page, 'Automatic search'), 'Save').click();
     await toast(page, 'retry interval saved', 'Saved.');
+    await button(formOf(page, 'Discord'), 'Remove the webhook').click();
+    await page.locator('.dialog.opened').locator('.button-cancel').first().click();
+    await page.locator('.dialog.opened').waitFor({ state: 'detached' });
+    check('webhook kept when cancelled', JSON.parse((await api(page, 'Hopparr/Admin/discord')).body).isWebhookSet);
+    await button(formOf(page, 'Discord'), 'Remove the webhook').click();
+    await page.locator('.dialog.opened').locator('.button-submit, .btnOption:not(.button-cancel)').first().click();
+    await appears('webhook removed', banner(page, 'No Discord webhook'));
     await page.request.post(`${STUB}/library/CannotLink`);
     await button(formOf(page, 'Library'), 'Check again').click();
     await appears('library problem with its detail', formOf(page, 'Library').getByText('Permission denied'));
@@ -234,10 +248,171 @@ async function phoneHungarian() {
     check('no script errors', page.errors.length === 0, page.errors.join('; '));
 }
 
+const movie = (page, title) => visible(page, '.hopparrLibraryMovie').filter({ hasText: title });
+const deletion = page => page.locator('.hopparrDialog.opened');
+
+async function movies() {
+    const page = await login('admin', 'en-US', DESKTOP);
+    await openPanel(page);
+    await page.request.post(`${STUB}/site/Ok`);
+    await openTab(page, 'Movies');
+    await appears('list', movie(page, 'A Plain Link (2019)'));
+    check('50 on the first page', await visible(page, '.hopparrLibraryMovie').count() === 50);
+    await appears('position in the list', visible(page, '.hopparrPager').getByText('1–50 / 131'));
+    await appears('facts', movie(page, 'A Plain Link').getByText('1080p · 9 GiB · Audio: Hungarian, English · Subtitles: Hungarian'));
+    await appears('path', movie(page, 'A Plain Link').getByText('/media/movies/A Plain Link (2019)/A Plain Link (2019).mkv'));
+    check('broken link stands out', await movie(page, 'Broken Compass').locator('.hopparrProblem').getByText('Broken link').count() === 1);
+    check('two versions, each with its buttons', await button(movie(page, 'Two Cuts'), 'Delete').count() === 2);
+    const kinds = movie(page, 'Other Kinds');
+    check('no buttons for the other kinds', await kinds.getByRole('button').count() === 0);
+    for (const reason of ['no file here any more', 'Outside Hopparr', 'folder is itself a link', 'DVD or Blu-ray folder']) await appears(`says why: ${reason}`, kinds.getByText(reason));
+    check('hostile title and path stay text', await page.title() !== 'hacked' && await visible(page, '.hopparrLibraryMovie').locator('img, b, i').count() === 0
+        && await movie(page, '<b>bold</b>').getByText('<i>x</i>').count() === 1);
+    await shot(page, 'panel-movies-en');
+    await button(visible(page, '.hopparrPager'), 'Next').click();
+    await appears('next page', visible(page, '.hopparrPager').getByText('51–100 / 131'));
+    await button(visible(page, '.hopparrPager'), 'Next').click();
+    await appears('last page', visible(page, '.hopparrPager').getByText('101–131 / 131'));
+    check('no page after the last', await button(visible(page, '.hopparrPager'), 'Next').isDisabled());
+    const find = async title => {
+        await field(page, 'Movie title').fill(title);
+        await button(visible(page, '.hopparrSearchForm'), 'Search').click();
+    };
+    await find('nothing like it');
+    await appears('no match', visible(page, 'p').getByText('No movie in the library has this title'));
+
+    // Replace.
+    await find('no identity');
+    await button(movie(page, 'No Identity'), 'Replace').click();
+    await appears('unidentified movie', visible(page, 'p').getByText('Identify it there first'));
+    await button(page.locator('.hopparrLibrary'), 'Back to the movies').click();
+    await appears('back to the same search', movie(page, 'No Identity'));
+    await find('broken');
+    await button(movie(page, 'Broken Compass'), 'Replace').click();
+    await appears('says that the old one stays', visible(page, 'p').getByText('stays playable until the new one'));
+    await appears('releases', visible(page, 'h3').getByText('Hopparr could pick these (3)'));
+    await shot(page, 'panel-replace-en');
+    await button(visible(page, '.hopparrRelease').filter({ hasText: 'REMUX' }).first(), 'Download').click();
+    const confirm = page.locator('.dialog.opened');
+    await appears('same confirmation', confirm.getByText('too large'));
+    await confirm.locator('.button-submit, .btnOption:not(.button-cancel)').first().click();
+    await appears('request says what it replaces', row(page, 'Broken Compass').getByText('Replaces: /media/movies/Broken Compass (2014)/Broken Compass (2014).mkv'));
+
+    // Delete only from the library.
+    await openTab(page, 'Movies');
+    const startDeletion = async (title, version = 0) => {
+        await find(title);
+        await button(movie(page, title), 'Delete').nth(version).click();
+        await deletion(page).getByRole('button', { name: 'Delete', exact: true }).waitFor();
+    };
+    const press = name => deletion(page).getByRole('button', { name, exact: true }).click();
+    const gone = () => deletion(page).waitFor({ state: 'detached' });
+    await startDeletion('Two Cuts', 1);
+    await appears('names the files', deletion(page).getByText('Two Cuts (2011) - 720p.hu.srt'));
+    await appears('the download stays', deletion(page).getByText('/downloads/Two Cuts (2011)/Two Cuts (2011) - 720p.mkv'));
+    await appears('has seeded enough', deletion(page).getByText('has seeded long enough'));
+    check('only the library by default', await deletion(page).getByLabel('Only from the library').isChecked());
+    await press('Cancel');
+    await gone();
+    check('cancel deletes nothing', await button(movie(page, 'Two Cuts'), 'Delete').count() === 2);
+    await startDeletion('Two Cuts', 1);
+    await press('Delete');
+    await appears('shows what was left behind', deletion(page).getByText('poster.jpg'));
+    await press('Close');
+    await gone();
+    await page.waitForTimeout(500);
+    check('the other version stays', await button(movie(page, 'Two Cuts'), 'Delete').count() === 1);
+
+    // A real file.
+    await startDeletion('Home Recording');
+    await appears('real file: data is lost', deletion(page).locator('.hopparrProblem').getByText('lost for good'));
+    check('no choice without torrents', await deletion(page).locator('input[type=radio]').count() === 0);
+    await page.waitForFunction(() => document.activeElement.classList.contains('button-cancel'), null, { timeout: 3000 }).then(() => check('Enter does not delete', true), () => check('Enter does not delete', false));
+    await shot(page, 'panel-delete-real-en');
+    await press('Cancel');
+    await gone();
+
+    // Two movies on one torrent.
+    await startDeletion('Double Feature One');
+    await appears('seeding time in words', deletion(page).getByText('still has to seed for 2 days 3 hours'));
+    await appears('only for nCore', deletion(page).getByText('means nothing for torrents from elsewhere'));
+    await appears('the other movie', deletion(page).getByText('Double Feature Two (2003).mkv'));
+    await deletion(page).getByLabel('Also the torrent and its files').check();
+    await shot(page, 'panel-delete-en');
+    await press('Delete');
+    await appears('own confirmation', deletion(page).getByRole('heading', { name: 'Really delete all of this?' }));
+    const losses = await deletion(page).innerText();
+    check('names everything that is lost', ['Double.Feature.Collection', 'Double Feature One (2001).mkv', 'Double Feature One (2001).hu.srt', 'Double Feature Two (2003).mkv'].every(name => losses.includes(name)), losses);
+    await shot(page, 'panel-delete-confirm-en');
+    await press('Back');
+    check('going back returns to the harmless choice', await deletion(page).getByLabel('Only from the library').isChecked());
+    await deletion(page).getByLabel('Also the torrent and its files').check();
+    await press('Delete');
+    await press('Delete all of this');
+    await appears('deleted', deletion(page).getByRole('heading', { name: 'Deleted' }));
+    await press('Close');
+    await gone();
+    await find('Double Feature');
+    await appears('both movies are gone', visible(page, 'p').getByText('No movie in the library'));
+
+    // Something changed since the preview.
+    await startDeletion('Changing Tides');
+    let posts = 0;
+    page.on('request', request => { if (request.method() === 'POST' && request.url().includes('/deletion')) posts++; });
+    await press('Delete');
+    await appears('new preview after a change', deletion(page).getByText('Changing Tides (2016).mkv.new'));
+    await appears('says that nothing was deleted', deletion(page).getByText('Nothing was deleted'));
+    await page.waitForTimeout(1500);
+    check('no retry by itself', posts === 1, posts);
+    await press('Delete');
+    await appears('deleted after accepting the new one', deletion(page).getByRole('heading', { name: 'Deleted' }));
+    await press('Close');
+    await gone();
+    await startDeletion('Locked Door');
+    await press('Delete');
+    await appears('missing permissions', deletion(page).getByText('missing permissions'));
+    await press('Cancel');
+    await gone();
+
+    await page.request.post(`${STUB}/empty/true`);
+    await find('');
+    await appears('empty library', visible(page, 'p').getByText('Jellyfin has no movies yet'));
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+async function moviesPhone() {
+    const page = await login('admin', 'hu-HU', PHONE);
+    await openPanel(page);
+    await page.request.post(`${STUB}/site/Ok`);
+    await openTab(page, 'Filmek');
+    await movie(page, 'A Plain Link').waitFor();
+    const fits = async name => {
+        const width = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll('.hopparrDialog')].map(d => d.getBoundingClientRect().right)));
+        check(`${name} fits the screen`, width <= 390, width);
+        await shot(page, `panel-phone-${name}-hu`);
+    };
+    await fits('movies');
+    await movie(page, '<b>bold</b>').scrollIntoViewIfNeeded();
+    await fits('movies2');
+    await button(movie(page, 'Double Feature One'), 'Törlés').tap();
+    await appears('seeding time', deletion(page).getByText('még ennyit kell seedelni: 2 nap 3 óra'));
+    await fits('delete');
+    await deletion(page).getByLabel('A torrentet és a fájljait is').check();
+    await deletion(page).getByRole('button', { name: 'Törlés', exact: true }).tap();
+    await appears('confirmation', deletion(page).getByText('Törlöm mindezt'));
+    await fits('delete-confirm');
+    await page.goBack();
+    await deletion(page).waitFor({ state: 'detached' }).then(() => check('phone "back" closes the dialog', true));
+    await button(movie(page, 'Double Feature One'), 'Csere').tap();
+    await appears('releases', visible(page, '.hopparrRelease'));
+    await fits('replace');
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
 /** Every error the container can answer has its own text, in both languages. */
 async function errors() {
     const codes = ['InvalidInput', 'MovieNotFound', 'RequestNotFound', 'WrongStatus', 'SiteLoginRequired', 'SiteCredentialsMissing', 'SiteLoginRejected',
-        'SiteLayoutChanged', 'DiscordWebhookMissing', 'ServiceUnavailable'].map(code => ({ code }));
+        'SiteLayoutChanged', 'DiscordWebhookMissing', 'MovieNotIdentified', 'LibraryFileUntouchable', 'LibraryChanged', 'LibraryNotWritable', 'ServiceUnavailable'].map(code => ({ code }));
     const answers = [...codes, ...['NotReleased', 'AlreadyInLibrary', 'UserBlocked'].map(reason => ({ reason })), {}];
     for (const locale of ['en-US', 'hu-HU']) {
         const page = await login('admin', locale, DESKTOP);
@@ -262,16 +437,17 @@ async function errors() {
 async function forbidden() {
     const page = await login('anna', 'en-US', DESKTOP);
     const forged = { 'X-Hopparr-Admin': 'true', 'X-Hopparr-User': '00000000-0000-0000-0000-000000000001', 'X-Hopparr-Secret': 'stub-secret' };
-    for (const path of ['requests', 'settings', 'site', 'discord', 'library', 'users/limits', 'movies/1/releases']) {
+    for (const path of ['requests', 'settings', 'site', 'discord', 'library', 'users/limits', 'movies/1/releases', 'library/movies', `library/movies/${ID}/releases`, `library/movies/${ID}/versions/${ID}/deletion`]) {
         check(`${path} refused`, (await api(page, `Hopparr/Admin/${path}`, forged)).status === 403);
     }
-    const write = await page.evaluate(async () => {
+    const write = await page.evaluate(async id => {
         const headers = { 'Content-Type': 'application/json' };
         ApiClient.setRequestHeaders(headers);
         const call = async (method, path) => (await fetch(ApiClient.getUrl(`Hopparr/Admin/${path}`), { method, headers, body: '{}' })).status;
-        return [await call('PUT', 'site/credentials'), await call('PUT', 'discord'), await call('POST', 'site/login'), await call('PUT', 'settings')].join();
-    });
-    check('writing refused', write === '403,403,403,403', write);
+        return [await call('PUT', 'site/credentials'), await call('PUT', 'discord'), await call('POST', 'site/login'), await call('PUT', 'settings'),
+            await call('POST', `library/movies/${id}/versions/${id}/deletion`), await call('POST', `library/movies/${id}/versions/${id}/replace`)].join();
+    }, ID);
+    check('writing refused', write === '403,403,403,403,403,403', write);
     check('without a login', await page.evaluate(async () => (await fetch(ApiClient.getUrl('Hopparr/Admin/settings'))).status) === 401);
     await page.goto(`${BASE}/web/#/configurationpage?name=Hopparr`);
     await page.waitForTimeout(3000);
@@ -327,6 +503,6 @@ async function transformationMissing() {
     await shot(page, 'panel-script-missing-hu');
 }
 
-const scenarios = { desktopEnglish, phoneHungarian, errors, forbidden, containerDown, connection, transformationMissing };
+const scenarios = { desktopEnglish, phoneHungarian, movies, moviesPhone, errors, forbidden, containerDown, connection, transformationMissing };
 await scenarios[process.argv[2]]();
 await finish();

@@ -5,7 +5,7 @@
 // A stand-in for the Hopparr container, with invented movies: ./dev.sh run dev/stub.cs
 // Each movie's request walks through the statuses listed for it, one step every few seconds.
 // The admin's side starts with every problem there is: no nCore login, no webhook, and a request in each state that needs the admin.
-// POST /stub/site/{status} and /stub/library/{status} set the states that no admin call can reach.
+// POST /stub/site/{status}, /stub/library/{status} and /stub/empty/{isEmpty} set the states that no admin call can reach.
 using System.Collections.Concurrent;
 using Hopparr.Contracts;
 using static Hopparr.Contracts.RequestStatus;
@@ -52,6 +52,8 @@ var limits = new ConcurrentDictionary<Guid, UserLimit>();
 var site = new SiteView("ncore", SiteStatus.LoginRequired, null);
 var discord = new DiscordView(false);
 var library = LibraryCheckStatus.Ok;
+var libraryMovies = StubLibrary.Create();
+var isEmpty = false;
 
 string Title(StubMovie movie, string lang) => lang == "hu" ? movie.Title : movie.OriginalTitle;
 
@@ -73,7 +75,7 @@ AdminRequestView AdminView(StubRequest request, string lang)
 {
     var view = View(request, lang, "");
     return new AdminRequestView(view, [new(Guid.NewGuid(), request.UserName), .. request.UserIds.Keys.Skip(1).Select(id => new Requester(Guid.Parse(id), "admin"))], request.TorrentName,
-        view.Status == Failed ? request.Failure ?? FailureReason.TorrentMissing : null, request.ImportFailure, request.FailureDetail);
+        view.Status == Failed ? request.Failure ?? FailureReason.TorrentMissing : null, request.ImportFailure, request.FailureDetail, request.Replaces);
 }
 
 var app = WebApplication.CreateBuilder(args).Build();
@@ -129,7 +131,7 @@ admin.MapGet("/movies/{tmdbId:int}/releases", async (int tmdbId) =>
     if (site.Status == SiteStatus.LayoutChanged) return Error(503, ErrorCode.SiteLayoutChanged);
     if (movies.FirstOrDefault(movie => movie.TmdbId == tmdbId) is not { } movie) return Error(404, ErrorCode.MovieNotFound);
     await Task.Delay(1500);
-    return Results.Ok(tmdbId == 4 ? [] : Releases(movie));
+    return Results.Ok(tmdbId == 4 ? [] : Releases(movie.TmdbId, movie.OriginalTitle, movie.Year));
 });
 admin.MapPost("/movies/{tmdbId:int}/download", (int tmdbId, DownloadRelease release, string lang) =>
 {
@@ -163,6 +165,46 @@ admin.MapPut("/discord", (DiscordSettings body) => body.WebhookUrl is null or ""
     : Error(400, ErrorCode.InvalidInput));
 admin.MapPost("/discord/test", () => discord.IsWebhookSet ? Results.Ok() : Error(409, ErrorCode.DiscordWebhookMissing));
 admin.MapGet("/library", () => new LibraryView(library, library == LibraryCheckStatus.Ok ? null : "Permission denied : '/media/movies/.hopparr-probe'"));
+
+var inLibrary = admin.MapGroup("/library/movies");
+inLibrary.MapGet("", (string? q, int? start) =>
+{
+    var found = libraryMovies.Where(movie => !isEmpty && movie.Title.Contains(q ?? "", StringComparison.OrdinalIgnoreCase)).ToList();
+    return new LibraryPage(found.Skip(start ?? 0).Take(50).ToList(), found.Count);
+});
+inLibrary.MapGet("/{itemId:guid}/releases", (Guid itemId) =>
+{
+    var movie = libraryMovies.Single(movie => movie.ItemId == itemId);
+    return movie.TmdbId is null ? Error(409, ErrorCode.MovieNotIdentified) : Results.Ok(Releases(movie.TmdbId.Value, movie.Title, movie.Year ?? 0));
+});
+inLibrary.MapPost("/{itemId:guid}/versions/{versionId:guid}/replace", (Guid itemId, Guid versionId, DownloadRelease release, string lang) =>
+{
+    var movie = libraryMovies.Single(movie => movie.ItemId == itemId);
+    var stub = new StubMovie(movie.TmdbId!.Value, movie.Title, movie.Title, movie.Year ?? 0, null, null, []);
+    var request = new StubRequest(Guid.NewGuid(), [], "admin", stub, DateTimeOffset.UtcNow) { TorrentName = release.Name, Replaces = movie.Versions.Single(version => version.VersionId == versionId).Path };
+    request.Restart([Downloading, Downloading, Downloading, Importing, Ready]);
+    requests[request.Id] = request;
+    return Results.Ok(AdminView(request, lang));
+});
+inLibrary.MapGet("/{itemId:guid}/versions/{versionId:guid}/deletion", (Guid itemId, Guid versionId) =>
+    libraryMovies.Find(movie => movie.ItemId == itemId) is { } movie ? Results.Ok(StubLibrary.Preview(movie, versionId)) : Error(404, ErrorCode.MovieNotFound));
+inLibrary.MapPost("/{itemId:guid}/versions/{versionId:guid}/deletion", (Guid itemId, Guid versionId, DeleteLibraryFile body) =>
+{
+    Console.WriteLine($"DELETE {System.Text.Json.JsonSerializer.Serialize(body)}");
+    var movie = libraryMovies.Single(movie => movie.ItemId == itemId);
+    if (movie.Title == "Changing Tides" && StubLibrary.Changes++ == 0) return Error(409, ErrorCode.LibraryChanged);
+    if (movie.Title == "Locked Door") return Error(503, ErrorCode.LibraryNotWritable);
+    var preview = StubLibrary.Preview(movie, versionId);
+    var withTorrents = body.Torrents.Count > 0;
+    if (body.LinkTarget != preview.LinkTarget || (withTorrents && (!body.Torrents.SequenceEqual(preview.Torrents.Select(t => t.Hash)) || !body.OtherLinks.SequenceEqual(preview.OtherLinks))))
+        return Error(409, ErrorCode.LibraryChanged);
+    var deleted = withTorrents ? [.. preview.Files, .. preview.OtherLinks] : preview.Files;
+    libraryMovies = libraryMovies
+        .Select(m => m with { Versions = m.Versions.Where(version => !deleted.Contains(version.Path)).ToList() })
+        .Where(m => m.Versions.Count > 0).ToList();
+    return Results.Ok(new DeletionResult(deleted, movie.Title == "Two Cuts" ? ["/media/movies/Two Cuts (2011)/poster.jpg"] : []));
+});
+app.MapPost("/stub/empty/{value:bool}", (bool value) => isEmpty = value);
 app.MapPost("/stub/site/{status}", (SiteStatus status) => site = site with { Status = status });
 app.MapPost("/stub/library/{status}", (LibraryCheckStatus status) => library = status);
 app.Run("http://127.0.0.1:8080");
@@ -170,7 +212,7 @@ app.Run("http://127.0.0.1:8080");
 static IResult Error(int status, ErrorCode code) => Results.Json(new ApiError(code), statusCode: status);
 
 /// <summary>A few good ones and many bad ones, as a popular movie has.</summary>
-static IEnumerable<ReleaseView> Releases(StubMovie movie)
+static IEnumerable<ReleaseView> Releases(int id, string title, int year)
 {
     (string Tags, Quality Quality, string[] Audio, string[] Subtitles, double GiB, int Seeders, RejectionReason[] Rejections)[] releases =
     [
@@ -185,9 +227,9 @@ static IEnumerable<ReleaseView> Releases(StubMovie movie)
         ("EXTRAS.ONLY", Quality.Unknown, [], [], 0.9, 1, [RejectionReason.WrongMovie, RejectionReason.ExtrasOnly, RejectionReason.QualityUnknown, RejectionReason.LanguageNotAccepted]),
     ];
     var more = Enumerable.Range(1, 30).Select(n => releases[3 + n % 6] with { Seeders = n, Tags = $"{releases[3 + n % 6].Tags}.v{n}" });
-    return releases.Concat(more).Select((release, i) => new ReleaseView($"{movie.TmdbId}{i:000}",
-        $"{movie.OriginalTitle.Replace(' ', '.')}.{movie.Year}.{release.Tags}-EXAMPLE", release.Quality, release.Audio, release.Subtitles,
-        (long)(release.GiB * (1L << 30)), release.Seeders, release.Rejections, new Uri($"https://site.example/torrent/{movie.TmdbId}{i:000}")));
+    return releases.Concat(more).Select((release, i) => new ReleaseView($"{id}{i:000}",
+        $"{title.Replace(' ', '.')}.{year}.{release.Tags}-EXAMPLE", release.Quality, release.Audio, release.Subtitles,
+        (long)(release.GiB * (1L << 30)), release.Seeders, release.Rejections, new Uri($"https://site.example/torrent/{id}{i:000}")));
 }
 
 static string User(HttpContext context) => context.Request.Headers[HopparrHeaders.UserId].ToString();
@@ -206,10 +248,52 @@ sealed record StubRequest(Guid Id, ConcurrentDictionary<string, bool> UserIds, s
     public FailureReason? Failure { get; set; }
     public ImportFailure? ImportFailure { get; set; }
     public string? FailureDetail { get; set; }
+    public string? Replaces { get; init; }
 
     public void Restart(RequestStatus[] statuses)
     {
         (Statuses, StartedAt) = (statuses, DateTimeOffset.UtcNow);
         (Failure, ImportFailure, FailureDetail) = (null, null, null);
     }
+}
+
+/// <summary>Movies already in the library: one of every kind, hostile names, and many ordinary ones.</summary>
+static class StubLibrary
+{
+    /// <summary>How often the deletion of "Changing Tides" was tried; the first time something has changed.</summary>
+    public static int Changes { get; set; }
+
+    public static List<LibraryMovieView> Create() =>
+    [
+        Movie("A Plain Link", 2019, Version("A Plain Link (2019)", LibraryFileKind.Link)),
+        Movie("Broken Compass", 2014, Version("Broken Compass (2014)", LibraryFileKind.BrokenLink)),
+        Movie("Changing Tides", 2016, Version("Changing Tides (2016)", LibraryFileKind.Link)),
+        Movie("Double Feature One", 2001, Version("Double Feature One (2001)", LibraryFileKind.Link)),
+        Movie("Double Feature Two", 2003, Version("Double Feature Two (2003)", LibraryFileKind.Link)),
+        Movie("Home Recording", 2008, Version("Home Recording (2008)", LibraryFileKind.RealFile)),
+        Movie("Locked Door", 2017, Version("Locked Door (2017)", LibraryFileKind.Link)),
+        Movie("No Identity", null, Version("No Identity", LibraryFileKind.Link)) with { TmdbId = null },
+        Movie("Other Kinds", 1999, Version("Other Kinds (1999)", LibraryFileKind.Missing), Version("Other Kinds (1999) - outside", LibraryFileKind.OutsideLibrary),
+            Version("Other Kinds (1999) - linked", LibraryFileKind.InLinkedFolder), Version("Other Kinds (1999) - disc", LibraryFileKind.Folder)),
+        Movie("Two Cuts", 2011, Version("Two Cuts (2011) - 1080p", LibraryFileKind.Link), Version("Two Cuts (2011) - 720p", LibraryFileKind.Link) with { Height = 720, SizeBytes = 5L << 30, AudioLanguages = ["hu"] }),
+        Movie("<img src=x onerror=\"document.title='hacked'\">", 2020, Version("<b>bold</b> \"quoted\" \u202Egnp.exe ../../etc", LibraryFileKind.Link) with { AudioLanguages = ["<i>x</i>", "hu"], SubtitleLanguages = [] }),
+        .. Enumerable.Range(1, 120).Select(n => Movie($"Shelf Filler {n:000}", 1900 + n, Version($"Shelf Filler {n:000} ({1900 + n})", LibraryFileKind.Link))),
+    ];
+
+    public static DeletionPreview Preview(LibraryMovieView movie, Guid versionId)
+    {
+        var version = movie.Versions.Single(version => version.VersionId == versionId);
+        var isDouble = movie.Title.StartsWith("Double Feature");
+        return new DeletionPreview(version.Path,
+            version.Kind == LibraryFileKind.RealFile ? null : version.Path.Replace("/media/movies", "/downloads") + (movie.Title == "Changing Tides" && Changes > 0 ? ".new" : ""),
+            [version.Path, version.Path.Replace(".mkv", ".hu.srt")],
+            version.Kind is LibraryFileKind.RealFile or LibraryFileKind.BrokenLink ? [] : [new($"{(isDouble ? "double" : versionId.ToString("N"))}", isDouble ? "Double.Feature.Collection.1080p-EXAMPLE" : $"{movie.Title.Replace(' ', '.')}.1080p-EXAMPLE", isDouble ? 187_000 : 0)],
+            isDouble ? [movie.Title.EndsWith("One") ? "/media/movies/Double Feature Two (2003)/Double Feature Two (2003).mkv" : "/media/movies/Double Feature One (2001)/Double Feature One (2001).mkv"] : []);
+    }
+
+    private static LibraryMovieView Movie(string title, int? year, params LibraryVersion[] versions) =>
+        new(Guid.NewGuid(), title, year, null, 1000 + title.Length, versions);
+
+    private static LibraryVersion Version(string name, LibraryFileKind kind) =>
+        new(Guid.NewGuid(), $"/media/movies/{name.Split(" - ")[0]}/{name}.mkv", kind, kind == LibraryFileKind.BrokenLink ? null : 9L << 30, kind == LibraryFileKind.BrokenLink ? null : 1080, ["hu", "en"], ["hu"]);
 }

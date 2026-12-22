@@ -10,6 +10,14 @@ export const LANGUAGES = [
     'no', 'da', 'fi', 'ar', 'he', 'hi', 'th', 'id', 'ms', 'vi', 'ja', 'ko', 'zh',
 ];
 
-export const languageName = (code: string) => code === ORIGINAL
-    ? texts().original
-    : new Intl.DisplayNames(language(), { type: 'language' }).of(code)!;
+export function languageName(code: string) {
+    if (code === ORIGINAL) return texts().original;
+    try {
+        return new Intl.DisplayNames(language(), { type: 'language' }).of(code)!;
+    } catch {
+        // Library files can carry any text as their language.
+        return code;
+    }
+}
+
+export const languageNames = (codes: string[]) => codes.map(languageName).join(', ') || texts().unknownLanguages;

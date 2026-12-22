@@ -27,7 +27,9 @@ async function findProblems() {
     ]);
     const problems = [];
     if (site.userName === null) problems.push(texts().credentialsMissing);
-    else if (site.status !== 'Ok') problems.push(texts().siteStatuses[site.status]);
+    // Without them, a needed login is no problem of its own.
+    if (site.status === 'LayoutChanged' || (site.status === 'LoginRequired' && site.userName !== null))
+        problems.push(texts().siteStatuses[site.status]);
     if (library.status !== 'Ok') problems.push(texts().libraryStatuses[library.status]);
     if (!discord.isWebhookSet) problems.push(texts().webhookMissing);
     return problems;

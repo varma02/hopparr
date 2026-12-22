@@ -2,6 +2,7 @@ import { element } from './dom';
 import sharedCss from './hopparr.css' with { type: 'text' };
 import { attentionList } from './panel/attention';
 import type { Section } from './panel/forms';
+import { librarySection } from './panel/library';
 import { manualSearchSection } from './panel/manualSearch';
 import panelCss from './panel/panel.css' with { type: 'text' };
 import { profileSection } from './panel/profile';
@@ -20,6 +21,7 @@ export default function (page: HTMLElement) {
             open('search');
         }),
         search: manualSearch,
+        library: librarySection(() => open('requests')),
         profile: profileSection(),
         users: usersSection(),
         settings: settingsSection(() => void attention.refresh()),

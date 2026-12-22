@@ -41,6 +41,19 @@
 .hopparrLimit > .selectContainer { flex: 1; }
 .hopparrLimitNumbers > .inputContainer { width: 9em; }
 
+.hopparrLibrary { scroll-margin-top: 4em; }
+.hopparrLibraryMovie { padding: 0.75em 0; overflow-wrap: anywhere; }
+.hopparrLibrary .raised { margin-inline-start: 0; }
+.hopparrMovieTitle { font-weight: 600; }
+.hopparrVersion { margin-top: 0.5em; }
+.hopparrPager { display: flex; align-items: center; justify-content: center; gap: 1em; margin-top: 1em; }
+
+.hopparrDeletion { padding: 1.5em; overflow-wrap: anywhere; }
+.hopparrDeletion > h2 { margin-top: 0; }
+.hopparrDeletion ul { margin: 0.25em 0 1em; padding-inline-start: 1.25em; }
+.hopparrChoice { display: flex; align-items: center; gap: 0.75em; padding: 0.5em 0; cursor: pointer; }
+.hopparrChoice > input { width: 1.25em; height: 1.25em; margin: 0; accent-color: var(--jf-palette-primary-main, #00a4dc); }
+
 @media (max-width: 600px) {
     .hopparrRelease, .hopparrQuality, .hopparrLimit { flex-direction: column; align-items: stretch; }
     .hopparrQuality { gap: 0.25em; }

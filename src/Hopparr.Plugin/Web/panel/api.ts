@@ -17,6 +17,8 @@ export interface AdminRequestView {
     failure: FailureReason | null;
     importFailure: ImportFailure | null;
     failureDetail: string | null;
+    /** The library file that this release takes the place of. */
+    replaces: string | null;
 }
 
 export type RejectionReason =
@@ -118,17 +120,56 @@ export interface LibraryView {
     detail: string | null;
 }
 
-export type ErrorCode =
-    'InvalidInput' | 'MovieNotFound' | 'RequestNotFound' | 'WrongStatus' | 'SiteLoginRequired' | 'SiteCredentialsMissing'
-    | 'SiteLoginRejected' | 'SiteLayoutChanged' | 'DiscordWebhookMissing' | 'ServiceUnavailable';
+export type LibraryFileKind = 'Link' | 'BrokenLink' | 'RealFile' | 'Missing' | 'OutsideLibrary' | 'InLinkedFolder' | 'Folder';
 
-const request = (type: 'GET' | 'POST' | 'PUT', path: string, body?: object) => ({
+export interface LibraryVersion {
+    versionId: string;
+    path: string;
+    kind: LibraryFileKind;
+    sizeBytes: number | null;
+    height: number | null;
+    audioLanguages: string[];
+    subtitleLanguages: string[];
+}
+
+export interface LibraryMovieView {
+    itemId: string;
+    title: string;
+    year: number | null;
+    versions: LibraryVersion[];
+}
+
+export interface LibraryPage {
+    movies: LibraryMovieView[];
+    total: number;
+}
+
+export interface DeletionPreview {
+    /** Null when the library holds the data itself. */
+    linkTarget: string | null;
+    files: string[];
+    torrents: { hash: string; name: string; requiredSeedSeconds: number }[];
+    otherLinks: string[];
+}
+
+export interface DeletionResult {
+    deleted: string[];
+    leftBehind: string[];
+}
+
+export type ErrorCode =
+    'InvalidInput' | 'MovieNotFound' | 'RequestNotFound' | 'MovieNotIdentified' | 'WrongStatus' | 'SiteLoginRequired' | 'SiteCredentialsMissing'
+    | 'SiteLoginRejected' | 'SiteLayoutChanged' | 'DiscordWebhookMissing' | 'LibraryFileUntouchable' | 'LibraryChanged'
+    | 'LibraryNotWritable' | 'ServiceUnavailable';
+
+const request = (type: 'GET' | 'POST' | 'PUT', path: string, body?: object, query?: Record<string, string>) => ({
     type,
-    url: ApiClient.getUrl(`Hopparr/Admin/${path}`, { lang: language() }),
+    url: ApiClient.getUrl(`Hopparr/Admin/${path}`, { lang: language(), ...query }),
     ...body && { contentType: 'application/json', data: JSON.stringify(body) },
 });
 
-export const get = <T>(path: string) => ApiClient.fetch<T>({ ...request('GET', path), dataType: 'json' });
+export const get = <T>(path: string, query?: Record<string, string>) =>
+    ApiClient.fetch<T>({ ...request('GET', path, undefined, query), dataType: 'json' });
 export const post = <T>(path: string, body?: object) => ApiClient.fetch<T>({ ...request('POST', path, body), dataType: 'json' });
 export const put = <T>(path: string, body: object) => ApiClient.fetch<T>({ ...request('PUT', path, body), dataType: 'json' });
 
@@ -139,6 +180,12 @@ export const sendDiscordTest = () => ApiClient.fetch(request('POST', 'discord/te
 export const saveSettings = async (changes: Partial<ServerSettings>) =>
     put<ServerSettings>('settings', { ...await get<ServerSettings>('settings'), ...changes });
 
+/** The body can be read only once, so this reads a copy. */
+const errorBody = (response: Response) =>
+    response.clone().json().catch(() => ({})) as Promise<{ code?: ErrorCode; reason?: RefusalReason }>;
+
+export const errorCode = async (error: unknown) => error instanceof Response ? (await errorBody(error)).code : undefined;
+
 /** Says what went wrong with a call. */
 export async function explain(error: unknown) {
     if (!(error instanceof Response)) {
@@ -147,7 +194,7 @@ export async function explain(error: unknown) {
     }
     // The plugin's own answer when the container can't be reached.
     if (error.status === 502) return texts().unavailable;
-    const { code, reason } = await error.json().catch(() => ({})) as { code?: ErrorCode; reason?: RefusalReason };
+    const { code, reason } = await errorBody(error);
     if (code) return texts().errors[code];
     if (reason) return texts().refusals[reason];
     return texts().unexpectedError;

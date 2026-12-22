@@ -50,6 +50,7 @@ docker build -t hopparr .   # the container image
 ./build-plugin.sh           # the plugin, in artifacts/
 ./dev.sh test               # unit tests
 dev/e2e/up.sh && dev/e2e/test.sh; dev/e2e/down.sh   # a whole request with real Jellyfin and qBittorrent (podman)
+dev/demo/demo.sh start      # a local demo with the real nCore and other web plugins (podman)
 ```
 
 ## Your data

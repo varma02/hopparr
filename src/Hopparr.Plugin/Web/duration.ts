@@ -1,11 +1,16 @@
 import { language } from './texts';
 
+/** The two largest units, such as "2 days 4 hours" or "35 minutes". */
 export function duration(seconds: number) {
-    const format = (value: number, unit: 'hour' | 'minute') =>
-        new Intl.NumberFormat(language(), { style: 'unit', unit, unitDisplay: 'long' }).format(value);
     const minutes = Math.max(1, Math.ceil(seconds / 60));
-    const parts: string[] = [];
-    if (minutes >= 60) parts.push(format(Math.floor(minutes / 60), 'hour'));
-    if (minutes % 60 > 0) parts.push(format(minutes % 60, 'minute'));
-    return parts.join(' ');
+    const parts = [
+        { unit: 'day', value: Math.floor(minutes / 1440) },
+        { unit: 'hour', value: Math.floor(minutes / 60) % 24 },
+        { unit: 'minute', value: minutes % 60 },
+    ];
+    const largest = parts.findIndex(part => part.value > 0);
+    return parts.slice(largest, largest + 2)
+        .filter(part => part.value > 0)
+        .map(({ unit, value }) => new Intl.NumberFormat(language(), { style: 'unit', unit, unitDisplay: 'long' }).format(value))
+        .join(' ');
 }
