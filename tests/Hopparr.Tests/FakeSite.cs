@@ -17,6 +17,7 @@ public sealed class FakeSite : ITorrentSite
     /// <summary>Thrown by searches and downloads until a login succeeds.</summary>
     public Exception? Failure { get; set; }
 
+    public SiteCredentials? UsedCredentials { get; private set; }
     public Exception? LoginFailure { get; set; }
 
     /// <summary>Searches do not answer before this is done.</summary>
@@ -51,9 +52,10 @@ public sealed class FakeSite : ITorrentSite
     public Task<byte[]> DownloadTorrentAsync(string torrentId, CancellationToken ct) =>
         Failure is null ? Task.FromResult(Encoding.UTF8.GetBytes(TorrentFile)) : throw Failure;
 
-    public Task LoginAsync(string? twoFactorCode, CancellationToken ct)
+    public Task LoginAsync(SiteCredentials credentials, string? twoFactorCode, CancellationToken ct)
     {
         Logins++;
+        UsedCredentials = credentials;
         if (LoginFailure is not null) throw LoginFailure;
         Failure = null;
         return Task.CompletedTask;

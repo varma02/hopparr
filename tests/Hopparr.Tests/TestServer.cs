@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Hopparr.Server;
+using Hopparr.Server.Alerts;
 using Hopparr.Server.Api;
 using Hopparr.Server.Requests;
 using Hopparr.Server.Storage;
@@ -17,7 +19,12 @@ public sealed class TestServer : IAsyncDisposable
 
     private readonly DirectoryInfo data = Directory.CreateTempSubdirectory("hopparr-test-data-");
 
-    public TestServer() => App = CreateApp();
+    public TestServer()
+    {
+        Services.LibraryFolder = Folders.Library;
+        App = CreateApp();
+        Accounts.SaveDiscordWebhook(new Uri("https://discord.com/api/webhooks/1/token"));
+    }
 
     public FakeSite Site { get; } = new();
     public FakeServices Services { get; } = new();
@@ -28,7 +35,8 @@ public sealed class TestServer : IAsyncDisposable
     public RequestService Requests => Get<RequestService>();
     public RequestStore Store => Get<RequestStore>();
     public SettingsStore Settings => Get<SettingsStore>();
-    public IReadOnlyList<string> Alerts => Get<AlertStore>().GetAll().Select(a => a.Text).ToList();
+    public AccountStore Accounts => Get<AccountStore>();
+    public string DataFolder => data.FullName;
 
     public T Get<T>() where T : notnull => App.Services.GetRequiredService<T>();
 
@@ -44,6 +52,14 @@ public sealed class TestServer : IAsyncDisposable
     {
         Clock.Advance(time);
         await Get<RequestWorkflow>().RunDueAsync(Enum.GetValues<RequestStatus>(), default);
+        await Get<DiscordClient>().SendAlertsAsync(default);
+    }
+
+    /// <summary>Every message Discord has got so far, after sending what is pending.</summary>
+    public async Task<IReadOnlyList<string>> AlertsAsync()
+    {
+        await Get<DiscordClient>().SendAlertsAsync(default);
+        return Services.DiscordMessages.Select(m => JsonDocument.Parse(m).RootElement.GetProperty("content").GetString()!).ToList();
     }
 
     public async ValueTask DisposeAsync()
@@ -70,9 +86,6 @@ public sealed class TestServer : IAsyncDisposable
             JellyfinApiKey = "jellyfin-key",
             QBittorrentUrl = new Uri("http://qbittorrent"),
             QBittorrentApiKey = "qbittorrent-key",
-            NCoreUser = "user",
-            NCorePassword = "password",
-            DiscordWebhook = new Uri("http://discord/webhook"),
             DownloadsPath = Folders.Downloads,
             LibraryPath = Folders.Library,
             DataPath = data.FullName,

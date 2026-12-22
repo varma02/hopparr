@@ -9,12 +9,12 @@ public static class UserEndpoints
     public static void MapUserEndpoints(this IEndpointRouteBuilder api)
     {
         api.MapGet("/search", async (
-            string q, Language lang, RequestService service, RequestStore requests, RequestViews views, CancellationToken ct) =>
+            string q, Language lang, Caller caller, RequestService service, RequestStore requests, RequestViews views, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(q)) throw new ApiException(ErrorCode.InvalidInput);
             var found = await service.SearchMoviesAsync(q, lang, ct);
             var ids = found.Select(f => f.Movie.TmdbId).ToHashSet();
-            var active = await views.ShowAsync(requests.GetActive().Where(r => ids.Contains(r.Movie.TmdbId)).ToList(), lang, ct);
+            var active = await views.ShowAsync(requests.GetActive().Where(r => ids.Contains(r.Movie.TmdbId)).ToList(), lang, caller, ct);
             return found.Select(f => new MovieResult(
                 f.Movie.TmdbId,
                 f.Movie.ImdbId,
@@ -28,18 +28,13 @@ public static class UserEndpoints
 
         api.MapPost("/requests", async (
             CreateRequest body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-            await views.ShowAsync(await service.CreateAsync(body.TmdbId, caller, ct), lang, ct));
+            await views.ShowAsync(await service.CreateAsync(body.TmdbId, caller, ct), lang, caller, ct));
 
         api.MapGet("/requests", (Language lang, Caller caller, RequestStore requests, RequestViews views, CancellationToken ct) =>
-            views.ShowAsync(requests.GetByUser(caller.UserId), lang, ct));
+            views.ShowAsync(requests.GetByUser(caller.UserId), lang, caller, ct));
 
         api.MapGet("/requests/{id:guid}", async (
             Guid id, Language lang, Caller caller, RequestStore requests, RequestViews views, CancellationToken ct) =>
-        {
-            // Someone else's request looks like one that does not exist.
-            var request = requests.Find(id);
-            if (request is null || request.UserId != caller.UserId) throw new ApiException(ErrorCode.RequestNotFound);
-            return await views.ShowAsync(request, lang, ct);
-        });
+            await views.ShowAsync(requests.Find(id) ?? throw new ApiException(ErrorCode.RequestNotFound), lang, caller, ct));
     }
 }

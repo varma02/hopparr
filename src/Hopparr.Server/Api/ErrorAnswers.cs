@@ -46,7 +46,7 @@ public static class ErrorAnswers
     {
         ErrorCode.InvalidInput => HttpStatusCode.BadRequest,
         ErrorCode.MovieNotFound or ErrorCode.RequestNotFound => HttpStatusCode.NotFound,
-        ErrorCode.WrongStatus => HttpStatusCode.Conflict,
+        ErrorCode.WrongStatus or ErrorCode.SiteCredentialsMissing or ErrorCode.DiscordWebhookMissing => HttpStatusCode.Conflict,
         ErrorCode.SiteLoginRejected => HttpStatusCode.UnprocessableEntity,
         _ => HttpStatusCode.ServiceUnavailable,
     };

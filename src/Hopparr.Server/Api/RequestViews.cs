@@ -7,11 +7,11 @@ namespace Hopparr.Server.Api;
 /// <summary>Shows requests the way the UI sees them, with progress and ETA fresh from qBittorrent.</summary>
 public sealed class RequestViews(QBittorrentClient qBittorrent, ILogger<RequestViews> logger)
 {
-    public async Task<RequestView> ShowAsync(MovieRequest request, Language language, CancellationToken ct) =>
-        (await ShowAsync([request], language, ct))[0];
+    public async Task<RequestView> ShowAsync(MovieRequest request, Language language, Caller caller, CancellationToken ct) =>
+        (await ShowAsync([request], language, caller, ct))[0];
 
     public async Task<IReadOnlyList<RequestView>> ShowAsync(
-        IReadOnlyList<MovieRequest> requests, Language language, CancellationToken ct)
+        IReadOnlyList<MovieRequest> requests, Language language, Caller caller, CancellationToken ct)
     {
         var torrents = await GetTorrentsAsync(requests, ct);
         return requests.Select(request =>
@@ -27,21 +27,21 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, ILogger<RequestV
                 request.Status,
                 torrent?.Progress,
                 (long?)torrent?.Eta?.TotalSeconds,
-                request.CreatedAt);
+                request.CreatedAt,
+                request.IsRequestedBy(caller.UserId));
         }).ToList();
     }
 
-    public async Task<AdminRequestView> ShowToAdminAsync(MovieRequest request, Language language, CancellationToken ct) =>
-        (await ShowToAdminAsync([request], language, ct))[0];
+    public async Task<AdminRequestView> ShowToAdminAsync(MovieRequest request, Language language, Caller caller, CancellationToken ct) =>
+        (await ShowToAdminAsync([request], language, caller, ct))[0];
 
     public async Task<IReadOnlyList<AdminRequestView>> ShowToAdminAsync(
-        IReadOnlyList<MovieRequest> requests, Language language, CancellationToken ct) =>
+        IReadOnlyList<MovieRequest> requests, Language language, Caller caller, CancellationToken ct) =>
         requests.Zip(
-            await ShowAsync(requests, language, ct),
+            await ShowAsync(requests, language, caller, ct),
             (request, view) => new AdminRequestView(
                 view,
-                request.UserId,
-                request.UserName,
+                request.Requesters,
                 request.TorrentName,
                 request.Failure,
                 request.ImportFailure,

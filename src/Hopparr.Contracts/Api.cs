@@ -12,7 +12,7 @@ public static class HopparrHeaders
 
 /// <summary>GET /api/search?q=...&amp;lang=hu returns a list of these: released movies that are not in the library.</summary>
 /// <remarks>Every endpoint that returns titles takes lang=hu or lang=en; without it they are English.</remarks>
-/// <param name="Request">The current request for this movie, if anyone made one.</param>
+/// <param name="Request">The active request for this movie, if anyone made one. It is not mine when the user could still join it.</param>
 public sealed record MovieResult(
     int TmdbId,
     string? ImdbId,
@@ -23,7 +23,7 @@ public sealed record MovieResult(
     string? PosterUrl,
     RequestView? Request);
 
-/// <summary>POST /api/requests?lang=hu. Answers with a <see cref="RequestView"/>, within about 5 seconds, with whatever status was reached by then.</summary>
+/// <summary>POST /api/requests?lang=hu. If the movie already has an active request, the caller joins that one. Answers with a <see cref="RequestView"/>, within about 5 seconds, with whatever status was reached by then.</summary>
 public sealed record CreateRequest(int TmdbId);
 
 /// <summary>The body of a 409 answer when a movie cannot be requested.</summary>
@@ -38,9 +38,10 @@ public enum RefusalReason
     UserBlocked,
 }
 
-/// <summary>GET /api/requests?lang=hu returns the calling user's requests, newest first; GET /api/requests/{id} returns one.</summary>
+/// <summary>GET /api/requests?lang=hu returns the requests the calling user made or joined, newest first; GET /api/requests/{id} returns any one.</summary>
 /// <param name="Progress">0 to 1 while downloading.</param>
 /// <param name="EtaSeconds">Null while the download has no stable speed yet.</param>
+/// <param name="IsMine">Whether the calling user made or joined it. Who else did is only shown to admins.</param>
 public sealed record RequestView(
     Guid Id,
     int TmdbId,
@@ -51,4 +52,5 @@ public sealed record RequestView(
     RequestStatus Status,
     double? Progress,
     long? EtaSeconds,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool IsMine);

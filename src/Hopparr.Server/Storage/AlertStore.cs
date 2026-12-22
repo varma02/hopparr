@@ -8,14 +8,26 @@ namespace Hopparr.Server.Storage;
 /// </summary>
 public sealed class AlertStore(Database database)
 {
-    public static void Add(SqliteConnection connection, string text) =>
-        connection.Execute("INSERT INTO alerts (text) VALUES ($text)", ("$text", text));
+    /// <summary>Replaces an unsent alert of the same source.</summary>
+    /// <param name="source">A request's ID or the subject of a status.</param>
+    /// <param name="status">What the source changed to. Once it changes again, the alert is outdated.</param>
+    public static void Add(SqliteConnection connection, object source, Enum status, string text) => connection.Execute(
+        "INSERT OR REPLACE INTO alerts (source, status, text) VALUES ($source, $status, $text)",
+        ("$source", source), ("$status", status), ("$text", text));
 
-    public IReadOnlyList<(long Id, string Text)> GetAll()
+    /// <summary>The oldest alert whose reason still exists. Drops the outdated ones.</summary>
+    public (long Id, string Text)? Next() => database.InTransaction(connection =>
     {
-        using var connection = database.Open();
-        return connection.Query("SELECT id, text FROM alerts ORDER BY id", r => (r.GetInt64(0), r.GetString(1)));
-    }
+        connection.Execute(
+            """
+            DELETE FROM alerts WHERE status IS NOT coalesce(
+                (SELECT status FROM requests WHERE id = source),
+                (SELECT status FROM statuses WHERE subject = source))
+            """);
+        return connection
+            .Query("SELECT id, text FROM alerts ORDER BY id LIMIT 1", r => ((long, string)?)(r.GetInt64(0), r.GetString(1)))
+            .SingleOrDefault();
+    });
 
     public void Remove(long id)
     {

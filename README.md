@@ -1,0 +1,56 @@
+# Hopparr
+
+Hopparr lets the users of a Jellyfin server request movies that are not in the library yet. It searches nCore, picks a release by language and quality, downloads it with qBittorrent and links it into the library. It understands Hungarian titles, dubs and subtitles, and it replaces Radarr, Prowlarr and Seerr for movies.
+
+It has two parts:
+- the **container** does the work. It has no user interface and is not reachable from outside;
+- the **Jellyfin plugin** adds search results, requests and settings to Jellyfin's web interface. It talks to the container for the logged-in user.
+
+## What you need
+- Jellyfin 12.4, with the [File Transformation](https://github.com/IAmParadox27/jellyfin-plugin-file-transformation) plugin in the version made for 12.4
+- qBittorrent 5.2 or later
+- Docker with Compose, and [bun](https://bun.sh) to build the plugin
+- these keys:
+  - **Jellyfin API key:** Dashboard > API Keys
+  - **qBittorrent API key:** Options > WebUI
+  - **TMDB API key:** the short "API Key" from [your TMDB settings](https://www.themoviedb.org/settings/api), not the "Read Access Token"
+  - **Discord webhook:** Channel settings > Integrations > Webhooks. Everything that needs an admin is posted there.
+
+## The same paths everywhere
+Hopparr does not copy movies. It puts symbolic links into the library that point into the downloads folder. A link only works where its target has the same path, so the downloads folder and the media folder must be mounted **at exactly the same paths** in the Jellyfin, qBittorrent and Hopparr containers:
+
+| On the host (example) | In all three containers |
+|---|---|
+| `/srv/downloads` | `/downloads` |
+| `/srv/media` | `/media` |
+
+Hopparr checks this when it starts and before each import, and reports a problem to Discord.
+
+> **Warning: qBittorrent's share limits.** The files in the downloads folder *are* your movies. If qBittorrent removes torrents together with their files when a ratio or seeding time is reached, those movies disappear from Jellyfin. In Options > BitTorrent > Seeding Limits, choose "Stop torrent" or "Remove torrent", never "Remove torrent and its files". The same goes for categories with their own limits and for deleting torrents by hand.
+
+## Install the container
+1. Copy `example.env` to `hopparr.env`, fill it in, and run `chmod 600 hopparr.env`.
+2. Copy the service from `compose.example.yaml` into your compose file. Adjust the user, the host folders and the network. Hopparr must be in the same Docker network as Jellyfin and qBittorrent. Do not publish a port and do not add a Traefik route.
+3. Run `docker compose up -d --build hopparr`. If something is missing in `hopparr.env`, `docker compose logs hopparr` lists it.
+
+## Install the plugin
+1. Install File Transformation in Jellyfin.
+2. Run `./build-plugin.sh`, and copy the folder it makes in `artifacts/` into the `plugins` folder of Jellyfin's config folder.
+3. Restart Jellyfin.
+4. Open Dashboard > Plugins > Hopparr. Enter `http://hopparr:8080` and the `HOPPARR_SECRET` from `hopparr.env`, test the connection, and save.
+5. In Hopparr's admin panel, enter your nCore user name and password and the Discord webhook, then log in to nCore with a 2FA code if your account uses one.
+
+If your movie library is still empty, the first movie takes about two minutes longer to appear. Jellyfin ignores a library folder that was empty until its next full scan, which Hopparr then starts.
+
+## Build and test
+Nothing needs the .NET SDK on your machine; it runs in a container.
+
+```sh
+docker build -t hopparr .   # the container image
+./build-plugin.sh           # the plugin, in artifacts/
+./dev.sh test               # unit tests
+dev/e2e/up.sh && dev/e2e/test.sh; dev/e2e/down.sh   # a whole request with real Jellyfin and qBittorrent (podman)
+```
+
+## Your data
+The `/data` volume holds the database, with your settings, nCore password and webhook, and the nCore session. Only Hopparr's own user can read these files. Keep backups of it private.

@@ -6,24 +6,22 @@ using AngleSharp.Html.Parser;
 
 namespace Hopparr.Server.Sites.NCore;
 
-/// <param name="SessionFile">Keeps the login across restarts. Whoever reads it is logged in as the user.</param>
-public sealed record NCoreOptions(string Username, string Password, string SessionFile);
-
 public sealed class NCoreSite : ITorrentSite
 {
     private const int MaxPages = 4; // 25 rows each, best seeded first.
 
     private static readonly Uri BaseUri = new("https://ncore.pro/");
 
-    private readonly NCoreOptions _options;
+    private readonly string _sessionFile;
     private readonly HttpClient _http;
     private readonly SemaphoreSlim _requests = new(2);
     private readonly Lock _sessionLock = new();
     private CookieContainer _session = new();
     private string? _passkey;
 
-    public NCoreSite(NCoreOptions options)
-        : this(options, new SocketsHttpHandler
+    /// <param name="sessionFile">Keeps the login across restarts. Whoever reads it is logged in as the user.</param>
+    public NCoreSite(string sessionFile)
+        : this(sessionFile, new SocketsHttpHandler
         {
             UseCookies = false,
             AllowAutoRedirect = false,
@@ -33,14 +31,14 @@ public sealed class NCoreSite : ITorrentSite
     }
 
     /// <param name="handler">Must leave cookies and redirects alone; both are handled here.</param>
-    public NCoreSite(NCoreOptions options, HttpMessageHandler handler)
+    public NCoreSite(string sessionFile, HttpMessageHandler handler)
     {
-        _options = options;
+        _sessionFile = sessionFile;
         // Not from IHttpClientFactory: its logging would write download URLs, which contain the passkey.
         _http = new HttpClient(handler) { BaseAddress = BaseUri };
-        if (File.Exists(options.SessionFile))
+        if (File.Exists(sessionFile))
         {
-            foreach (var cookie in File.ReadAllText(options.SessionFile).Split("; "))
+            foreach (var cookie in File.ReadAllText(sessionFile).Split("; "))
                 _session.SetCookies(BaseUri, cookie);
         }
     }
@@ -87,12 +85,12 @@ public sealed class NCoreSite : ITorrentSite
         return torrent;
     }
 
-    public async Task LoginAsync(string? twoFactorCode, CancellationToken ct)
+    public async Task LoginAsync(SiteCredentials credentials, string? twoFactorCode, CancellationToken ct)
     {
         var form = new Dictionary<string, string>
         {
-            ["nev"] = _options.Username,
-            ["pass"] = _options.Password,
+            ["nev"] = credentials.UserName,
+            ["pass"] = credentials.Password,
             ["set_lang"] = "hu",
             ["submitted"] = "1",
             ["ne_leptessen_ki"] = "1",
@@ -215,7 +213,7 @@ public sealed class NCoreSite : ITorrentSite
             throw new PlatformNotSupportedException("The session file needs Unix permissions.");
 
         // Written beside the old file and moved, so a crash cannot leave half a session.
-        var temporary = _options.SessionFile + ".new";
+        var temporary = _sessionFile + ".new";
         File.Delete(temporary);
         using (var file = new FileStream(temporary, new FileStreamOptions
         {
@@ -226,6 +224,6 @@ public sealed class NCoreSite : ITorrentSite
         {
             file.Write(Encoding.UTF8.GetBytes(_session.GetCookieHeader(BaseUri)));
         }
-        File.Move(temporary, _options.SessionFile, overwrite: true);
+        File.Move(temporary, _sessionFile, overwrite: true);
     }
 }

@@ -17,7 +17,7 @@ public class AppConfigTests
         }));
 
         Assert.Contains("HOPPARR_SECRET is missing", error.Message);
-        Assert.Contains("HOPPARR_DISCORD_WEBHOOK is missing", error.Message);
+        Assert.Contains("HOPPARR_QBITTORRENT_API_KEY is missing", error.Message);
         Assert.Contains("HOPPARR_JELLYFIN_URL is not an http(s) address", error.Message);
         Assert.Contains("/does/not/exist does not exist", error.Message);
         Assert.DoesNotContain("HOPPARR_TMDB_KEY", error.Message);

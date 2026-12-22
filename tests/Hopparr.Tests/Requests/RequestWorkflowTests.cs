@@ -1,4 +1,6 @@
+using System.Net;
 using Hopparr.Server.Api;
+using Hopparr.Server.Downloads;
 using Hopparr.Server.Requests;
 using Hopparr.Server.Sites;
 using Xunit;
@@ -36,12 +38,12 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         FinishDownload();
         await server.PassAsync(Soon);
         Assert.Equal(RequestStatus.Importing, Status(request));
-        Assert.Single(server.Services.ReportedFolders);
+        Assert.Equal(["/Items/movies/Refresh"], server.Services.Scans);
 
         server.Services.Library.Add(MovieId);
         await server.PassAsync(Soon);
         Assert.Equal(RequestStatus.Ready, Status(request));
-        Assert.Empty(server.Alerts);
+        Assert.Empty(await server.AlertsAsync());
     }
 
     [Theory]
@@ -60,23 +62,22 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         await server.PassAsync(Soon);
 
         Assert.Equal([$"{expectedName}/{expectedName}.mkv"], server.Folders.LibraryFiles());
-        Assert.Equal([Path.Combine(server.Folders.Library, expectedName)], server.Services.ReportedFolders);
     }
 
     [Fact]
-    public async Task Jellyfin_is_asked_twice_and_then_the_movie_counts_as_ready()
+    public async Task Everything_is_scanned_when_the_library_scan_misses_the_movie_and_then_it_counts_as_ready()
     {
         server.Site.AddGoodRelease(ImdbId);
         var request = await CreateAsync();
         FinishDownload();
         await server.PassAsync(Soon);
 
-        await server.PassAsync(TimeSpan.FromMinutes(5));
-        Assert.Equal(2, server.Services.ReportedFolders.Count);
+        await server.PassAsync(TimeSpan.FromMinutes(2));
+        Assert.Equal(["/Items/movies/Refresh", "/Library/Refresh"], server.Services.Scans);
         Assert.Equal(RequestStatus.Importing, Status(request));
 
-        await server.PassAsync(TimeSpan.FromMinutes(5));
-        Assert.Equal(2, server.Services.ReportedFolders.Count);
+        await server.PassAsync(TimeSpan.FromMinutes(2));
+        Assert.Equal(2, server.Services.Scans.Count);
         Assert.Equal(RequestStatus.Ready, Status(request));
     }
 
@@ -86,7 +87,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         server.Site.AddBadRelease(ImdbId);
         var request = await CreateAsync();
         Assert.Equal(RequestStatus.NotFound, request.Status);
-        Assert.Contains(@"**Vasrét\*** (2020), kérte: Kovács\_Béla: nem találtam megfelelő kiadást", Assert.Single(server.Alerts));
+        Assert.Contains(@"**Vasrét\*** (2020), kérte: Kovács\_Béla: nem találtam megfelelő kiadást", Assert.Single(await server.AlertsAsync()));
 
         await server.PassAsync(TimeSpan.FromHours(5));
         Assert.Equal(1, server.Site.Searches);
@@ -97,7 +98,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         server.Site.AddGoodRelease(ImdbId);
         await server.PassAsync(RetryInterval);
         Assert.Equal(RequestStatus.Downloading, Status(request));
-        Assert.Single(server.Alerts);
+        Assert.Single(await server.AlertsAsync());
     }
 
     [Fact]
@@ -109,6 +110,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
 
         var second = await server.Requests.CreateAsync(101, User, default);
         Assert.Equal(RequestStatus.WaitingForApproval, second.Status);
+        Assert.Contains("Második", Assert.Single(await server.AlertsAsync(), a => a.Contains("jóváhagyás")));
         await server.PassAsync(Soon);
         Assert.Equal(1, server.Site.Searches);
 
@@ -168,15 +170,50 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_second_user_gets_the_request_that_is_already_active()
+    public async Task Joining_costs_nothing_and_alerts_name_everyone()
     {
+        server.Services.AddMovie(101, "Második");
+        server.Services.UserNames[OtherUser.UserId] = "Anna";
+        server.Settings.Save(ServerSettings.Default with { GlobalLimit = new RequestLimit(Movies: 1, Days: 7) });
+        server.Site.AddGoodRelease(ImdbId);
         var first = await CreateAsync();
 
-        var second = await server.Requests.CreateAsync(MovieId, OtherUser, default);
-
-        Assert.Equal(first.Id, second.Id);
-        Assert.Single(server.Store.GetAll());
+        await JoinAsync(OtherUser);
+        var joined = await JoinAsync(OtherUser);
+        Assert.Equal((first.Id, 2), (joined.Id, joined.Requesters.Count));
         Assert.Equal(1, server.Site.Searches);
+
+        server.Services.TorrentState = null;
+        for (var i = 0; i < 5; i++) await server.PassAsync(TimeSpan.FromMinutes(1));
+        Assert.Contains(@"kérte: Kovács\_Béla, Anna:", Assert.Single(await server.AlertsAsync()));
+        Assert.NotEqual(RequestStatus.WaitingForApproval, (await server.Requests.CreateAsync(101, OtherUser, default)).Status);
+    }
+
+    [Fact]
+    public async Task A_waiting_request_starts_when_someone_joins_who_could_have_made_it()
+    {
+        server.Services.AddMovie(101, "Második");
+        server.Settings.SaveUserLimit(new UserLimit(User.UserId, UserLimitMode.Custom, new RequestLimit(Movies: 0, Days: 7)));
+        server.Settings.SaveUserLimit(new UserLimit(OtherUser.UserId, UserLimitMode.Custom, new RequestLimit(Movies: 1, Days: 7)));
+        var thirdUser = new Caller(Guid.NewGuid(), IsAdmin: false);
+        server.Settings.SaveUserLimit(new UserLimit(thirdUser.UserId, UserLimitMode.Custom, new RequestLimit(Movies: 0, Days: 7)));
+        Assert.Equal(RequestStatus.WaitingForApproval, (await CreateAsync()).Status);
+
+        Assert.Equal(RequestStatus.WaitingForApproval, (await JoinAsync(thirdUser)).Status);
+        Assert.Equal(RequestStatus.NotFound, (await JoinAsync(OtherUser)).Status);
+
+        // It was taken from the joiner's limit.
+        Assert.Equal(RequestStatus.WaitingForApproval, (await server.Requests.CreateAsync(101, OtherUser, default)).Status);
+        Assert.Equal(RequestStatus.NotFound, (await server.Requests.CreateAsync(101, Admin, default)).Status);
+    }
+
+    [Fact]
+    public async Task Blocked_users_cannot_join()
+    {
+        await CreateAsync();
+        server.Settings.SaveUserLimit(new UserLimit(OtherUser.UserId, UserLimitMode.Blocked, null));
+
+        await RefusedAsync(RefusalReason.UserBlocked, () => JoinAsync(OtherUser));
     }
 
     [Fact]
@@ -191,9 +228,10 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
 
         Assert.Equal(RequestStatus.Searching, Status(request));
         Assert.Equal(1, server.Site.Searches); // The site is left alone until the login.
-        Assert.Contains("bejelentkezés", Assert.Single(server.Alerts));
+        Assert.Contains("bejelentkezés", Assert.Single(await server.AlertsAsync()));
 
         var monitor = server.Get<SiteMonitor>();
+        monitor.SaveCredentials(new SiteCredentials("me", "password"));
         server.Site.LoginFailure = new SiteLoginRejectedException("ncore");
         await Assert.ThrowsAsync<SiteLoginRejectedException>(() => monitor.LoginAsync("000000", default));
         await server.PassAsync(RetryInterval);
@@ -217,7 +255,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
 
         Assert.Equal(2, server.Site.Searches);
         Assert.Equal(RequestStatus.Searching, Status(request));
-        Assert.Contains("megváltozott", Assert.Single(server.Alerts));
+        Assert.Contains("megváltozott", Assert.Single(await server.AlertsAsync()));
 
         server.Site.Failure = null;
         await server.PassAsync(RetryInterval);
@@ -250,7 +288,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         await server.PassAsync(TimeSpan.Zero);
 
         Assert.Equal(RequestStatus.Downloading, Status(request));
-        Assert.Empty(server.Alerts);
+        Assert.Empty(await server.AlertsAsync());
     }
 
     [Fact]
@@ -267,7 +305,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         Assert.Equal(
             (RequestStatus.Failed, FailureReason.ImportFailed, ImportFailure.NoVideo),
             (failed.Status, failed.Failure, failed.ImportFailure));
-        Assert.Contains("könyvtárba", Assert.Single(server.Alerts));
+        Assert.Contains("könyvtárba", Assert.Single(await server.AlertsAsync()));
     }
 
     [Fact]
@@ -282,7 +320,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         for (var i = 0; i < 4; i++) await server.PassAsync(TimeSpan.FromMinutes(1));
 
         Assert.Equal(FailureReason.TorrentMissing, server.Store.Find(request.Id)!.Failure);
-        Assert.Single(server.Alerts);
+        Assert.Single(await server.AlertsAsync());
     }
 
     [Theory]
@@ -301,7 +339,85 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         server.Services.Library.Add(MovieId);
         for (var i = 0; i < 2; i++) await server.PassAsync(TimeSpan.FromMinutes(1));
         Assert.Equal(RequestStatus.Ready, Status(request));
-        Assert.Empty(server.Alerts);
+        Assert.Empty(await server.AlertsAsync());
+    }
+
+    [Theory]
+    [InlineData("jellyfin", "Jellyfin")]
+    [InlineData("qbittorrent", "qBittorrent")]
+    public async Task A_service_that_stays_away_is_alerted_once_per_outage(string host, string name)
+    {
+        server.Site.AddGoodRelease(ImdbId);
+        await CreateAsync();
+        if (host == "jellyfin") FinishDownload(); // The import is what needs Jellyfin.
+        for (var outage = 1; outage <= 2; outage++)
+        {
+            server.Services.Errors[host] = HttpStatusCode.BadGateway;
+            for (var i = 0; i < 25; i++) await server.PassAsync(TimeSpan.FromMinutes(1));
+            Assert.Equal(outage - 1, (await server.AlertsAsync()).Count);
+            for (var i = 0; i < 60; i++) await server.PassAsync(TimeSpan.FromMinutes(1));
+            Assert.Equal(outage, (await server.AlertsAsync()).Count);
+            Assert.All(await server.AlertsAsync(), a => Assert.Contains($"{name}: legalább fél órája", a));
+
+            server.Services.Errors.Clear();
+            await server.PassAsync(TimeSpan.FromMinutes(1));
+        }
+    }
+
+    [Fact]
+    public async Task Refused_credentials_are_one_alert_and_no_failed_requests()
+    {
+        server.Services.AddMovie(101, "Második");
+        server.Site.AddGoodRelease(ImdbId);
+        server.Site.AddGoodRelease(FakeServices.ImdbId(101));
+        var first = await CreateAsync();
+        var second = await server.Requests.CreateAsync(101, User, default);
+
+        server.Services.Errors["qbittorrent"] = HttpStatusCode.Forbidden;
+        for (var i = 0; i < 10; i++) await server.PassAsync(TimeSpan.FromMinutes(1));
+        await server.RestartAsync();
+        await server.PassAsync(TimeSpan.FromMinutes(1));
+
+        Assert.Contains("qBittorrent: elutasította", Assert.Single(await server.AlertsAsync()));
+        Assert.Equal((RequestStatus.Downloading, RequestStatus.Downloading), (Status(first), Status(second)));
+    }
+
+    [Fact]
+    public async Task A_refused_TMDB_key_is_alerted_once()
+    {
+        server.Services.Errors["api.themoviedb.org"] = HttpStatusCode.Unauthorized;
+
+        for (var i = 0; i < 3; i++) await Assert.ThrowsAsync<HttpRequestException>(CreateAsync);
+
+        Assert.Contains("TMDB: elutasította", Assert.Single(await server.AlertsAsync()));
+    }
+
+    [Fact]
+    public async Task A_service_that_never_answers_counts_as_unreachable()
+    {
+        server.Services.Silent.Add("qbittorrent");
+        var asking = server.Get<QBittorrentClient>().GetAsync([FakeServices.Hash], default);
+
+        server.Clock.Advance(TimeSpan.FromSeconds(20));
+
+        await Assert.ThrowsAsync<QBittorrentUnreachableException>(() => asking);
+    }
+
+    [Fact]
+    public async Task A_broken_library_folder_is_alerted_once_and_holds_the_import()
+    {
+        server.Site.AddGoodRelease(ImdbId);
+        var request = await CreateAsync();
+        FinishDownload();
+        Directory.Move(server.Folders.Library, server.Folders.Library + "-gone");
+        for (var i = 0; i < 10; i++) await server.PassAsync(TimeSpan.FromMinutes(1));
+        await server.RestartAsync();
+        Assert.Equal(RequestStatus.Importing, Status(request));
+        Assert.Contains("könyvtárba", Assert.Single(await server.AlertsAsync()));
+
+        Directory.Move(server.Folders.Library + "-gone", server.Folders.Library);
+        await server.PassAsync(TimeSpan.FromMinutes(1));
+        Assert.Single(server.Folders.LibraryFiles());
     }
 
     [Theory]
@@ -341,7 +457,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         var rejected = Assert.Single((await server.Requests.SearchReleasesAsync(MovieId, default)).Rejected).Torrent;
         var chosen = await server.Requests.DownloadAsync(MovieId, new DownloadRelease(rejected.Id, rejected.Name), Admin, default);
 
-        Assert.Equal((request.Id, User.UserId), (chosen.Id, chosen.UserId));
+        Assert.Equal((request.Id, User.UserId), (chosen.Id, Assert.Single(chosen.Requesters).UserId));
         Assert.Equal((RequestStatus.Downloading, "bad"), (chosen.Status, chosen.TorrentId));
     }
 
@@ -362,6 +478,8 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     }
 
     private Task<MovieRequest> CreateAsync() => server.Requests.CreateAsync(MovieId, User, default);
+
+    private Task<MovieRequest> JoinAsync(Caller caller) => server.Requests.CreateAsync(MovieId, caller, default);
 
     private async Task<MovieRequest> CreateWithSlowSiteAsync()
     {

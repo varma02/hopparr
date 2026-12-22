@@ -1,5 +1,4 @@
 using Hopparr.Server.Alerts;
-using Hopparr.Server.Storage;
 
 namespace Hopparr.Server.Requests;
 
@@ -8,7 +7,7 @@ namespace Hopparr.Server.Requests;
 /// due. Searches and downloads run apart, so that a slow site does not hold up a finished download.
 /// </summary>
 public sealed class Worker(
-    RequestWorkflow workflow, AlertStore alerts, DiscordClient discord, TimeProvider clock, ILogger<Worker> logger)
+    RequestWorkflow workflow, DiscordClient discord, TimeProvider clock, ILogger<Worker> logger)
     : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
@@ -17,16 +16,7 @@ public sealed class Worker(
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
         RepeatAsync(ct => workflow.RunDueAsync([RequestStatus.Searching, RequestStatus.NotFound], ct), stoppingToken),
         RepeatAsync(ct => workflow.RunDueAsync([RequestStatus.Downloading, RequestStatus.Importing], ct), stoppingToken),
-        RepeatAsync(SendAlertsAsync, stoppingToken));
-
-    private async Task SendAlertsAsync(CancellationToken ct)
-    {
-        foreach (var (id, text) in alerts.GetAll())
-        {
-            await discord.SendAsync(text, ct);
-            alerts.Remove(id);
-        }
-    }
+        RepeatAsync(discord.SendAlertsAsync, stoppingToken));
 
     private async Task RepeatAsync(Func<CancellationToken, Task> work, CancellationToken ct)
     {

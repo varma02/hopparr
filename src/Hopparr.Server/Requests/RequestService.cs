@@ -34,7 +34,7 @@ public sealed class RequestService(
             .ToList();
     }
 
-    /// <summary>Returns the movie's active request if there is one, whoever made it.</summary>
+    /// <summary>Joins the movie's active request if there is one.</summary>
     public async Task<MovieRequest> CreateAsync(int tmdbId, Caller caller, CancellationToken ct)
     {
         var answerTime = Task.Delay(AnswerWithin, clock, ct);
@@ -42,7 +42,7 @@ public sealed class RequestService(
         var details = await GetMovieAsync(tmdbId, ct);
         if (!details.IsReleased(Today)) throw new RequestRefusedException(RefusalReason.NotReleased);
 
-        var request = requests.Create(await NewRequestAsync(details.Movie, caller, ct), limit);
+        var request = requests.CreateOrJoin(await NewRequestAsync(details.Movie, caller, ct), limit);
         return await StartAsync(request.Id, answerTime);
     }
 
@@ -50,7 +50,7 @@ public sealed class RequestService(
     {
         var request = Get(id);
         if (request.Status != RequestStatus.WaitingForApproval) throw new ApiException(ErrorCode.WrongStatus);
-        Save(request with { Status = RequestStatus.Searching, NextStepAt = clock.GetUtcNow() });
+        Save(request.Start(clock.GetUtcNow()));
         return await StartAsync(id, Task.Delay(AnswerWithin, clock, ct));
     }
 
@@ -74,7 +74,7 @@ public sealed class RequestService(
     public async Task<MovieRequest> DownloadAsync(int tmdbId, DownloadRelease release, Caller admin, CancellationToken ct)
     {
         var request = requests.FindActive(tmdbId)
-            ?? requests.Create(await NewRequestAsync((await GetMovieAsync(tmdbId, ct)).Movie, admin, ct), limit: null);
+            ?? requests.CreateOrJoin(await NewRequestAsync((await GetMovieAsync(tmdbId, ct)).Movie, admin, ct), limit: null);
         if (request.Status == RequestStatus.Importing) throw new ApiException(ErrorCode.WrongStatus);
         Save(request.Download(release.TorrentId, release.Name, clock.GetUtcNow()));
         return await StartAsync(request.Id, Task.Delay(AnswerWithin, clock, ct));
@@ -98,7 +98,7 @@ public sealed class RequestService(
         var userName = await jellyfin.GetUserNameAsync(caller.UserId, ct);
         if ((await library).Contains(movie)) throw new RequestRefusedException(RefusalReason.AlreadyInLibrary);
         var now = clock.GetUtcNow();
-        return new MovieRequest(Guid.NewGuid(), movie, caller.UserId, userName, now, RequestStatus.Searching, now);
+        return new MovieRequest(Guid.NewGuid(), movie, [new Requester(caller.UserId, userName)], now, RequestStatus.Searching, now);
     }
 
     /// <returns>Null when the user may request any number of movies.</returns>

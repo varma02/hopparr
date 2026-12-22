@@ -141,7 +141,7 @@ public sealed class NCoreSiteTests : IDisposable
     public async Task A_login_is_kept_for_the_next_start()
     {
         _fake.Answer = _ => Redirect("index.php", "PHPSESSID=s1; path=/", "nick=me; expires=Fri, 01 Jan 2100 00:00:00 GMT; Max-Age=99999999; path=/; domain=.ncore.pro");
-        await NewSite().LoginAsync("123456", default);
+        await NewSite().LoginAsync(Credentials, "123456", default);
 
         Assert.Equal(["POST /login.php nev=me&pass=p%26w&set_lang=hu&submitted=1&ne_leptessen_ki=1&2factor=123456"], _fake.Requests);
         if (!OperatingSystem.IsWindows())
@@ -160,7 +160,7 @@ public sealed class NCoreSiteTests : IDisposable
         var site = NewSite();
 
         _fake.Answer = _ => Redirect("login.php?problema=1", "PHPSESSID=new; path=/");
-        await Assert.ThrowsAsync<SiteLoginRejectedException>(() => site.LoginAsync(null, default));
+        await Assert.ThrowsAsync<SiteLoginRejectedException>(() => site.LoginAsync(Credentials, null, default));
 
         Assert.Single(_fake.Requests);
         Assert.DoesNotContain("2factor", _fake.Requests[0]);
@@ -186,7 +186,9 @@ public sealed class NCoreSiteTests : IDisposable
     public void Seed_time_shrinks_with_the_ratio(long bytes, double ratio, double hours) =>
         Assert.Equal(TimeSpan.FromHours(hours), NewSite().RequiredSeedTime(bytes, ratio));
 
-    private NCoreSite NewSite() => new(new NCoreOptions("me", "p&w", SessionFile), _fake);
+    private static readonly SiteCredentials Credentials = new("me", "p&w");
+
+    private NCoreSite NewSite() => new(SessionFile, _fake);
 
     private static string ListPage(params string[] content) => $"""
         <html><head><link rel="alternate" href="/rss.php?key={Passkey}" title="x" /><title>nCore | Letöltés</title></head>

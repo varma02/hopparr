@@ -7,8 +7,8 @@ namespace Hopparr.Server.Jellyfin;
 /// <summary>Talks to Jellyfin 12 with an API key.</summary>
 public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, TimeProvider clock)
 {
-    /// <summary>Also the longest delay before a new movie is noticed.</summary>
-    private static readonly TimeSpan LibraryLifetime = TimeSpan.FromSeconds(30);
+    /// <summary>Long enough for a user who is typing a search, short enough to notice a new movie at once.</summary>
+    private static readonly TimeSpan LibraryLifetime = TimeSpan.FromSeconds(5);
 
     private LoadedLibrary? loaded;
 
@@ -24,7 +24,6 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
         using var response = await SendAsync(
             HttpMethod.Get,
             "Items?includeItemTypes=Movie&recursive=true&fields=ProviderIds&enableImages=false&enableUserData=false&enableTotalRecordCount=false",
-            null,
             ct);
         var items = (await ReadAsync<ItemList>(response, ct)).Items;
         var ids = new LibraryIds(
@@ -34,24 +33,34 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
         return ids;
     }
 
-    /// <summary>Asks Jellyfin to scan a new folder. It starts after its own delay, one minute by default.</summary>
-    public async Task ReportAddedAsync(string folder, CancellationToken ct)
+    /// <summary>
+    /// Scans the library that a new folder is in, like "Scan library" in Jellyfin's menu. Reporting the change to
+    /// Library/Media/Updated leads to the same scan, but a minute later.
+    /// </summary>
+    public async Task ScanLibraryOfAsync(string folder, CancellationToken ct)
     {
-        // Jellyfin's own property names are upper case, unlike the web default.
-        var body = JsonContent.Create(
-            new { Updates = new[] { new { Path = folder, UpdateType = "Created" } } }, options: JsonSerializerOptions.Default);
-        using var response = await SendAsync(HttpMethod.Post, "Library/Media/Updated", body, ct);
+        using var response = await SendAsync(HttpMethod.Get, "Library/VirtualFolders", ct);
+        var library = (await ReadAsync<Library[]>(response, ct))
+            .FirstOrDefault(l => l.Locations.Any(location => folder.StartsWith(location.TrimEnd('/') + "/", StringComparison.Ordinal)));
+        if (library is null)
+            await ScanEverythingAsync(ct);
+        else
+            (await SendAsync(HttpMethod.Post, $"Items/{library.ItemId}/Refresh?metadataRefreshMode=Default&imageRefreshMode=Default", ct)).Dispose();
     }
+
+    /// <summary>The only scan that finds the first movie of a library that was empty until now.</summary>
+    public async Task ScanEverythingAsync(CancellationToken ct) =>
+        (await SendAsync(HttpMethod.Post, "Library/Refresh", ct)).Dispose();
 
     public async Task<string> GetUserNameAsync(Guid userId, CancellationToken ct)
     {
-        using var response = await SendAsync(HttpMethod.Get, $"Users/{userId}", null, ct);
+        using var response = await SendAsync(HttpMethod.Get, $"Users/{userId}", ct);
         return (await ReadAsync<User>(response, ct)).Name;
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string endpoint, HttpContent? content, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string endpoint, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(method, $"{url.AbsoluteUri.TrimEnd('/')}/{endpoint}") { Content = content };
+        using var request = new HttpRequestMessage(method, $"{url.AbsoluteUri.TrimEnd('/')}/{endpoint}");
         request.Headers.Authorization = new AuthenticationHeaderValue("MediaBrowser", $"Token=\"{apiKey}\"");
         var response = await http.SendAsync(request, ct);
         return response.EnsureSuccessStatusCode();
@@ -67,6 +76,8 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
     private sealed record Item(ProviderIds ProviderIds);
 
     private sealed record ProviderIds(string? Imdb, string? Tmdb);
+
+    private sealed record Library(string ItemId, string[] Locations);
 
     private sealed record User(string Name);
 }

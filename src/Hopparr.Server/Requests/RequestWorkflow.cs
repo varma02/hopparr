@@ -22,18 +22,18 @@ public sealed class RequestWorkflow(
     QBittorrentClient qBittorrent,
     JellyfinClient jellyfin,
     MovieImporter importer,
+    LibraryMonitor library,
     AppConfig config,
     TimeProvider clock,
     ILogger<RequestWorkflow> logger)
 {
     private const int MaxProblems = 5;
     private static readonly TimeSpan DownloadCheckInterval = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan LibraryCheckInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan LibraryCheckInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ProblemInterval = TimeSpan.FromMinutes(1);
 
-    /// <summary>Jellyfin waits a minute before it scans, and its first scan can miss a new movie, so it is asked twice.</summary>
-    private const int MaxReports = 2;
-    private static readonly TimeSpan ReportTimeout = TimeSpan.FromMinutes(5);
+    /// <summary>For each of the two scans: first of the movie library, then of everything.</summary>
+    private static readonly TimeSpan ScanTimeout = TimeSpan.FromMinutes(2);
 
     private readonly ConcurrentDictionary<Guid, bool> running = [];
 
@@ -82,8 +82,8 @@ public sealed class RequestWorkflow(
                 { Status: RequestStatus.Searching or RequestStatus.NotFound } => await SearchAsync(request, ct),
                 { Status: RequestStatus.Downloading, TorrentHash: null } => await AddTorrentAsync(request, ct),
                 { Status: RequestStatus.Downloading } => await CheckDownloadAsync(request, request.TorrentHash, ct),
-                { Status: RequestStatus.Importing, ReportedAt: null } => await ImportAsync(request, ct),
-                { Status: RequestStatus.Importing } => await CheckLibraryAsync(request, request.ReportedAt.Value, ct),
+                { Status: RequestStatus.Importing, LibraryScanAt: null } => await ImportAsync(request, ct),
+                { Status: RequestStatus.Importing } => await CheckLibraryAsync(request, request.FullScanAt ?? request.LibraryScanAt.Value, ct),
                 _ => throw new UnreachableException($"a request that is {request.Status} has no next step"),
             };
         }
@@ -95,7 +95,7 @@ public sealed class RequestWorkflow(
         catch (Exception e) when (IsTemporary(e) && !ct.IsCancellationRequested)
         {
             logger.LogWarning("Request {Id} waits while {Status}: {Reason}", request.Id, request.Status, e.Message);
-            return new Step(request with { NextStepAt = clock.GetUtcNow() + ProblemInterval });
+            return Wait(request);
         }
         catch (ImportException e)
         {
@@ -149,28 +149,36 @@ public sealed class RequestWorkflow(
 
     private async Task<Step> ImportAsync(MovieRequest request, CancellationToken ct)
     {
+        if (library.Check().Status != LibraryCheckStatus.Ok) return Wait(request);
+
         var movie = request.Movie;
         var imported = importer.Import(
             request.ContentPath!, new LibraryMovie(movie.EnglishTitle, movie.Year, movie.ImdbId, movie.TmdbId));
-        await jellyfin.ReportAddedAsync(imported.Folder, ct);
+        await jellyfin.ScanLibraryOfAsync(imported.Folder, ct);
         var now = clock.GetUtcNow();
-        return new Step(Next(request with { ReportedAt = now, Reports = request.Reports + 1 }, now + LibraryCheckInterval));
+        return new Step(Next(request with { LibraryScanAt = now }, now + LibraryCheckInterval));
     }
 
-    private async Task<Step> CheckLibraryAsync(MovieRequest request, DateTimeOffset reportedAt, CancellationToken ct)
+    private async Task<Step> CheckLibraryAsync(MovieRequest request, DateTimeOffset lastScanAt, CancellationToken ct)
     {
         if ((await jellyfin.GetLibraryAsync(ct)).Contains(request.Movie)) return Ready(request);
 
         var now = clock.GetUtcNow();
-        if (now < reportedAt + ReportTimeout) return new Step(Next(request, now + LibraryCheckInterval));
-        // Importing again changes nothing in the library.
-        return request.Reports < MaxReports ? await ImportAsync(request, ct) : Ready(request);
+        if (now < lastScanAt + ScanTimeout) return new Step(Next(request, now + LibraryCheckInterval));
+        // The movie is in its folder, so Jellyfin will find it one day.
+        if (request.FullScanAt is not null) return Ready(request);
+
+        await jellyfin.ScanEverythingAsync(ct);
+        return new Step(Next(request with { FullScanAt = now }, now + LibraryCheckInterval));
     }
 
     /// <summary>For a step that went well.</summary>
     private static MovieRequest Next(MovieRequest request, DateTimeOffset at) => request with { Problems = 0, NextStepAt = at };
 
     private static Step Ready(MovieRequest request) => new(request with { Status = RequestStatus.Ready, NextStepAt = null });
+
+    /// <summary>For something that is not the request's fault.</summary>
+    private Step Wait(MovieRequest request) => new(request with { NextStepAt = clock.GetUtcNow() + ProblemInterval });
 
     /// <summary>Tries again, and fails when the problem does not go away.</summary>
     private Step Problem(MovieRequest request, FailureReason reason, string? detail) => request.Problems + 1 < MaxProblems

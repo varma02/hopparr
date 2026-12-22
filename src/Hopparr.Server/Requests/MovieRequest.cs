@@ -7,8 +7,7 @@ namespace Hopparr.Server.Requests;
 public sealed record MovieRequest(
     Guid Id,
     Movie Movie,
-    Guid UserId,
-    string UserName,
+    IReadOnlyList<Requester> Requesters,
     DateTimeOffset CreatedAt,
     RequestStatus Status,
     DateTimeOffset? NextStepAt)
@@ -29,13 +28,20 @@ public sealed record MovieRequest(
     /// <summary>The finished download; set from Importing on.</summary>
     public string? ContentPath { get; init; }
 
-    /// <summary>When Jellyfin was last told about the imported movie, and how often.</summary>
-    public DateTimeOffset? ReportedAt { get; init; }
-    public int Reports { get; init; }
+    /// <summary>When Jellyfin was asked to scan its movie library; set once the movie is imported.</summary>
+    public DateTimeOffset? LibraryScanAt { get; init; }
+
+    /// <summary>When Jellyfin was asked to scan everything, because the first scan did not find the movie.</summary>
+    public DateTimeOffset? FullScanAt { get; init; }
 
     public FailureReason? Failure { get; init; }
     public ImportFailure? ImportFailure { get; init; }
     public string? FailureDetail { get; init; }
+
+    public bool IsRequestedBy(Guid userId) => Requesters.Any(r => r.UserId == userId);
+
+    /// <summary>For a request that waited for approval.</summary>
+    public MovieRequest Start(DateTimeOffset now) => this with { Status = RequestStatus.Searching, NextStepAt = now };
 
     /// <summary>Starts over with this release, whatever happened before.</summary>
     public MovieRequest Download(string torrentId, string torrentName, DateTimeOffset now) => this with
@@ -47,8 +53,8 @@ public sealed record MovieRequest(
         TorrentName = torrentName,
         TorrentHash = null,
         ContentPath = null,
-        ReportedAt = null,
-        Reports = 0,
+        LibraryScanAt = null,
+        FullScanAt = null,
         Failure = null,
         ImportFailure = null,
         FailureDetail = null,

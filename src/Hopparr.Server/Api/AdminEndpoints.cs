@@ -16,16 +16,16 @@ public static class AdminEndpoints
                 ? await next(context)
                 : Results.StatusCode(StatusCodes.Status403Forbidden));
 
-        admin.MapGet("/requests", (Language lang, RequestStore requests, RequestViews views, CancellationToken ct) =>
-            views.ShowToAdminAsync(requests.GetAll(), lang, ct));
+        admin.MapGet("/requests", (Language lang, Caller caller, RequestStore requests, RequestViews views, CancellationToken ct) =>
+            views.ShowToAdminAsync(requests.GetAll(), lang, caller, ct));
 
         admin.MapPost("/requests/{id:guid}/approve", async (
-            Guid id, Language lang, RequestService service, RequestViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.ApproveAsync(id, ct), lang, ct));
+            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
+            await views.ShowToAdminAsync(await service.ApproveAsync(id, ct), lang, caller, ct));
 
         admin.MapPost("/requests/{id:guid}/deny", (
-            Guid id, Language lang, RequestService service, RequestViews views, CancellationToken ct) =>
-            views.ShowToAdminAsync(service.Deny(id), lang, ct));
+            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
+            views.ShowToAdminAsync(service.Deny(id), lang, caller, ct));
 
         admin.MapGet("/movies/{tmdbId:int}/releases", async (
             int tmdbId, RequestService service, ITorrentSite site, CancellationToken ct) =>
@@ -45,7 +45,7 @@ public static class AdminEndpoints
 
         admin.MapPost("/movies/{tmdbId:int}/download", async (
             int tmdbId, DownloadRelease body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.DownloadAsync(tmdbId, body, caller, ct), lang, ct));
+            await views.ShowToAdminAsync(await service.DownloadAsync(tmdbId, body, caller, ct), lang, caller, ct));
 
         admin.MapGet("/settings", (SettingsStore settings) => settings.Get());
 
@@ -68,20 +68,43 @@ public static class AdminEndpoints
 
         admin.MapGet("/site", (SiteMonitor site) => site.View);
 
+        admin.MapPut("/site/credentials", (SiteCredentials body, SiteMonitor site) =>
+        {
+            if (string.IsNullOrWhiteSpace(body.UserName) || body.Password == "") throw new ApiException(ErrorCode.InvalidInput);
+            site.SaveCredentials(body);
+            return site.View;
+        });
+
         admin.MapPost("/site/login", async (SiteLogin body, SiteMonitor site, CancellationToken ct) =>
         {
             await site.LoginAsync(body.TwoFactorCode, ct);
             return site.View;
         });
 
+        admin.MapGet("/discord", (AccountStore accounts) => new DiscordView(accounts.GetDiscordWebhook() is not null));
+
+        admin.MapPut("/discord", (DiscordSettings body, AccountStore accounts) =>
+        {
+            accounts.SaveDiscordWebhook(string.IsNullOrWhiteSpace(body.WebhookUrl) ? null : ParseWebhook(body.WebhookUrl));
+            return new DiscordView(accounts.GetDiscordWebhook() is not null);
+        });
+
         admin.MapPost("/discord/test", (DiscordClient discord, CancellationToken ct) => discord.SendAsync(AlertText.Test, ct));
 
-        admin.MapGet("/library", (AppConfig config) =>
+        admin.MapGet("/library", (LibraryMonitor library) =>
         {
-            var check = LibraryCheck.Run(config.DownloadsPath, config.LibraryPath);
+            var check = library.Check();
             return new LibraryView(check.Status, check.Detail);
         });
     }
+
+    /// <summary>Only Discord itself, so that a typo is noticed and nobody can point Hopparr at another host.</summary>
+    private static Uri ParseWebhook(string text) =>
+        Uri.TryCreate(text.Trim(), UriKind.Absolute, out var url)
+            && url is { Scheme: "https", Host: "discord.com" or "discordapp.com", IsDefaultPort: true, UserInfo: "", Segments.Length: 5 }
+            && url.AbsolutePath.StartsWith("/api/webhooks/", StringComparison.Ordinal)
+            ? url
+            : throw new ApiException(ErrorCode.InvalidInput);
 
     private static bool IsValid(RequestLimit? limit) => limit is null or { Movies: >= 0, Days: >= 1 };
 }

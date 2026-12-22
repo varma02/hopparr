@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Hopparr.Server.Alerts;
 using Hopparr.Server.Requests;
 using Microsoft.Data.Sqlite;
 
@@ -9,37 +10,57 @@ public sealed class RequestStore(Database database)
     private const string Active = "status NOT IN ('Ready', 'Denied')";
 
     /// <summary>
-    /// Saves a new request, unless the movie already has an active one, which is returned instead. A request over the
-    /// limit is saved as waiting for approval.
+    /// Saves a new request. If the movie already has an active one, its requester joins that one instead. A request over
+    /// its requester's limit waits for approval, until someone joins who could have made it.
     /// </summary>
-    /// <param name="limit">Null means unlimited.</param>
-    public MovieRequest Create(MovieRequest request, RequestLimit? limit) => database.InTransaction(connection =>
+    /// <param name="request">Has one requester.</param>
+    /// <param name="limit">Of that requester; null means unlimited.</param>
+    public MovieRequest CreateOrJoin(MovieRequest request, RequestLimit? limit) => database.InTransaction(connection =>
     {
-        var existing = Read(connection, $"WHERE tmdb_id = $tmdb AND {Active}", ("$tmdb", request.Movie.TmdbId));
-        if (existing.Count > 0) return existing[0];
+        var requester = request.Requesters.Single();
+        var existing = Read(connection, $"WHERE tmdb_id = $tmdb AND {Active}", ("$tmdb", request.Movie.TmdbId)).SingleOrDefault();
+        if (existing is not null && existing.IsRequestedBy(requester.UserId)) return existing;
 
-        if (limit is not null)
+        var now = request.CreatedAt;
+        var isWithinLimit = limit is null || CountRecent(connection, requester, now.AddDays(-limit.Days)) < limit.Movies;
+        if (existing is not null)
         {
-            var recent = connection.Query(
-                "SELECT count(*) FROM requests WHERE user_id = $user AND created_at > $since AND status <> 'Denied'",
-                r => r.GetInt32(0),
-                ("$user", request.UserId), ("$since", request.CreatedAt.AddDays(-limit.Days))).Single();
-            if (recent >= limit.Movies)
-                request = request with { Status = RequestStatus.WaitingForApproval, NextStepAt = null };
+            var starts = existing.Status == RequestStatus.WaitingForApproval && isWithinLimit;
+            if (starts) Save(connection, existing.Start(now));
+            AddRequester(connection, existing.Id, requester, countedAt: starts ? now : null);
+            return Read(connection, "WHERE id = $id", ("$id", existing.Id)).Single();
         }
 
+        if (!isWithinLimit)
+        {
+            request = request with { Status = RequestStatus.WaitingForApproval, NextStepAt = null };
+            AlertStore.Add(connection, request.Id, request.Status, AlertText.WaitingForApproval(request));
+        }
         connection.Execute(
             """
-            INSERT INTO requests VALUES ($id, $version, $tmdb, $movie, $user, $userName, $created, $status, $next, $problems,
-                $torrent, $torrentName, $hash, $content, $reported, $reports, $failure, $importFailure, $detail)
+            INSERT INTO requests VALUES ($id, $version, $tmdb, $movie, $created, $status, $next, $problems,
+                $torrent, $torrentName, $hash, $content, $libraryScan, $fullScan, $failure, $importFailure, $detail)
             """,
             [
                 ("$tmdb", request.Movie.TmdbId), ("$movie", JsonSerializer.Serialize(request.Movie)),
-                ("$user", request.UserId), ("$userName", request.UserName), ("$created", request.CreatedAt),
-                .. Progress(request),
+                ("$created", request.CreatedAt), .. Progress(request),
             ]);
+        AddRequester(connection, request.Id, requester, countedAt: now);
         return request;
     });
+
+    private static void AddRequester(SqliteConnection connection, Guid requestId, Requester requester, DateTimeOffset? countedAt) =>
+        connection.Execute(
+            "INSERT INTO requesters VALUES ($request, $user, $name, $counted)",
+            ("$request", requestId), ("$user", requester.UserId), ("$name", requester.UserName), ("$counted", countedAt));
+
+    private static int CountRecent(SqliteConnection connection, Requester requester, DateTimeOffset since) => connection.Query(
+        """
+        SELECT count(*) FROM requesters JOIN requests ON requests.id = request_id
+        WHERE user_id = $user AND counted_at > $since AND status <> 'Denied'
+        """,
+        r => r.GetInt32(0),
+        ("$user", requester.UserId), ("$since", since)).Single();
 
     public MovieRequest? Find(Guid id) => Read("WHERE id = $id", ("$id", id)).SingleOrDefault();
 
@@ -50,7 +71,7 @@ public sealed class RequestStore(Database database)
     public IReadOnlyList<MovieRequest> GetAll() => Read("ORDER BY created_at DESC");
 
     public IReadOnlyList<MovieRequest> GetByUser(Guid userId) =>
-        Read("WHERE user_id = $user ORDER BY created_at DESC", ("$user", userId));
+        Read("WHERE id IN (SELECT request_id FROM requesters WHERE user_id = $user) ORDER BY created_at DESC", ("$user", userId));
 
     /// <summary>The requests whose next step is due, longest waiting first.</summary>
     public IReadOnlyList<MovieRequest> GetDue(DateTimeOffset now) =>
@@ -60,26 +81,28 @@ public sealed class RequestStore(Database database)
     /// <returns>False when someone else changed the request since it was read; nothing is saved then.</returns>
     public bool TrySave(MovieRequest request, string? alert = null) => database.InTransaction(connection =>
     {
-        var saved = connection.Execute(
-            """
-            UPDATE requests SET version = version + 1, status = $status, next_step_at = $next, problems = $problems,
-                torrent_id = $torrent, torrent_name = $torrentName, torrent_hash = $hash, content_path = $content,
-                reported_at = $reported, reports = $reports, failure = $failure, import_failure = $importFailure,
-                failure_detail = $detail
-            WHERE id = $id AND version = $version
-            """,
-            Progress(request)) == 1;
-        if (saved && alert is not null) AlertStore.Add(connection, alert);
+        var saved = Save(connection, request);
+        if (saved && alert is not null) AlertStore.Add(connection, request.Id, request.Status, alert);
         return saved;
     });
+
+    private static bool Save(SqliteConnection connection, MovieRequest request) => connection.Execute(
+        """
+        UPDATE requests SET version = version + 1, status = $status, next_step_at = $next, problems = $problems,
+            torrent_id = $torrent, torrent_name = $torrentName, torrent_hash = $hash, content_path = $content,
+            library_scan_at = $libraryScan, full_scan_at = $fullScan, failure = $failure,
+            import_failure = $importFailure, failure_detail = $detail
+        WHERE id = $id AND version = $version
+        """,
+        Progress(request)) == 1;
 
     /// <summary>The columns that change after a request was created, and its key.</summary>
     private static (string, object?)[] Progress(MovieRequest request) =>
     [
         ("$id", request.Id), ("$version", request.Version), ("$status", request.Status), ("$next", request.NextStepAt),
         ("$problems", request.Problems), ("$torrent", request.TorrentId), ("$torrentName", request.TorrentName),
-        ("$hash", request.TorrentHash), ("$content", request.ContentPath), ("$reported", request.ReportedAt),
-        ("$reports", request.Reports), ("$failure", request.Failure), ("$importFailure", request.ImportFailure),
+        ("$hash", request.TorrentHash), ("$content", request.ContentPath), ("$libraryScan", request.LibraryScanAt),
+        ("$fullScan", request.FullScanAt), ("$failure", request.Failure), ("$importFailure", request.ImportFailure),
         ("$detail", request.FailureDetail),
     ];
 
@@ -91,15 +114,23 @@ public sealed class RequestStore(Database database)
 
     private static List<MovieRequest> Read(SqliteConnection connection, string filter, params (string, object?)[] parameters)
     {
-        return connection.Query($"SELECT * FROM requests {filter}", ReadRow, parameters);
+        return connection.Query(
+            $"""
+            SELECT *, (
+                SELECT json_group_array(json_object('UserId', user_id, 'UserName', user_name) ORDER BY rowid)
+                FROM requesters WHERE request_id = requests.id
+            ) AS requesters
+            FROM requests {filter}
+            """,
+            ReadRow,
+            parameters);
 
         static MovieRequest ReadRow(SqliteDataReader row)
         {
             return new MovieRequest(
                 row.GetGuid(row.GetOrdinal("id")),
                 JsonSerializer.Deserialize<Movies.Movie>(row.GetString(row.GetOrdinal("movie")))!,
-                row.GetGuid(row.GetOrdinal("user_id")),
-                row.GetString(row.GetOrdinal("user_name")),
+                JsonSerializer.Deserialize<Requester[]>(row.GetString(row.GetOrdinal("requesters")))!,
                 Time("created_at")!.Value,
                 Enum.Parse<RequestStatus>(row.GetString(row.GetOrdinal("status"))),
                 Time("next_step_at"))
@@ -110,8 +141,8 @@ public sealed class RequestStore(Database database)
                 TorrentName = Text("torrent_name"),
                 TorrentHash = Text("torrent_hash"),
                 ContentPath = Text("content_path"),
-                ReportedAt = Time("reported_at"),
-                Reports = row.GetInt32(row.GetOrdinal("reports")),
+                LibraryScanAt = Time("library_scan_at"),
+                FullScanAt = Time("full_scan_at"),
                 Failure = Name<FailureReason>("failure"),
                 ImportFailure = Name<ImportFailure>("import_failure"),
                 FailureDetail = Text("failure_detail"),

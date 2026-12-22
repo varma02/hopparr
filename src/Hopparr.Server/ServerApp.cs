@@ -19,24 +19,27 @@ public static class ServerApp
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
-        // Not from IHttpClientFactory: its logging would write addresses, and TMDB's and Discord's contain secrets.
-        var client = new HttpClient(http) { Timeout = TimeSpan.FromSeconds(30) };
+        var database = new Database(Path.Combine(config.DataPath, "hopparr.db"));
+        var statuses = new StatusStore(database);
 
         builder.Services
             .AddMemoryCache()
             .AddSingleton(config)
             .AddSingleton(site)
             .AddSingleton(clock)
-            .AddSingleton(new Database(Path.Combine(config.DataPath, "hopparr.db")))
+            .AddSingleton(database)
             .AddSingleton<RequestStore>()
             .AddSingleton<SettingsStore>()
+            .AddSingleton<AccountStore>()
             .AddSingleton<AlertStore>()
-            .AddSingleton<SiteStatusStore>()
-            .AddSingleton(s => new TmdbClient(client, config.TmdbKey, s.GetRequiredService<IMemoryCache>()))
-            .AddSingleton(new JellyfinClient(client, config.JellyfinUrl, config.JellyfinApiKey, clock))
-            .AddSingleton(new QBittorrentClient(client, new QBittorrentSettings(config.QBittorrentUrl, config.QBittorrentApiKey)))
-            .AddSingleton(new DiscordClient(client, config.DiscordWebhook, clock))
+            .AddSingleton(statuses)
+            .AddSingleton(s => new TmdbClient(Client("TMDB"), config.TmdbKey, s.GetRequiredService<IMemoryCache>()))
+            .AddSingleton(new JellyfinClient(Client("Jellyfin"), config.JellyfinUrl, config.JellyfinApiKey, clock))
+            .AddSingleton(new QBittorrentClient(Client("qBittorrent"), new QBittorrentSettings(config.QBittorrentUrl, config.QBittorrentApiKey)))
+            .AddSingleton(s => new DiscordClient(
+                new HttpClient(http), s.GetRequiredService<AccountStore>(), s.GetRequiredService<AlertStore>(), clock))
             .AddSingleton(new MovieImporter(config.LibraryPath))
+            .AddSingleton<LibraryMonitor>()
             .AddSingleton<SiteMonitor>()
             .AddSingleton<ReleaseSearch>()
             .AddSingleton<RequestWorkflow>()
@@ -59,9 +62,11 @@ public static class ServerApp
         api.MapUserEndpoints();
         api.MapAdminEndpoints();
 
-        if (LibraryCheck.Run(config.DownloadsPath, config.LibraryPath) is { Status: not LibraryCheckStatus.Ok } problem)
-            app.Logger.LogError("Downloads cannot be linked into the library: {Status}: {Detail}", problem.Status, problem.Detail);
+        app.Services.GetRequiredService<LibraryMonitor>().Check();
         return app;
+
+        // Not from IHttpClientFactory: its logging would write addresses, and TMDB's and Discord's contain secrets.
+        HttpClient Client(string service) => new(new ServiceMonitor(service, statuses, clock, http)) { Timeout = TimeSpan.FromSeconds(30) };
     }
 
     public static HttpMessageHandler CreateHttpHandler() => new SocketsHttpHandler

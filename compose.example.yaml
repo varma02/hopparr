@@ -1,0 +1,25 @@
+# Add this service to the compose file that runs Jellyfin and qBittorrent, or keep it separate and join their network.
+services:
+  hopparr:
+    build: .
+    image: hopparr
+    container_name: hopparr # The Jellyfin plugin reaches it at http://hopparr:8080.
+    # The user that owns the media folder. It needs to read /downloads and write /media/movies.
+    user: "1000:1000"
+    env_file: hopparr.env # Copied from example.env.
+    volumes:
+      - hopparr-data:/data
+      # Both paths must be exactly the same as in the Jellyfin and qBittorrent containers, or the library links break.
+      - /srv/downloads:/downloads:ro
+      - /srv/media:/media
+    networks:
+      - media
+    restart: unless-stopped
+    # No ports and no Traefik labels on purpose: only Jellyfin talks to Hopparr.
+
+volumes:
+  hopparr-data:
+
+networks:
+  media:
+    external: true # The Docker network that Jellyfin and qBittorrent are already in.

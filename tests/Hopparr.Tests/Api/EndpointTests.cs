@@ -60,6 +60,9 @@ public sealed class EndpointTests : IAsyncLifetime
     [InlineData("GET", "site")]
     [InlineData("POST", "site/login", """{"twoFactorCode":"1"}""")]
     [InlineData("POST", "discord/test")]
+    [InlineData("PUT", "site/credentials", """{"userName":"a","password":"b"}""")]
+    [InlineData("GET", "discord")]
+    [InlineData("PUT", "discord", """{"webhookUrl":null}""")]
     [InlineData("GET", "library")]
     public async Task Admin_endpoints_refuse_users(string method, string path, string? body = null)
     {
@@ -73,7 +76,7 @@ public sealed class EndpointTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Users_see_only_their_own_requests_without_torrent_or_failure()
+    public async Task Users_list_only_their_own_requests_without_torrent_or_failure()
     {
         server.Site.AddGoodRelease(FakeServices.ImdbId(MovieId));
         using var user = Client(User);
@@ -91,10 +94,39 @@ public sealed class EndpointTests : IAsyncLifetime
         Assert.DoesNotContain("failure", own, StringComparison.OrdinalIgnoreCase);
 
         Assert.Equal("[]", await other.GetStringAsync("/api/requests?lang=hu"));
-        await ErrorAsync(HttpStatusCode.NotFound, ErrorCode.RequestNotFound, await other.GetAsync($"/api/requests/{created.Id}?lang=hu"));
+        Assert.Equal(created with { IsMine = false }, await other.GetFromJsonAsync<RequestView>($"/api/requests/{created.Id}?lang=hu"));
+        await ErrorAsync(HttpStatusCode.NotFound, ErrorCode.RequestNotFound, await other.GetAsync($"/api/requests/{Guid.NewGuid()}?lang=hu"));
 
         var seenByAdmin = Assert.Single((await admin.GetFromJsonAsync<AdminRequestView[]>("/api/admin/requests?lang=hu"))!);
-        Assert.Equal(("Kovács_Béla", "Some.Movie.2020.720p.BluRay.x264.HUN.ENG-A"), (seenByAdmin.UserName, seenByAdmin.TorrentName));
+        Assert.Equal(("Kovács_Béla", "Some.Movie.2020.720p.BluRay.x264.HUN.ENG-A"), (Assert.Single(seenByAdmin.Requesters).UserName, seenByAdmin.TorrentName));
+    }
+
+    [Fact]
+    public async Task A_second_user_can_join_a_request_and_only_admins_see_who_did()
+    {
+        server.Services.UserNames[OtherUser.UserId] = "Anna";
+        using var user = Client(User);
+        using var other = Client(OtherUser);
+        using var admin = Client(Admin);
+        var created = await ReadAsync<RequestView>(await user.PostAsJsonAsync("/api/requests?lang=hu", new CreateRequest(MovieId)));
+        Assert.True(created.IsMine);
+
+        Assert.False(Assert.Single((await other.GetFromJsonAsync<MovieResult[]>("/api/search?q=a&lang=hu"))!).Request!.IsMine);
+        var joined = await ReadAsync<RequestView>(await other.PostAsJsonAsync("/api/requests?lang=hu", new CreateRequest(MovieId)));
+
+        Assert.Equal((created.Id, true), (joined.Id, joined.IsMine));
+        Assert.Equal(joined, await other.GetFromJsonAsync<RequestView>($"/api/requests/{created.Id}?lang=hu"));
+        foreach (var client in new[] { user, other })
+        {
+            var list = await client.GetStringAsync("/api/requests?lang=hu");
+            Assert.Contains(created.Id.ToString(), list);
+            Assert.DoesNotContain("Anna", list);
+            Assert.DoesNotContain("Kov", list);
+            Assert.DoesNotContain(User.UserId.ToString(), list);
+        }
+        var seenByAdmin = Assert.Single((await admin.GetFromJsonAsync<AdminRequestView[]>("/api/admin/requests?lang=hu"))!);
+        Assert.Equal([new(User.UserId, "Kovács_Béla"), new Requester(OtherUser.UserId, "Anna")], seenByAdmin.Requesters);
+        Assert.False(seenByAdmin.Request.IsMine);
     }
 
     [Fact]
@@ -129,6 +161,7 @@ public sealed class EndpointTests : IAsyncLifetime
     public async Task Errors_are_typed()
     {
         using var client = Client(Admin);
+        server.Accounts.SaveSite("ncore", new SiteCredentials("me", "password"));
         server.Site.LoginFailure = new SiteLoginRejectedException("ncore");
         await ErrorAsync(HttpStatusCode.UnprocessableEntity, ErrorCode.SiteLoginRejected,
             await client.PostAsJsonAsync("/api/admin/site/login", new SiteLogin("1")));
@@ -203,11 +236,78 @@ public sealed class EndpointTests : IAsyncLifetime
         await client.PostAsJsonAsync("/api/requests?lang=hu", new CreateRequest(MovieId));
 
         await PassUntilAsync(() => server.Services.DiscordRefusals.IsEmpty);
-        await PassUntilAsync(() => server.Alerts.Count == 0);
+        await PassUntilAsync(() => !server.Services.DiscordMessages.IsEmpty);
 
         var message = JsonDocument.Parse(Assert.Single(server.Services.DiscordMessages)).RootElement;
         Assert.Contains("nem találtam megfelelő kiadást", message.GetProperty("content").GetString());
         Assert.Empty(message.GetProperty("allowed_mentions").GetProperty("parse").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Site_credentials_are_write_only_and_used_by_the_next_login()
+    {
+        using var client = Client(Admin);
+        await ErrorAsync(HttpStatusCode.Conflict, ErrorCode.SiteCredentialsMissing,
+            await client.PostAsJsonAsync("/api/admin/site/login", new SiteLogin("1")));
+        Assert.Equal(new SiteView("ncore", SiteStatus.Ok, null), await client.GetFromJsonAsync<SiteView>("/api/admin/site"));
+
+        var saved = await client.PutAsJsonAsync("/api/admin/site/credentials", new SiteCredentials("me", "pass-word"));
+        Assert.Equal("""{"id":"ncore","status":"Ok","userName":"me"}""", await saved.Content.ReadAsStringAsync());
+        Assert.Equal(0, server.Site.Logins);
+        await client.PutAsJsonAsync("/api/admin/settings", ServerSettings.Default);
+
+        await ReadAsync<SiteView>(await client.PostAsJsonAsync("/api/admin/site/login", new SiteLogin("1")));
+        Assert.Equal(new SiteCredentials("me", "pass-word"), server.Site.UsedCredentials);
+        Assert.DoesNotContain("pass-word", await client.GetStringAsync("/api/admin/site"));
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
+            await client.PutAsJsonAsync("/api/admin/site/credentials", new SiteCredentials("me", "")));
+    }
+
+    [Theory]
+    [InlineData("http://discord.com/api/webhooks/1/token")]
+    [InlineData("https://discord.com.evil.example/api/webhooks/1/token")]
+    [InlineData("https://user@discord.com/api/webhooks/1/token")]
+    [InlineData("https://discord.com:8443/api/webhooks/1/token")]
+    [InlineData("https://discord.com/api/webhooks/1")]
+    [InlineData("https://discord.com/channels/1/2/3")]
+    [InlineData("discord")]
+    public async Task Only_a_Discord_webhook_is_accepted(string address)
+    {
+        using var client = Client(Admin);
+
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
+            await client.PutAsJsonAsync("/api/admin/discord", new DiscordSettings(address)));
+    }
+
+    [Fact]
+    public async Task The_webhook_is_write_only_and_alerts_wait_for_it()
+    {
+        server.Services.AddMovie(101, "Második");
+        using var client = Client(Admin);
+        var removed = await client.PutAsJsonAsync("/api/admin/discord", new DiscordSettings(null));
+        Assert.Equal("""{"isWebhookSet":false}""", await removed.Content.ReadAsStringAsync());
+        await ErrorAsync(HttpStatusCode.Conflict, ErrorCode.DiscordWebhookMissing, await client.PostAsync("/api/admin/discord/test", null));
+
+        await client.PostAsJsonAsync("/api/requests?lang=hu", new CreateRequest(MovieId));
+        var outdated = await ReadAsync<RequestView>(await client.PostAsJsonAsync("/api/requests?lang=hu", new CreateRequest(101)));
+        await client.PostAsync($"/api/admin/requests/{outdated.Id}/deny", null);
+        server.Clock.Advance(TimeSpan.FromMinutes(1));
+
+        var set = await client.PutAsJsonAsync("/api/admin/discord", new DiscordSettings("https://discord.com/api/webhooks/1/token"));
+        Assert.Equal("""{"isWebhookSet":true}""", await set.Content.ReadAsStringAsync());
+        await PassUntilAsync(() => !server.Services.DiscordMessages.IsEmpty);
+        Assert.Contains("Vasr", Assert.Single(await server.AlertsAsync()));
+    }
+
+    [Fact]
+    public void Only_the_owner_can_read_the_database()
+    {
+        var files = Directory.GetFiles(server.DataFolder, "hopparr.db*");
+
+        Assert.True(files.Length >= 2);
+        if (OperatingSystem.IsWindows()) return;
+        foreach (var file in files)
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
     }
 
     private HttpClient Client(Caller caller)

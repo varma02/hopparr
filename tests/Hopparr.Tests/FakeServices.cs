@@ -17,6 +17,12 @@ public sealed class FakeServices : HttpMessageHandler
     /// <summary>Hosts that do not answer.</summary>
     public HashSet<string> Down { get; } = [];
 
+    /// <summary>Hosts that accept a call and never answer it.</summary>
+    public HashSet<string> Silent { get; } = [];
+
+    /// <summary>Hosts that answer every call with this error.</summary>
+    public Dictionary<string, HttpStatusCode> Errors { get; } = [];
+
     public ConcurrentQueue<string> DiscordMessages { get; } = [];
 
     /// <summary>Given instead of accepting a message.</summary>
@@ -24,7 +30,11 @@ public sealed class FakeServices : HttpMessageHandler
 
     /// <summary>The TMDB IDs Jellyfin has.</summary>
     public HashSet<int> Library { get; } = [];
-    public List<string> ReportedFolders { get; } = [];
+    public Dictionary<Guid, string> UserNames { get; } = [];
+    public string LibraryFolder { get; set; } = "";
+
+    /// <summary>What Jellyfin was asked to scan: an endpoint per scan.</summary>
+    public List<string> Scans { get; } = [];
 
     /// <summary>qBittorrent's word for the torrent's state; null when it does not have the torrent.</summary>
     public string? TorrentState { get; set; }
@@ -60,14 +70,16 @@ public sealed class FakeServices : HttpMessageHandler
         var uri = request.RequestUri!;
         Calls.Enqueue(uri.Host);
         if (Down.Contains(uri.Host)) throw new HttpRequestException("connection refused");
+        if (Silent.Contains(uri.Host)) await Task.Delay(Timeout.Infinite, ct);
+        if (Errors.TryGetValue(uri.Host, out var error)) return new HttpResponseMessage(error);
 
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
         return uri.Host switch
         {
             "api.themoviedb.org" => Tmdb(uri),
-            "jellyfin" => Jellyfin(request, body),
+            "jellyfin" => Jellyfin(request),
             "qbittorrent" => QBittorrent(uri, body),
-            "discord" => Discord(body),
+            "discord.com" => Discord(body),
             _ => throw new InvalidOperationException($"unexpected call to {uri}"),
         };
     }
@@ -81,7 +93,7 @@ public sealed class FakeServices : HttpMessageHandler
             : new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 
-    private HttpResponseMessage Jellyfin(HttpRequestMessage request, string body)
+    private HttpResponseMessage Jellyfin(HttpRequestMessage request)
     {
         if (request.Headers.Authorization?.ToString() != "MediaBrowser Token=\"jellyfin-key\"")
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
@@ -89,11 +101,17 @@ public sealed class FakeServices : HttpMessageHandler
         {
             case "/Items":
                 return Json(new { Items = Library.Select(id => new { ProviderIds = new { Tmdb = id.ToString() } }) });
-            case "/Library/Media/Updated":
-                ReportedFolders.Add(JsonDocument.Parse(body).RootElement.GetProperty("Updates")[0].GetProperty("Path").GetString()!);
+            case "/Library/VirtualFolders":
+                return Json(new object[]
+                {
+                    new { ItemId = "shows", Locations = new[] { "/media/shows" } },
+                    new { ItemId = "movies", Locations = new[] { LibraryFolder } },
+                });
+            case "/Library/Refresh" or "/Items/movies/Refresh":
+                Scans.Add(request.RequestUri.AbsolutePath);
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             default:
-                return Json(new { Name = "Kovács_Béla" });
+                return Json(new { Name = UserNames.GetValueOrDefault(Guid.Parse(request.RequestUri.Segments[^1]), "Kovács_Béla") });
         }
     }
 

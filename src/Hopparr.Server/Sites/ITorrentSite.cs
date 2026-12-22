@@ -17,7 +17,7 @@ public interface ITorrentSite
     Task<byte[]> DownloadTorrentAsync(string torrentId, CancellationToken ct);
 
     /// <summary>Starts a new session. Never called automatically after a <see cref="SiteLoginRejectedException"/>.</summary>
-    Task LoginAsync(string? twoFactorCode, CancellationToken ct);
+    Task LoginAsync(SiteCredentials credentials, string? twoFactorCode, CancellationToken ct);
 
     /// <summary>Seeding time the site still requires, given what was downloaded and the ratio reached.</summary>
     TimeSpan RequiredSeedTime(long downloadedBytes, double ratio);

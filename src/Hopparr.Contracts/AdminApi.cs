@@ -7,22 +7,24 @@ namespace Hopparr.Contracts;
 /// POST /api/admin/requests/{id}/approve starts the search; POST /api/admin/requests/{id}/deny closes a request that is
 /// waiting for approval, not found or failed. Both answer with this type.
 /// </remarks>
+/// <param name="Requesters">Who made the request, and then who joined it.</param>
 /// <param name="Failure">Set exactly when the status is Failed.</param>
 /// <param name="ImportFailure">Why the import failed; set exactly when the failure is ImportFailed.</param>
 /// <param name="FailureDetail">Technical text for the admin, not translated.</param>
 public sealed record AdminRequestView(
     RequestView Request,
-    Guid UserId,
-    string UserName,
+    IReadOnlyList<Requester> Requesters,
     string? TorrentName,
     FailureReason? Failure,
     ImportFailure? ImportFailure,
     string? FailureDetail);
 
+public sealed record Requester(Guid UserId, string UserName);
+
 [JsonConverter(typeof(JsonStringEnumConverter<FailureReason>))]
 public enum FailureReason
 {
-    /// <summary>qBittorrent keeps refusing the torrent or the API key.</summary>
+    /// <summary>qBittorrent keeps refusing the torrent.</summary>
     QBittorrentRefused,
 
     /// <summary>The torrent is no longer in qBittorrent.</summary>
@@ -101,12 +103,19 @@ public sealed record UserLimit(Guid UserId, UserLimitMode Mode, RequestLimit? Li
 public enum UserLimitMode { Global, Custom, Unlimited, Blocked }
 
 /// <summary>GET /api/admin/site.</summary>
-public sealed record SiteView(string Id, SiteStatus Status);
+/// <param name="UserName">Null while no user name and password are set. The password is never returned.</param>
+public sealed record SiteView(string Id, SiteStatus Status, string? UserName);
+
+/// <summary>PUT /api/admin/site/credentials. Answers with a <see cref="SiteView"/>. This does not log in.</summary>
+public sealed record SiteCredentials(string UserName, string Password)
+{
+    public override string ToString() => UserName;
+}
 
 [JsonConverter(typeof(JsonStringEnumConverter<SiteStatus>))]
 public enum SiteStatus { Ok, LoginRequired, LayoutChanged }
 
-/// <summary>POST /api/admin/site/login. POST /api/admin/discord/test takes no body.</summary>
+/// <summary>POST /api/admin/site/login.</summary>
 public sealed record SiteLogin(string? TwoFactorCode);
 
 /// <summary>GET /api/admin/library checks now whether downloads can be linked into the library.</summary>
@@ -115,3 +124,10 @@ public sealed record LibraryView(LibraryCheckStatus Status, string? Detail);
 
 [JsonConverter(typeof(JsonStringEnumConverter<LibraryCheckStatus>))]
 public enum LibraryCheckStatus { Ok, Missing, DownloadsNotReadable, CannotLink }
+
+/// <summary>GET /api/admin/discord. POST /api/admin/discord/test sends a test message and takes no body.</summary>
+public sealed record DiscordView(bool IsWebhookSet);
+
+/// <summary>PUT /api/admin/discord. Answers with a <see cref="DiscordView"/>; the address is never returned.</summary>
+/// <param name="WebhookUrl">https://discord.com/api/webhooks/... Null or empty removes it.</param>
+public sealed record DiscordSettings(string? WebhookUrl);

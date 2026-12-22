@@ -16,9 +16,14 @@ public enum ErrorCode
     WrongStatus,
     SiteLoginRequired,
 
+    /// <summary>A login needs the user name and password to be set first.</summary>
+    SiteCredentialsMissing,
+
     /// <summary>Wrong user name, password or 2FA code.</summary>
     SiteLoginRejected,
     SiteLayoutChanged,
+
+    DiscordWebhookMissing,
 
     /// <summary>TMDB, Jellyfin, qBittorrent, the site or Discord did not answer properly.</summary>
     ServiceUnavailable,

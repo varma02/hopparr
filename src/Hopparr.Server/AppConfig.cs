@@ -1,6 +1,6 @@
 namespace Hopparr.Server;
 
-/// <summary>What the admin sets once, as environment variables. Not a record, whose ToString would print the secrets.</summary>
+/// <summary>What the installation needs, as environment variables. Accounts and preferences are set in the admin panel. Not a record, whose ToString would print the secrets.</summary>
 public sealed class AppConfig
 {
     public required string Secret { get; init; }
@@ -9,9 +9,6 @@ public sealed class AppConfig
     public required string JellyfinApiKey { get; init; }
     public required Uri QBittorrentUrl { get; init; }
     public required string QBittorrentApiKey { get; init; }
-    public required string NCoreUser { get; init; }
-    public required string NCorePassword { get; init; }
-    public required Uri DiscordWebhook { get; init; }
 
     /// <summary>Where qBittorrent saves movies. The same path in every container.</summary>
     public required string DownloadsPath { get; init; }
@@ -35,9 +32,6 @@ public sealed class AppConfig
             JellyfinApiKey = Text("HOPPARR_JELLYFIN_API_KEY"),
             QBittorrentUrl = Url("HOPPARR_QBITTORRENT_URL"),
             QBittorrentApiKey = Text("HOPPARR_QBITTORRENT_API_KEY"),
-            NCoreUser = Text("HOPPARR_NCORE_USER"),
-            NCorePassword = Text("HOPPARR_NCORE_PASSWORD"),
-            DiscordWebhook = Url("HOPPARR_DISCORD_WEBHOOK"),
             DownloadsPath = Text("HOPPARR_DOWNLOADS_PATH"),
             LibraryPath = Text("HOPPARR_LIBRARY_PATH"),
             DataPath = Text("HOPPARR_DATA_PATH"),

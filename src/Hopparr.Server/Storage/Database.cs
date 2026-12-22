@@ -14,8 +14,6 @@ public sealed class Database
             version INTEGER NOT NULL,
             tmdb_id INTEGER NOT NULL,
             movie TEXT NOT NULL,
-            user_id TEXT NOT NULL,
-            user_name TEXT NOT NULL,
             created_at INTEGER NOT NULL,
             status TEXT NOT NULL,
             next_step_at INTEGER,
@@ -24,17 +22,31 @@ public sealed class Database
             torrent_name TEXT,
             torrent_hash TEXT,
             content_path TEXT,
-            reported_at INTEGER,
-            reports INTEGER NOT NULL,
+            library_scan_at INTEGER,
+            full_scan_at INTEGER,
             failure TEXT,
             import_failure TEXT,
             failure_detail TEXT
         ) STRICT;
         CREATE UNIQUE INDEX one_active_request ON requests (tmdb_id) WHERE status NOT IN ('Ready', 'Denied');
+        CREATE TABLE requesters (
+            request_id TEXT NOT NULL REFERENCES requests (id),
+            user_id TEXT NOT NULL,
+            user_name TEXT NOT NULL,
+            counted_at INTEGER, -- When it was taken from this user's limit; null for someone who only joined.
+            PRIMARY KEY (request_id, user_id)
+        ) STRICT;
         CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL) STRICT;
         CREATE TABLE user_limits (user_id TEXT PRIMARY KEY, mode TEXT NOT NULL, movies INTEGER, days INTEGER) STRICT;
-        CREATE TABLE sites (id TEXT PRIMARY KEY, status TEXT NOT NULL) STRICT;
-        CREATE TABLE alerts (id INTEGER PRIMARY KEY, text TEXT NOT NULL) STRICT;
+        CREATE TABLE statuses (subject TEXT PRIMARY KEY, status TEXT NOT NULL) STRICT;
+        CREATE TABLE alerts (
+            id INTEGER PRIMARY KEY,
+            source TEXT NOT NULL UNIQUE, -- A request's ID or the subject of a status.
+            status TEXT NOT NULL,        -- The source's status that the alert is about.
+            text TEXT NOT NULL
+        ) STRICT;
+        CREATE TABLE site_credentials (site_id TEXT PRIMARY KEY, user_name TEXT NOT NULL, password TEXT NOT NULL) STRICT;
+        CREATE TABLE discord (id INTEGER PRIMARY KEY CHECK (id = 1), webhook TEXT NOT NULL) STRICT;
         """,
     ];
 
@@ -42,6 +54,7 @@ public sealed class Database
 
     public Database(string file)
     {
+        CreatePrivateFile(file);
         connectionString = new SqliteConnectionStringBuilder { DataSource = file }.ToString();
         using (var connection = Open())
             connection.Execute("PRAGMA journal_mode = WAL");
@@ -55,6 +68,20 @@ public sealed class Database
                 connection.Execute(migration);
             return connection.Execute($"PRAGMA user_version = {Migrations.Length}");
         });
+    }
+
+    /// <summary>It holds passwords. SQLite gives its extra files the same permissions.</summary>
+    private static void CreatePrivateFile(string file)
+    {
+        if (OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("The database needs Unix permissions.");
+        new FileStream(file, new FileStreamOptions
+        {
+            Mode = FileMode.OpenOrCreate,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.ReadWrite,
+            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+        }).Dispose();
     }
 
     public SqliteConnection Open()

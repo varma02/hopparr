@@ -1,0 +1,6 @@
+*
+!Directory.Build.props
+!src/Hopparr.Contracts/
+!src/Hopparr.Server/
+**/bin/
+**/obj/
