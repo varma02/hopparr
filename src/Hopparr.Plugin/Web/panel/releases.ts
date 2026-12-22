@@ -1,8 +1,10 @@
 import { element } from '../dom';
 import { language } from '../texts';
 import { get, post, QUALITIES, type ReleaseView } from './api';
+import { openDeletion, titleOf } from './deletion';
 import { actionButton, sortSelect } from './forms';
 import { languageNames } from './languages';
+import type { MovieToFind } from './navigation';
 import { type Texts, texts } from './texts';
 import { badge, confirmed, emptyState, icon, list, toast } from './ui';
 
@@ -13,8 +15,8 @@ export const size = (bytes: number) => `${new Intl.NumberFormat(language(), { ma
 /** One line about a movie or a file, with its icon in front. */
 export const fact = (iconName: string, text: string, className = '') => element('div', `hopparrFact ${className}`, icon(iconName), element('span', '', text));
 
-export const languageFacts = (audio: string[], subtitles: string[]) => [
-    fact('volume_up', `${texts().audio} ${languageNames(audio)}`),
+export const languageFacts = (audio: string[], subtitles: string[], isAudioGuessed = false) => [
+    fact('volume_up', `${texts().audio} ${languageNames(audio)}${isAudioGuessed && audio.length > 0 ? ` ${texts().guessed}` : ''}`),
     fact('subtitles', `${texts().subtitles} ${languageNames(subtitles)}`),
 ];
 
@@ -29,11 +31,14 @@ const ORDERS: Record<Sort, (a: ReleaseView, b: ReleaseView) => number> = {
     Largest: (a, b) => b.sizeBytes - a.sizeBytes,
 };
 
-/** Every release of a movie, each with its download button, and the choice of their order. */
-export async function releaseList(releasesPath: string, downloadPath: string, onDownload: () => void) {
-    const releases = await get<ReleaseView[]>(releasesPath);
-    if (releases.length === 0) return [emptyState(texts().noReleases, 'search_off')];
-    const rows = new Map(releases.map(release => [release, releaseRow(release, downloadPath, onDownload)]));
+/**
+ * Every release of a movie, each with what can be done with it, and the choice of their order.
+ * @param otherWords To search for instead of the movie, if any.
+ */
+export async function releaseList(movie: MovieToFind, otherWords: string, onDownload: () => void, onRemoved: () => void) {
+    const releases = await get<ReleaseView[]>(`movies/${movie.tmdbId}/releases`, otherWords ? { q: otherWords } : {});
+    if (releases.length === 0) return [emptyState(otherWords ? texts().noOtherReleases : texts().noReleases, 'search_off')];
+    const rows = new Map(releases.map(release => [release, releaseRow(movie, release, onDownload, onRemoved)]));
 
     const group = (heading: string, members: ReleaseView[]) => members.length === 0 ? [] : [
         element('h3', 'hopparrHeading', `${heading} (${members.length})`),
@@ -51,27 +56,33 @@ export async function releaseList(releasesPath: string, downloadPath: string, on
     return [element('div', 'hopparrSort', sort.root), groups];
 }
 
-function releaseRow(release: ReleaseView, downloadPath: string, onDownload: () => void) {
+function releaseRow(movie: MovieToFind, release: ReleaseView, onDownload: () => void, onRemoved: () => void) {
+    const { copy, isDownloading } = release;
     const reasons = release.rejections.map(reason => texts().rejections[reason]).join(', ');
-    const downloadButton = actionButton(texts().download, async () => {
+    const download = async () => {
         if (reasons && !await confirmed(texts().downloadAnyway, `${release.name}: ${reasons}`, texts().download, 'primary')) return;
-        await post(downloadPath, { torrentId: release.torrentId, name: release.name });
+        await post(`movies/${movie.tmdbId}/download`, { torrentId: release.torrentId, name: release.name });
         toast(texts().downloadStarted);
         onDownload();
-    }, reasons ? '' : 'hp-btn-primary', 'download');
-    downloadButton.disabled = release.isInLibrary;
+    };
+    const action = copy
+        ? actionButton(texts().remove, () => openDeletion(titleOf(movie), copy, onRemoved), 'hp-btn-ghost hp-error', 'delete')
+        : actionButton(texts().download, download, reasons ? '' : 'hp-btn-primary', 'download');
+    action.disabled = isDownloading;
 
     const name = element('a', 'hopparrReleaseName', release.name);
     name.href = release.detailsUrl;
     name.target = '_blank';
     name.rel = 'noreferrer';
-    return element('div', `hp-list-row hopparrRelease ${release.isInLibrary ? 'hopparrOwned' : ''}`,
+    const uploadedAt = new Date(release.uploadedAt).toLocaleDateString(language(), { dateStyle: 'medium' });
+    return element('div', `hp-list-row hopparrRelease ${copy || isDownloading ? 'hopparrOwned' : ''}`,
         element('div', 'hopparrRowBody',
             name,
             element('div', 'hopparrBadges',
-                ...release.isInLibrary ? [badge(texts().alreadyInLibrary, 'success')] : [],
-                badge(QUALITIES[release.quality], 'primary'), badge(size(release.sizeBytes)), badge(`${texts().seeders} ${release.seeders}`)),
-            element('div', 'hopparrFacts', ...languageFacts(release.audioLanguages, release.subtitleLanguages)),
-            ...reasons ? [fact('block', reasons, 'hopparrProblem')] : []),
-        element('div', 'hopparrButtons', downloadButton));
+                ...copy ? [badge(texts().alreadyInLibrary, 'success')] : [],
+                ...isDownloading ? [badge(texts().statuses.Downloading, 'info')] : [],
+                badge(QUALITIES[release.quality], 'primary'), badge(size(release.sizeBytes)), badge(`${texts().seeders} ${release.seeders}`),
+                badge(`${texts().uploaded} ${uploadedAt}`)),
+            element('div', 'hopparrFacts', ...languageFacts(release.audioLanguages, release.subtitleLanguages, release.isAudioGuessed))),
+        element('div', 'hopparrReleaseAction', action, ...reasons ? [fact('block', reasons, 'hopparrProblem')] : []));
 }

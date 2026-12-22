@@ -1,17 +1,18 @@
 import { element } from '../dom';
 import { explain } from './api';
 import { texts } from './texts';
+import type { View } from './navigation';
 import { button, cardTitle, icon, problemAlert, toast, waiting } from './ui';
 
 /** One tab of the panel. */
 export interface Section {
     root: HTMLElement;
-    /** Called each time the admin opens the tab. */
-    open(): void;
+    /** Called each time the admin opens the tab, or another view in it. */
+    open(view: View): void;
 }
 
 /** A section that is loaded once and then kept, with whatever was typed into it. If loading fails, opening it tries again. */
-export function loadedSection(load: () => Promise<Node[]>): Section {
+export function loadedSection(load: () => Promise<Node[]>) {
     const root = element('div', 'hopparrStack');
     let isLoaded = false;
     return {
@@ -86,10 +87,10 @@ export function longForm(submit: () => Promise<void>, ...cards: Node[]) {
 }
 
 /** @param options Fields beside the search field. */
-export function searchForm(search: (typed: string) => void, ...options: Node[]) {
+export function searchForm(label: string, search: (typed: string) => void, ...options: Node[]) {
     const typed = input('search');
     const root = element('form', 'hp-card hopparrSearchForm',
-        field(texts().movieTitle, typed), ...options, submitButton(texts().find, 'search'));
+        field(label, typed), ...options, submitButton(texts().find, 'search'));
     root.addEventListener('submit', event => {
         event.preventDefault();
         search(typed.value);
@@ -130,6 +131,14 @@ export function sortSelect<S extends string>(names: Record<S, string>, onChange:
     const created = select(Object.entries(names) as [S, string][]);
     created.addEventListener('change', onChange);
     return { root: field(texts().sortBy, created), value: () => created.value as S };
+}
+
+/** One of several with the same name, of which only one can be chosen. */
+export function choice(name: string, label: string, ...details: Node[]) {
+    const created = element('input', 'hp-radio');
+    created.type = 'radio';
+    created.name = name;
+    return { input: created, root: element('label', 'hopparrChoice', created, element('span', 'hopparrRowBody', label, ...details)) };
 }
 
 let fields = 0;

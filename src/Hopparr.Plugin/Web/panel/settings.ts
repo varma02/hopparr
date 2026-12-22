@@ -1,13 +1,13 @@
 import { element } from '../dom';
 import { type DiscordView, explain, get, type LibraryView, post, put, saveSettings, sendDiscordTest, type ServerSettings, type SiteView } from './api';
 import { type Configuration, saveConfiguration, savedConfiguration, testConnection } from './connection';
-import { actionButton, field, form, input, loadedSection, numberInput, type Section, select } from './forms';
+import { actionButton, field, form, input, loadedSection, numberInput, select } from './forms';
 import { languageName } from './languages';
 import { texts, TRANSLATIONS } from './texts';
-import { card, confirmed, toast } from './ui';
+import { alert, card, confirmed, toast } from './ui';
 
 /** The connection stays usable when the container can't be reached; the rest needs the container. */
-export function settingsSection(onChange: () => void): Section {
+export function settingsSection(onChange: () => void) {
     const container = loadedSection(() => containerSettings(onChange));
     const connection = loadedSection(async () => [connectionForm(await savedConfiguration(), () => {
         container.open();
@@ -55,10 +55,10 @@ function connectionForm(saved: Configuration, onSave: () => void) {
 }
 
 async function containerSettings(onChange: () => void) {
-    const [site, discord, settings, library] = await Promise.all([
-        get<SiteView>('site'), get<DiscordView>('discord'), get<ServerSettings>('settings'), get<LibraryView>('library'),
+    const [site, discord, settings, library, encoding] = await Promise.all([
+        get<SiteView>('site'), get<DiscordView>('discord'), get<ServerSettings>('settings'), get<LibraryView>('library'), encodingOptions(),
     ]);
-    return [...siteForms(site, onChange), discordForm(discord, settings, onChange), retryForm(settings), denialForm(settings), libraryPart(library)];
+    return [...siteForms(site, onChange), discordForm(discord, settings, onChange), retryForm(settings), denialForm(settings), watchingForm(settings, encoding), libraryPart(library)];
 }
 
 function siteForms(site: SiteView, onChange: () => void) {
@@ -153,6 +153,36 @@ function denialForm(settings: ServerSettings) {
             toast(texts().saved);
         },
         [field(texts().denialDays, days, texts().denialDaysHelp)]);
+}
+
+/** Jellyfin's own options for converting movies; only what Hopparr needs. */
+interface EncodingOptions {
+    EnableThrottling: boolean;
+    EnableSegmentDeletion: boolean;
+}
+
+const encodingOptions = () => ApiClient.getNamedConfiguration<EncodingOptions>('encoding');
+
+function watchingForm(settings: ServerSettings, encoding: EncodingOptions) {
+    const percent = numberInput(settings.watchablePercent, 1);
+    percent.max = '99';
+    let readsAhead = !encoding.EnableThrottling || !encoding.EnableSegmentDeletion;
+    const warning = element('div', 'hopparrStack',
+        alert(texts().readsAhead, 'warning', 'warning'),
+        actionButton(texts().turnOnInJellyfin, async () => {
+            await ApiClient.updateNamedConfiguration('encoding', { ...await encodingOptions(), EnableThrottling: true, EnableSegmentDeletion: true });
+            readsAhead = false;
+            showWarning(settings);
+            toast(texts().turnedOnInJellyfin);
+        }));
+    const showWarning = ({ watchablePercent }: ServerSettings) => warning.classList.toggle('hide', !readsAhead || watchablePercent === null);
+    showWarning(settings);
+    return form('play_circle', texts().watching, texts().save,
+        async () => {
+            showWarning(await saveSettings({ watchablePercent: percent.value === '' ? null : percent.valueAsNumber }));
+            toast(texts().saved);
+        },
+        [field(texts().watchablePercent, percent, texts().watchablePercentHelp), warning]);
 }
 
 function libraryPart(library: LibraryView) {

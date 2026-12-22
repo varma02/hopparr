@@ -1,7 +1,8 @@
 import { element } from '../dom';
-import { get, type LibraryMovieView, type LibraryPage, type LibrarySort, type LibraryVersion } from './api';
+import { changes, get, type LibraryMovieView, type LibraryPage, type LibrarySort, type LibraryVersion } from './api';
 import { openDeletion, titleOf } from './deletion';
 import { actionButton, latestContent, searchForm, type Section, sortSelect } from './forms';
+import type { View } from './navigation';
 import { fact, languageFacts, size } from './releases';
 import { texts } from './texts';
 import { badge, button, emptyState, list, poster } from './ui';
@@ -11,16 +12,17 @@ const PAGE_SIZE = 50;
 const CHANGEABLE: LibraryVersion['kind'][] = ['Link', 'BrokenLink', 'RealFile'];
 const NOT_PLAYABLE: LibraryVersion['kind'][] = ['BrokenLink', 'Missing'];
 
-/** The movies Jellyfin has, to replace or delete by hand. */
-export function librarySection(replace: (movie: LibraryMovieView, version: LibraryVersion) => void): Section {
+/** The movies Jellyfin has, to delete them or to search for other versions. */
+export function librarySection(go: (view: View) => void): Section {
     const results = latestContent();
     const sort = sortSelect<LibrarySort>(texts().librarySorts, () => showPage(0));
-    const search = searchForm(() => showPage(0), sort.root);
-    let isOpened = false;
+    const search = searchForm(texts().movieTitle, () => showPage(0), sort.root);
+    let loadedAfter: number | undefined;
     let start = 0;
 
     const showPage = (from: number) => {
         start = from;
+        loadedAfter = changes;
         const q = search.input.value.trim();
         void results.show('', async () => {
             const { movies, total } = await get<LibraryPage>('library/movies', { q, sort: sort.value(), start: `${start}` });
@@ -52,8 +54,14 @@ export function librarySection(replace: (movie: LibraryMovieView, version: Libra
     const movieRow = (movie: LibraryMovieView) => element('div', 'hp-list-row hopparrLibraryMovie',
         poster(ApiClient.getUrl(`Items/${movie.itemId}/Images/Primary`, { maxHeight: '240' })),
         element('div', 'hopparrRowBody',
-            element('div', 'hopparrRowTitle', titleOf(movie)),
+            element('div', 'hopparrTitleRow',
+                element('div', 'hopparrRowTitle', titleOf(movie)),
+                button(texts().find, () => findReleases(movie), '', 'search')),
             ...movie.versions.map(version => versionRow(movie, version))));
+
+    /** Without a TMDB ID the admin has to say which movie it is. */
+    const findReleases = ({ tmdbId, imdbId, title, year }: LibraryMovieView) =>
+        go(tmdbId === null ? { tab: 'search', query: imdbId ?? title } : { tab: 'search', movie: { tmdbId, title, year } });
 
     const versionRow = (movie: LibraryMovieView, version: LibraryVersion) => {
         const isPlayable = !NOT_PLAYABLE.includes(version.kind);
@@ -62,8 +70,8 @@ export function librarySection(replace: (movie: LibraryMovieView, version: Libra
             ...version.sizeBytes === null ? [] : [badge(size(version.sizeBytes))],
         ];
         const buttons = CHANGEABLE.includes(version.kind) ? [element('div', 'hopparrButtons',
-            button(texts().replace, () => replace(movie, version), '', 'swap_horiz'),
-            actionButton(texts().delete, () => openDeletion(movie, version, () => showPage(start)), 'hp-btn-ghost hp-error', 'delete'))] : [];
+            actionButton(texts().delete, () => openDeletion(titleOf(movie), { itemId: movie.itemId, versionId: version.versionId },
+                () => showPage(start), version.kind === 'BrokenLink'), 'hp-btn-ghost hp-error', 'delete'))] : [];
         return element('div', 'hopparrVersion',
             element('div', 'hopparrRowBody',
                 ...badges.length > 0 ? [element('div', 'hopparrBadges', ...badges)] : [],
@@ -77,8 +85,7 @@ export function librarySection(replace: (movie: LibraryMovieView, version: Libra
     return {
         root,
         open: () => {
-            if (!isOpened) showPage(0);
-            isOpened = true;
+            if (loadedAfter !== changes) showPage(start);
         },
     };
 }
