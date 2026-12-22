@@ -65,6 +65,26 @@ public sealed class QBittorrentClient(HttpClient http, QBittorrentSettings setti
         return (await ReadAsync<TorrentInfo[]>(response, ct)).Select(ToStatus).ToList();
     }
 
+    /// <summary>All torrents, whoever added them.</summary>
+    public async Task<IReadOnlyList<TorrentStatus>> GetAllAsync(CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, "torrents/info", null, ct);
+        return (await ReadAsync<TorrentInfo[]>(response, ct)).Select(ToStatus).ToList();
+    }
+
+    /// <summary>The absolute paths of a complete torrent's files, and of the folders that it has them in.</summary>
+    public async Task<IReadOnlySet<string>> GetPathsAsync(TorrentStatus torrent, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, $"torrents/files?hash={torrent.Hash}", null, ct);
+        var paths = new HashSet<string>();
+        foreach (var file in await ReadAsync<TorrentFile[]>(response, ct))
+        {
+            for (var name = file.Name; name != ""; name = Path.GetDirectoryName(name)!)
+                paths.Add(Path.Combine(torrent.SavePath, name));
+        }
+        return paths;
+    }
+
     /// <summary>Does nothing when the torrent is not there.</summary>
     public async Task RemoveAsync(string hash, bool deleteFiles, CancellationToken ct)
     {
@@ -119,6 +139,8 @@ public sealed class QBittorrentClient(HttpClient http, QBittorrentSettings setti
         var hasEta = state != TorrentState.Complete && info.Eta < UnknownEta;
         return new TorrentStatus(
             info.Hash,
+            info.Name,
+            info.SavePath,
             state,
             info.Progress,
             hasEta ? TimeSpan.FromSeconds(info.Eta) : null,
@@ -146,8 +168,13 @@ public sealed class QBittorrentClient(HttpClient http, QBittorrentSettings setti
 
     private sealed record ParsedTorrent(string Hash);
 
+    /// <param name="Name">The path in the torrent, with its folder.</param>
+    private sealed record TorrentFile(string Name);
+
     private sealed record TorrentInfo(
         string Hash,
+        string Name,
+        string SavePath,
         string State,
         double Progress,
         long Eta,

@@ -28,6 +28,12 @@ public sealed record MovieRequest(
     /// <summary>The finished download; set from Importing on.</summary>
     public string? ContentPath { get; init; }
 
+    /// <summary>The library video that this one takes the place of; null for a movie that is new.</summary>
+    public string? Replaces { get; init; }
+
+    /// <summary>The movie's video in the library; set once it is imported.</summary>
+    public string? VideoPath { get; init; }
+
     /// <summary>When Jellyfin was asked to scan its movie library; set once the movie is imported.</summary>
     public DateTimeOffset? LibraryScanAt { get; init; }
 
@@ -43,7 +49,7 @@ public sealed record MovieRequest(
     /// <summary>For a request that waited for approval.</summary>
     public MovieRequest Start(DateTimeOffset now) => this with { Status = RequestStatus.Searching, NextStepAt = now };
 
-    /// <summary>Starts over with this release, whatever happened before.</summary>
+    /// <summary>Starts over with this release, whatever happened before. It still replaces what it was to replace.</summary>
     public MovieRequest Download(string torrentId, string torrentName, DateTimeOffset now) => this with
     {
         Status = RequestStatus.Downloading,
@@ -53,6 +59,7 @@ public sealed record MovieRequest(
         TorrentName = torrentName,
         TorrentHash = null,
         ContentPath = null,
+        VideoPath = null,
         LibraryScanAt = null,
         FullScanAt = null,
         Failure = null,

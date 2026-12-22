@@ -106,6 +106,19 @@ public sealed class QBittorrentClientTests
         await Assert.ThrowsAsync<QBittorrentUnreachableException>(() => client.GetAsync([Hash], default));
     }
 
+    [Fact]
+    public async Task A_torrents_paths_are_its_files_and_their_folders()
+    {
+        server.Answer("torrents/info", HttpStatusCode.OK, Info("uploading"));
+        server.Answer("torrents/files", HttpStatusCode.OK, """[{"name":"Film/film.mkv"},{"name":"Film/Subs/hu.srt"},{"name":"film.nfo"}]""");
+
+        var torrent = Assert.Single(await client.GetAllAsync(default));
+
+        Assert.Equal(
+            ["/downloads/Film", "/downloads/Film/Subs", "/downloads/Film/Subs/hu.srt", "/downloads/Film/film.mkv", "/downloads/film.nfo"],
+            (await client.GetPathsAsync(torrent, default)).Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [InlineData(true, "deleteFiles=true")]
     [InlineData(false, "deleteFiles=false")]
@@ -120,7 +133,7 @@ public sealed class QBittorrentClientTests
 
     private static string Info(string state, long eta = 8640000) =>
         $$"""
-        [{"hash":"{{Hash}}","name":"x","state":"{{state}}","progress":0.5,"eta":{{eta}},"dlspeed":1000,
+        [{"hash":"{{Hash}}","name":"x","save_path":"/downloads","state":"{{state}}","progress":0.5,"eta":{{eta}},"dlspeed":1000,
           "content_path":"/downloads/x","downloaded":500,"seeding_time":60,"ratio":-1}]
         """;
 

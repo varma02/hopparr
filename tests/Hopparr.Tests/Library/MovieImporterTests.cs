@@ -12,7 +12,7 @@ public sealed class MovieImporterTests : IDisposable
     private readonly TempFolders folders = new();
     private readonly MovieImporter importer;
 
-    public MovieImporterTests() => importer = new MovieImporter(folders.Library);
+    public MovieImporterTests() => importer = new MovieImporter(new LibraryFolder(folders.Library));
 
     public void Dispose() => folders.Dispose();
 
@@ -114,6 +114,29 @@ public sealed class MovieImporterTests : IDisposable
     }
 
     [Fact]
+    public void Replace_removes_the_old_folder_when_nothing_is_left_in_it()
+    {
+        var video = folders.AddDownload("film.mkv", 100);
+        folders.LinkInLibrary("Old folder/old.mkv", folders.AddDownload("old.mkv", 90));
+
+        importer.Replace(video, Movie, Path.Combine(folders.Library, "Old folder/old.mkv"));
+
+        Assert.Equal([Path.Combine(folders.Library, Name)], Directory.EnumerateFileSystemEntries(folders.Library));
+    }
+
+    [Fact]
+    public void Replace_keeps_the_other_versions_of_the_movie()
+    {
+        var video = folders.AddDownload("film.mkv", 100);
+        folders.AddToLibrary($"{Name}/{Name} - 720p.mkv", 90);
+        folders.AddToLibrary($"{Name}/{Name} - 1080p.mkv", 90);
+
+        importer.Replace(video, Movie, Path.Combine(folders.Library, $"{Name}/{Name} - 720p.mkv"));
+
+        Assert.Equal([$"{Name}/{Name} - 1080p.mkv", $"{Name}/{Name}.mkv"], folders.LibraryFiles());
+    }
+
+    [Fact]
     public void Replacing_a_movie_with_itself_keeps_it()
     {
         var download = folders.AddDownload("film.mkv", 100);
@@ -145,22 +168,6 @@ public sealed class MovieImporterTests : IDisposable
 
         Assert.Equal(ImportFailure.FileSystem, error.Reason);
         Assert.Empty(Directory.EnumerateFileSystemEntries(folders.Library));
-    }
-
-    [Fact]
-    public void Finds_the_links_into_a_download()
-    {
-        var video = folders.AddDownload("Film/film.mkv", 100);
-        folders.AddDownload("Film 2/film.mkv", 100);
-        var imported = importer.Import(Download("Film"), Movie);
-        folders.LinkInLibrary("linked folder", Download("Film") + "/");
-        folders.LinkInLibrary("by hand/film.mkv", "../../downloads/Film/film.mkv");
-        folders.LinkInLibrary("another/film.mkv", Download("Film 2/film.mkv"));
-        folders.AddToLibrary("real/film.mkv");
-
-        string[] expected = [imported.VideoPath, Path.Combine(folders.Library, "by hand/film.mkv"), Path.Combine(folders.Library, "linked folder")];
-        Assert.Equal(expected.Order(StringComparer.Ordinal), importer.LinksInto(Download("Film")).Order(StringComparer.Ordinal));
-        Assert.Equal(2, importer.LinksInto(video).Count);
     }
 
     [Fact]

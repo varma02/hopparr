@@ -48,6 +48,10 @@ public sealed class Database
         CREATE TABLE site_credentials (site_id TEXT PRIMARY KEY, user_name TEXT NOT NULL, password TEXT NOT NULL) STRICT;
         CREATE TABLE discord (id INTEGER PRIMARY KEY CHECK (id = 1), webhook TEXT NOT NULL) STRICT;
         """,
+        """
+        ALTER TABLE requests ADD COLUMN replaces TEXT;
+        ALTER TABLE requests ADD COLUMN video_path TEXT;
+        """,
     ];
 
     private readonly string connectionString;

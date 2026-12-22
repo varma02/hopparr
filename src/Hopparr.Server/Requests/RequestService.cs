@@ -1,5 +1,6 @@
 using Hopparr.Server.Api;
 using Hopparr.Server.Jellyfin;
+using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
 using Hopparr.Server.Releases;
 using Hopparr.Server.Storage;
@@ -14,6 +15,7 @@ public sealed class RequestService(
     RequestStore requests,
     SettingsStore settings,
     ReleaseSearch search,
+    LibraryService library,
     RequestWorkflow workflow,
     IHostApplicationLifetime lifetime,
     TimeProvider clock)
@@ -41,6 +43,7 @@ public sealed class RequestService(
         var limit = LimitFor(caller);
         var details = await GetMovieAsync(tmdbId, ct);
         if (!details.IsReleased(Today)) throw new RequestRefusedException(RefusalReason.NotReleased);
+        await RefuseIfInLibraryAsync(details.Movie, ct);
 
         var request = requests.CreateOrJoin(await NewRequestAsync(details.Movie, caller, ct), limit);
         return await StartAsync(request.Id, answerTime);
@@ -70,14 +73,51 @@ public sealed class RequestService(
     public async Task<Ranking> SearchReleasesAsync(int tmdbId, CancellationToken ct) =>
         await search.RunAsync((await GetMovieAsync(tmdbId, ct)).Movie, ct);
 
+    /// <summary>The same search for a movie that Jellyfin has.</summary>
+    public async Task<Ranking> SearchReleasesAsync(Guid itemId, CancellationToken ct) =>
+        await SearchReleasesAsync(await IdentifyAsync(await library.GetAsync(itemId, ct), ct), ct);
+
     /// <summary>Downloads a release that the admin picked, whether or not the profile accepts it.</summary>
-    public async Task<MovieRequest> DownloadAsync(int tmdbId, DownloadRelease release, Caller admin, CancellationToken ct)
+    public Task<MovieRequest> DownloadAsync(int tmdbId, DownloadRelease release, Caller admin, CancellationToken ct) =>
+        DownloadAsync(tmdbId, release, replaces: null, admin, ct);
+
+    /// <summary>
+    /// Downloads a release that takes the place of a library file once it is there. That file can be played until then.
+    /// </summary>
+    public async Task<MovieRequest> ReplaceAsync(Guid itemId, Guid versionId, DownloadRelease release, Caller admin, CancellationToken ct)
     {
-        var request = requests.FindActive(tmdbId)
-            ?? requests.CreateOrJoin(await NewRequestAsync((await GetMovieAsync(tmdbId, ct)).Movie, admin, ct), limit: null);
+        var old = await library.GetAsync(itemId, ct);
+        var path = LibraryService.GetChangeable(old, versionId).Path;
+        return await DownloadAsync(await IdentifyAsync(old, ct), release, path, admin, ct);
+    }
+
+    /// <param name="replaces">Null leaves it as it is for an active request.</param>
+    private async Task<MovieRequest> DownloadAsync(
+        int tmdbId, DownloadRelease release, string? replaces, Caller admin, CancellationToken ct)
+    {
+        var request = requests.FindActive(tmdbId);
+        if (request is null)
+        {
+            var movie = (await GetMovieAsync(tmdbId, ct)).Movie;
+            if (replaces is null) await RefuseIfInLibraryAsync(movie, ct);
+            // Saved together with its release, so that no search can start for it.
+            var created = Pick(await NewRequestAsync(movie, admin, ct));
+            request = requests.CreateOrJoin(created, limit: null);
+            if (request.Id == created.Id) return await StartAsync(created.Id, Task.Delay(AnswerWithin, clock, ct));
+        }
         if (request.Status == RequestStatus.Importing) throw new ApiException(ErrorCode.WrongStatus);
-        Save(request.Download(release.TorrentId, release.Name, clock.GetUtcNow()));
+        Save(Pick(request));
         return await StartAsync(request.Id, Task.Delay(AnswerWithin, clock, ct));
+
+        MovieRequest Pick(MovieRequest r) =>
+            r.Download(release.TorrentId, release.Name, clock.GetUtcNow()) with { Replaces = replaces ?? r.Replaces };
+    }
+
+    private async Task<int> IdentifyAsync(LibraryMovieView movie, CancellationToken ct)
+    {
+        if (movie.TmdbId is { } tmdbId) return tmdbId;
+        if (movie.ImdbId is null) throw new ApiException(ErrorCode.MovieNotIdentified);
+        return await tmdb.FindAsync(movie.ImdbId, ct) ?? throw new ApiException(ErrorCode.MovieNotFound);
     }
 
     private DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
@@ -92,11 +132,14 @@ public sealed class RequestService(
     private async Task<MovieDetails> GetMovieAsync(int tmdbId, CancellationToken ct) =>
         await tmdb.GetMovieAsync(tmdbId, ct) ?? throw new ApiException(ErrorCode.MovieNotFound);
 
+    private async Task RefuseIfInLibraryAsync(Movie movie, CancellationToken ct)
+    {
+        if ((await jellyfin.GetLibraryAsync(ct)).Contains(movie)) throw new RequestRefusedException(RefusalReason.AlreadyInLibrary);
+    }
+
     private async Task<MovieRequest> NewRequestAsync(Movie movie, Caller caller, CancellationToken ct)
     {
-        var library = jellyfin.GetLibraryAsync(ct);
         var userName = await jellyfin.GetUserNameAsync(caller.UserId, ct);
-        if ((await library).Contains(movie)) throw new RequestRefusedException(RefusalReason.AlreadyInLibrary);
         var now = clock.GetUtcNow();
         return new MovieRequest(Guid.NewGuid(), movie, [new Requester(caller.UserId, userName)], now, RequestStatus.Searching, now);
     }

@@ -38,8 +38,10 @@ public static class ServerApp
             .AddSingleton(new QBittorrentClient(Client("qBittorrent"), new QBittorrentSettings(config.QBittorrentUrl, config.QBittorrentApiKey)))
             .AddSingleton(s => new DiscordClient(
                 new HttpClient(http), s.GetRequiredService<AccountStore>(), s.GetRequiredService<AlertStore>(), clock))
-            .AddSingleton(new MovieImporter(config.LibraryPath))
+            .AddSingleton(new LibraryFolder(config.LibraryPath))
+            .AddSingleton<MovieImporter>()
             .AddSingleton<LibraryMonitor>()
+            .AddSingleton<LibraryService>()
             .AddSingleton<SiteMonitor>()
             .AddSingleton<ReleaseSearch>()
             .AddSingleton<RequestWorkflow>()

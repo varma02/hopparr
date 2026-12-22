@@ -12,6 +12,9 @@ public sealed record Subtitle(string Path, string Suffix)
 
     public static bool IsSubtitle(string path) => Extensions.Contains(System.IO.Path.GetExtension(path).ToLowerInvariant());
 
+    /// <summary>"hu" for "hun", "hungarian" and "magyar"; null for a word that is not a language.</summary>
+    public static string? LanguageCode(string word) => LanguageCodes.GetValueOrDefault(word.ToLowerInvariant());
+
     /// <summary>Picks the subtitles from a torrent's files and gives each a distinct suffix.</summary>
     public static IReadOnlyList<Subtitle> Find(IEnumerable<string> files, string videoPath)
     {
@@ -43,7 +46,7 @@ public sealed record Subtitle(string Path, string Suffix)
         var forced = words.Any(ForcedFlags.Contains);
         var hearingImpaired = words.Any(HearingImpairedFlags.Contains);
         var lastWord = words.LastOrDefault(w => !ForcedFlags.Contains(w) && !HearingImpairedFlags.Contains(w));
-        var language = lastWord is null ? null : LanguageCodes.GetValueOrDefault(lastWord);
+        var language = lastWord is null ? null : LanguageCode(lastWord);
 
         return (language is null ? "" : $".{language}") + (forced ? ".forced" : "") + (hearingImpaired ? ".sdh" : "");
     }

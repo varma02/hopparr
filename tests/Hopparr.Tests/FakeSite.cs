@@ -61,5 +61,8 @@ public sealed class FakeSite : ITorrentSite
         return Task.CompletedTask;
     }
 
-    public TimeSpan RequiredSeedTime(long downloadedBytes, double ratio) => TimeSpan.Zero;
+    public double RequiredSeedSecondsPerByte { get; set; }
+
+    public TimeSpan RequiredSeedTime(long downloadedBytes, double ratio) =>
+        TimeSpan.FromSeconds(RequiredSeedSecondsPerByte * downloadedBytes * (1 - ratio));
 }

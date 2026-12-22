@@ -39,7 +39,8 @@ public sealed class RequestStore(Database database)
         connection.Execute(
             """
             INSERT INTO requests VALUES ($id, $version, $tmdb, $movie, $created, $status, $next, $problems,
-                $torrent, $torrentName, $hash, $content, $libraryScan, $fullScan, $failure, $importFailure, $detail)
+                $torrent, $torrentName, $hash, $content, $libraryScan, $fullScan, $failure, $importFailure, $detail,
+                $replaces, $video)
             """,
             [
                 ("$tmdb", request.Movie.TmdbId), ("$movie", JsonSerializer.Serialize(request.Movie)),
@@ -91,7 +92,7 @@ public sealed class RequestStore(Database database)
         UPDATE requests SET version = version + 1, status = $status, next_step_at = $next, problems = $problems,
             torrent_id = $torrent, torrent_name = $torrentName, torrent_hash = $hash, content_path = $content,
             library_scan_at = $libraryScan, full_scan_at = $fullScan, failure = $failure,
-            import_failure = $importFailure, failure_detail = $detail
+            import_failure = $importFailure, failure_detail = $detail, replaces = $replaces, video_path = $video
         WHERE id = $id AND version = $version
         """,
         Progress(request)) == 1;
@@ -103,7 +104,7 @@ public sealed class RequestStore(Database database)
         ("$problems", request.Problems), ("$torrent", request.TorrentId), ("$torrentName", request.TorrentName),
         ("$hash", request.TorrentHash), ("$content", request.ContentPath), ("$libraryScan", request.LibraryScanAt),
         ("$fullScan", request.FullScanAt), ("$failure", request.Failure), ("$importFailure", request.ImportFailure),
-        ("$detail", request.FailureDetail),
+        ("$detail", request.FailureDetail), ("$replaces", request.Replaces), ("$video", request.VideoPath),
     ];
 
     private List<MovieRequest> Read(string filter, params (string, object?)[] parameters)
@@ -146,6 +147,8 @@ public sealed class RequestStore(Database database)
                 Failure = Name<FailureReason>("failure"),
                 ImportFailure = Name<ImportFailure>("import_failure"),
                 FailureDetail = Text("failure_detail"),
+                Replaces = Text("replaces"),
+                VideoPath = Text("video_path"),
             };
 
             string? Text(string column) => row[column] as string;

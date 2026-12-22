@@ -1,17 +1,15 @@
-using System.IO.Enumeration;
-
 namespace Hopparr.Server.Library;
 
 /// <param name="ImdbId">Form "tt1234567"; null when the movie has none.</param>
 public sealed record LibraryMovie(string Title, int Year, string? ImdbId, int TmdbId);
 
-public sealed record ImportedMovie(string Folder, string VideoPath, IReadOnlyList<string> SubtitlePaths);
+public sealed record ImportedMovie(string VideoPath, IReadOnlyList<string> SubtitlePaths);
 
 /// <summary>
 /// Symlinks finished downloads into the Jellyfin library. Link targets are the paths qBittorrent reports, so the
 /// downloads folder must be mounted at the same path everywhere. Every failure is an <see cref="ImportException"/>.
 /// </summary>
-public sealed class MovieImporter(string libraryRoot)
+public sealed class MovieImporter(LibraryFolder library)
 {
     /// <summary>Characters Windows and SMB clients cannot handle in names, besides the "/" that Linux forbids.</summary>
     private static readonly char[] IllegalCharacters = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
@@ -25,34 +23,14 @@ public sealed class MovieImporter(string libraryRoot)
 
     /// <summary>
     /// Adds a movie in place of one video and its subtitles, which are deleted once the new links are there.
-    /// Where the old files are links, only the links are deleted.
+    /// Where the old files are links, only the links are deleted. Other versions of the movie stay.
     /// </summary>
     /// <param name="oldVideoPath">A video in the library, in any folder.</param>
     public ImportedMovie Replace(string contentPath, LibraryMovie movie, string oldVideoPath)
     {
-        if (Path.GetRelativePath(libraryRoot, oldVideoPath).StartsWith("../"))
+        if (!library.Contains(oldVideoPath))
             throw new ArgumentException($"'{oldVideoPath}' is not in the library", nameof(oldVideoPath));
         return Place(contentPath, movie, Path.GetFullPath(oldVideoPath));
-    }
-
-    /// <summary>The library links that point to a torrent's file or folder, or into it. Deleting its files breaks them.</summary>
-    public IReadOnlyList<string> LinksInto(string contentPath)
-    {
-        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false };
-        var links = new FileSystemEnumerable<FileSystemInfo>(libraryRoot, (ref FileSystemEntry entry) => entry.ToFileSystemInfo(), options)
-        {
-            ShouldIncludePredicate = (ref FileSystemEntry entry) => entry.Attributes.HasFlag(FileAttributes.ReparsePoint),
-            ShouldRecursePredicate = (ref FileSystemEntry entry) => !entry.Attributes.HasFlag(FileAttributes.ReparsePoint),
-        };
-        return links
-            .Where(link =>
-            {
-                // Links the user made by hand can be relative.
-                var target = Path.GetFullPath(link.LinkTarget!, Path.GetDirectoryName(link.FullName)!);
-                return target.TrimEnd('/') == contentPath || target.StartsWith(contentPath + "/", StringComparison.Ordinal);
-            })
-            .Select(link => link.FullName)
-            .ToList();
     }
 
     /// <summary>"Title (Year) [imdbid-tt1234567]", the name Jellyfin documents for both the folder and the video.</summary>
@@ -69,26 +47,25 @@ public sealed class MovieImporter(string libraryRoot)
         {
             var content = TorrentContent.Read(contentPath);
             var baseName = BaseName(movie);
-            var folder = Path.GetFullPath(Path.Combine(libraryRoot, baseName));
+            var folder = Path.GetFullPath(Path.Combine(library.Root, baseName));
             var video = new LibraryLink(Path.Combine(folder, baseName + Path.GetExtension(content.Video).ToLowerInvariant()), content.Video);
             var subtitles = content.Subtitles.Select(s => new LibraryLink(Path.Combine(folder, baseName + s.Suffix), s.Path)).ToList();
             // The video comes last: once it is there, the movie is complete.
             List<LibraryLink> links = [.. subtitles, video];
 
-            RefuseLinkedFolder(folder);
+            RefuseLinkedFolder(video.Path);
             var oldFiles = BrokenLinks(folder);
             if (oldVideoPath is not null)
             {
-                RefuseLinkedFolder(Path.GetDirectoryName(oldVideoPath)!);
-                oldFiles.AddRange(VideoWithSubtitles(oldVideoPath));
+                RefuseLinkedFolder(oldVideoPath);
+                oldFiles.AddRange(library.WithSubtitles(oldVideoPath));
             }
 
-            RefuseConflicts(folder, links, oldFiles);
+            RefuseConflicts(folder, links, oldFiles, keepsOtherVersions: oldVideoPath is not null);
             CreateLinks(folder, links.Where(l => !l.IsDone()).ToList());
-            foreach (var file in oldFiles.Except(links.Select(l => l.Path)))
-                File.Delete(file);
+            library.Delete(oldFiles.Except(links.Select(l => l.Path)).ToList());
 
-            return new ImportedMovie(folder, video.Path, subtitles.Select(s => s.Path).ToList());
+            return new ImportedMovie(video.Path, subtitles.Select(s => s.Path).ToList());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -96,14 +73,10 @@ public sealed class MovieImporter(string libraryRoot)
         }
     }
 
-    /// <summary>Below a linked folder, "library" files are really the files of a download.</summary>
-    private void RefuseLinkedFolder(string folder)
+    private void RefuseLinkedFolder(string filePath)
     {
-        for (var current = new DirectoryInfo(folder); current.FullName.Length > Path.GetFullPath(libraryRoot).TrimEnd('/').Length; current = current.Parent!)
-        {
-            if (current.LinkTarget is not null)
-                throw new ImportException(ImportFailure.LinkedFolder, $"'{current.FullName}' is a symlink to '{current.LinkTarget}'. Remove that link first.");
-        }
+        if (library.LinkedFolderAbove(filePath) is { } link)
+            throw new ImportException(ImportFailure.LinkedFolder, $"'{link.FullName}' is a symlink to '{link.LinkTarget}'. Remove that link first.");
     }
 
     private static List<string> BrokenLinks(string folder) =>
@@ -112,25 +85,17 @@ public sealed class MovieImporter(string libraryRoot)
             .Where(f => File.ResolveLinkTarget(f, returnFinalTarget: true) is { Exists: false })
             .ToList();
 
-    /// <summary>A library video, if it exists, and the subtitles named after it.</summary>
-    private static IEnumerable<string> VideoWithSubtitles(string videoPath)
-    {
-        var prefix = Path.ChangeExtension(videoPath, null) + ".";
-        return FilesIn(Path.GetDirectoryName(videoPath)!)
-            .Where(f => f == videoPath || (Subtitle.IsSubtitle(f) && f.StartsWith(prefix, StringComparison.Ordinal)));
-    }
-
     /// <summary>Includes links, broken ones too.</summary>
     private static IEnumerable<string> FilesIn(string folder) =>
         Directory.Exists(folder) ? Directory.EnumerateFiles(folder) : [];
 
-    private static void RefuseConflicts(string folder, List<LibraryLink> links, List<string> oldFiles)
+    private static void RefuseConflicts(string folder, List<LibraryLink> links, List<string> oldFiles, bool keepsOtherVersions)
     {
         var linksByPath = links.ToDictionary(l => l.Path);
         var conflict = FilesIn(folder).Except(oldFiles).FirstOrDefault(file =>
             linksByPath.TryGetValue(file, out var link)
                 ? !link.IsDone()
-                : TorrentContent.IsVideo(file) && !TorrentContent.IsExtra(Path.GetFileName(file)));
+                : !keepsOtherVersions && TorrentContent.IsVideo(file) && !TorrentContent.IsExtra(Path.GetFileName(file)));
         if (conflict is not null)
             throw new ImportException(ImportFailure.AlreadyInLibrary, $"The library already has '{conflict}'");
     }

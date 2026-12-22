@@ -45,7 +45,8 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, ILogger<RequestV
                 request.TorrentName,
                 request.Failure,
                 request.ImportFailure,
-                request.FailureDetail)).ToList();
+                request.FailureDetail,
+                request.Replaces)).ToList();
 
     /// <summary>
     /// By request. Holds only requests that are downloading, and none when qBittorrent does not answer: the requests

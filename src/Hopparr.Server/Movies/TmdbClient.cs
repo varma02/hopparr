@@ -41,6 +41,13 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
         return cache.Set(tmdbId, details, DetailsLifetime);
     }
 
+    /// <returns>The TMDB ID; null when TMDB does not know the IMDb ID, or not as a movie.</returns>
+    public async Task<int?> FindAsync(string imdbId, CancellationToken ct)
+    {
+        using var response = await http.GetAsync(Address($"find/{Uri.EscapeDataString(imdbId)}?external_source=imdb_id"), ct);
+        return (await ReadAsync<FindAnswer>(response, ct)).MovieResults.FirstOrDefault()?.Id;
+    }
+
     private string Address(string pathAndQuery) => $"https://api.themoviedb.org/3/{pathAndQuery}&api_key={apiKey}";
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken ct)
@@ -90,6 +97,10 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
     private static string? NullIfEmpty(string? text) => string.IsNullOrEmpty(text) ? null : text;
 
     // The property names below follow TMDB's JSON keys.
+    private sealed record FindAnswer(FoundMovie[] MovieResults);
+
+    private sealed record FoundMovie(int Id);
+
     private sealed record SearchAnswer(SearchResult[] Results);
 
     private sealed record SearchResult(int Id, string Title, string? Overview, string? PosterPath);

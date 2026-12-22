@@ -152,16 +152,19 @@ public sealed class RequestWorkflow(
         if (library.Check().Status != LibraryCheckStatus.Ok) return Wait(request);
 
         var movie = request.Movie;
-        var imported = importer.Import(
-            request.ContentPath!, new LibraryMovie(movie.EnglishTitle, movie.Year, movie.ImdbId, movie.TmdbId));
-        await jellyfin.ScanLibraryOfAsync(imported.Folder, ct);
+        var libraryMovie = new LibraryMovie(movie.EnglishTitle, movie.Year, movie.ImdbId, movie.TmdbId);
+        var imported = request.Replaces is null
+            ? importer.Import(request.ContentPath!, libraryMovie)
+            : importer.Replace(request.ContentPath!, libraryMovie, request.Replaces);
+        await jellyfin.ScanLibraryOfAsync(imported.VideoPath, ct);
         var now = clock.GetUtcNow();
-        return new Step(Next(request with { LibraryScanAt = now }, now + LibraryCheckInterval));
+        return new Step(Next(request with { VideoPath = imported.VideoPath, LibraryScanAt = now }, now + LibraryCheckInterval));
     }
 
     private async Task<Step> CheckLibraryAsync(MovieRequest request, DateTimeOffset lastScanAt, CancellationToken ct)
     {
-        if ((await jellyfin.GetLibraryAsync(ct)).Contains(request.Movie)) return Ready(request);
+        // Not by the movie's IDs, which Jellyfin also lists for a video that is being replaced.
+        if (request.VideoPath is { } path && (await jellyfin.GetLibraryAsync(ct)).Paths.Contains(path)) return Ready(request);
 
         var now = clock.GetUtcNow();
         if (now < lastScanAt + ScanTimeout) return new Step(Next(request, now + LibraryCheckInterval));

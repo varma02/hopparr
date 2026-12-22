@@ -1,11 +1,14 @@
 namespace Hopparr.Server.Downloads;
 
+/// <param name="SavePath">The folder with the torrent's files once it is complete.</param>
 /// <param name="Progress">0 to 1.</param>
 /// <param name="Eta">Time until the download completes. Null while unknown and once it is complete.</param>
 /// <param name="ContentPath">The torrent's file or folder, as qBittorrent sees it.</param>
 /// <param name="Ratio">Infinity when something was uploaded without downloading anything.</param>
 public sealed record TorrentStatus(
     string Hash,
+    string Name,
+    string SavePath,
     TorrentState State,
     double Progress,
     TimeSpan? Eta,
@@ -13,7 +16,14 @@ public sealed record TorrentStatus(
     string ContentPath,
     long DownloadedBytes,
     TimeSpan SeedingTime,
-    double Ratio);
+    double Ratio)
+{
+    /// <summary>
+    /// False when a file is certainly not in this torrent. A torrent with several files and no folder of its own has the
+    /// whole downloads folder as its content.
+    /// </summary>
+    public bool MayContain(string filePath) => filePath == ContentPath || filePath.StartsWith(ContentPath + "/", StringComparison.Ordinal);
+}
 
 public enum TorrentState
 {

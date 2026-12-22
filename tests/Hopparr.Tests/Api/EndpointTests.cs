@@ -64,6 +64,11 @@ public sealed class EndpointTests : IAsyncLifetime
     [InlineData("GET", "discord")]
     [InlineData("PUT", "discord", """{"webhookUrl":null}""")]
     [InlineData("GET", "library")]
+    [InlineData("GET", "library/movies")]
+    [InlineData("GET", "library/movies/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/releases")]
+    [InlineData("POST", "library/movies/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/versions/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/replace", """{"torrentId":"1","name":"x"}""")]
+    [InlineData("GET", "library/movies/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/versions/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/deletion")]
+    [InlineData("POST", "library/movies/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/versions/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/deletion", """{"linkTarget":null,"torrents":[],"otherLinks":[]}""")]
     public async Task Admin_endpoints_refuse_users(string method, string path, string? body = null)
     {
         using var client = Client(User);
@@ -196,6 +201,39 @@ public sealed class EndpointTests : IAsyncLifetime
 
         await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
             await client.PutAsJsonAsync("/api/admin/settings", changed with { RetryHours = 0 }));
+    }
+
+    [Theory]
+    [InlineData(true, 1, null, null, null)]
+    [InlineData(true, 0, 0.0, 10.0, 10.0)]
+    [InlineData(true, 0, 10.0, 10.0, 12.0)]
+    [InlineData(false, -1, null, null, null)]
+    [InlineData(false, 0, -1.0, null, null)]
+    [InlineData(false, 0, null, -1.0, null)]
+    [InlineData(false, 0, null, 0.0, null)]
+    [InlineData(false, 0, 11.0, 10.0, 12.0)]
+    [InlineData(false, 0, null, null, 12.0)]
+    [InlineData(false, 0, null, 10.0, 9.0)]
+    public async Task A_profile_must_not_contradict_itself(bool isValid, int minSeeders, double? min, double? max, double? lastResort)
+    {
+        var quality = new AllowedQuality(Quality.BluRay720, min, max, lastResort);
+
+        await SavesAsync(isValid, QualityProfile.Default with { MinSeeders = minSeeders, Qualities = [new(Quality.WebDl720), quality] });
+    }
+
+    [Fact]
+    public async Task A_profile_must_not_list_a_quality_twice() =>
+        await SavesAsync(false, QualityProfile.Default with { Qualities = [new(Quality.WebDl720), new(Quality.WebDl720, MaxGiB: 5)] });
+
+    private async Task SavesAsync(bool isValid, QualityProfile profile)
+    {
+        using var client = Client(Admin);
+        var response = await client.PutAsJsonAsync("/api/admin/settings", ServerSettings.Default with { Profile = profile });
+
+        if (isValid)
+            await ReadAsync<ServerSettings>(response);
+        else
+            await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, response);
     }
 
     [Fact]

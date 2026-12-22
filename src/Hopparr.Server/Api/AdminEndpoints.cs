@@ -1,6 +1,7 @@
 using Hopparr.Server.Alerts;
 using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
+using Hopparr.Server.Releases;
 using Hopparr.Server.Requests;
 using Hopparr.Server.Sites;
 using Hopparr.Server.Storage;
@@ -29,19 +30,7 @@ public static class AdminEndpoints
 
         admin.MapGet("/movies/{tmdbId:int}/releases", async (
             int tmdbId, RequestService service, ITorrentSite site, CancellationToken ct) =>
-        {
-            var ranking = await service.SearchReleasesAsync(tmdbId, ct);
-            return ranking.Accepted.Concat(ranking.Rejected).Select(c => new ReleaseView(
-                c.Torrent.Id,
-                c.Torrent.Name,
-                c.Quality,
-                c.AudioLanguages,
-                c.SubtitleLanguages,
-                c.Torrent.SizeBytes,
-                c.Torrent.Seeders,
-                c.Rejections,
-                site.DetailsUrl(c.Torrent.Id)));
-        });
+            Show(await service.SearchReleasesAsync(tmdbId, ct), site));
 
         admin.MapPost("/movies/{tmdbId:int}/download", async (
             int tmdbId, DownloadRelease body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
@@ -51,7 +40,7 @@ public static class AdminEndpoints
 
         admin.MapPut("/settings", (ServerSettings body, SettingsStore settings) =>
         {
-            if (body.RetryHours < 1 || !IsValid(body.GlobalLimit)) throw new ApiException(ErrorCode.InvalidInput);
+            if (body.RetryHours < 1 || !IsValid(body.GlobalLimit) || !IsValid(body.Profile)) throw new ApiException(ErrorCode.InvalidInput);
             settings.Save(body);
             return settings.Get();
         });
@@ -96,7 +85,41 @@ public static class AdminEndpoints
             var check = library.Check();
             return new LibraryView(check.Status, check.Detail);
         });
+
+        var movies = admin.MapGroup("/library/movies");
+
+        movies.MapGet("", (string? q, int? start, LibraryService library, CancellationToken ct) =>
+            start is < 0 ? throw new ApiException(ErrorCode.InvalidInput) : library.GetPageAsync(q, start ?? 0, ct));
+
+        movies.MapGet("/{itemId:guid}/releases", async (
+            Guid itemId, RequestService service, ITorrentSite site, CancellationToken ct) =>
+            Show(await service.SearchReleasesAsync(itemId, ct), site));
+
+        movies.MapPost("/{itemId:guid}/versions/{versionId:guid}/replace", async (
+            Guid itemId, Guid versionId, DownloadRelease body, Language lang, Caller caller,
+            RequestService service, RequestViews views, CancellationToken ct) =>
+            await views.ShowToAdminAsync(await service.ReplaceAsync(itemId, versionId, body, caller, ct), lang, caller, ct));
+
+        movies.MapGet("/{itemId:guid}/versions/{versionId:guid}/deletion", (
+            Guid itemId, Guid versionId, LibraryService library, CancellationToken ct) =>
+            library.PreviewDeletionAsync(itemId, versionId, ct));
+
+        movies.MapPost("/{itemId:guid}/versions/{versionId:guid}/deletion", (
+            Guid itemId, Guid versionId, DeleteLibraryFile body, LibraryService library, CancellationToken ct) =>
+            library.DeleteAsync(itemId, versionId, body, ct));
     }
+
+    private static IEnumerable<ReleaseView> Show(Ranking ranking, ITorrentSite site) =>
+        ranking.Accepted.Concat(ranking.Rejected).Select(c => new ReleaseView(
+            c.Torrent.Id,
+            c.Torrent.Name,
+            c.Quality,
+            c.AudioLanguages,
+            c.SubtitleLanguages,
+            c.Torrent.SizeBytes,
+            c.Torrent.Seeders,
+            c.Rejections,
+            site.DetailsUrl(c.Torrent.Id)));
 
     /// <summary>Only Discord itself, so that a typo is noticed and nobody can point Hopparr at another host.</summary>
     private static Uri ParseWebhook(string text) =>
@@ -105,6 +128,16 @@ public static class AdminEndpoints
             && url.AbsolutePath.StartsWith("/api/webhooks/", StringComparison.Ordinal)
             ? url
             : throw new ApiException(ErrorCode.InvalidInput);
+
+    /// <summary>False for a profile that contradicts itself, so that some of its qualities could never match.</summary>
+    private static bool IsValid(QualityProfile profile) =>
+        profile.MinSeeders >= 0
+        && profile.Qualities.DistinctBy(q => q.Quality).Count() == profile.Qualities.Count
+        && profile.Qualities.All(q =>
+            q.MinGiB is null or >= 0
+            && q.MaxGiB is null or > 0
+            && !(q.MinGiB > q.MaxGiB)
+            && (q.LastResortGiB is null || q.LastResortGiB >= q.MaxGiB));
 
     private static bool IsValid(RequestLimit? limit) => limit is null or { Movies: >= 0, Days: >= 1 };
 }

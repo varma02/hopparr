@@ -11,13 +11,15 @@ namespace Hopparr.Contracts;
 /// <param name="Failure">Set exactly when the status is Failed.</param>
 /// <param name="ImportFailure">Why the import failed; set exactly when the failure is ImportFailed.</param>
 /// <param name="FailureDetail">Technical text for the admin, not translated.</param>
+/// <param name="Replaces">The library file that this release takes the place of; null for a movie that is new.</param>
 public sealed record AdminRequestView(
     RequestView Request,
     IReadOnlyList<Requester> Requesters,
     string? TorrentName,
     FailureReason? Failure,
     ImportFailure? ImportFailure,
-    string? FailureDetail);
+    string? FailureDetail,
+    string? Replaces);
 
 public sealed record Requester(Guid UserId, string UserName);
 
@@ -85,7 +87,7 @@ public sealed record ReleaseView(
 /// </summary>
 public sealed record DownloadRelease(string TorrentId, string Name);
 
-/// <summary>GET and PUT /api/admin/settings.</summary>
+/// <summary>GET and PUT /api/admin/settings. A profile that contradicts itself, such as a minimum size above the maximum, is InvalidInput.</summary>
 /// <param name="GlobalLimit">For users without their own setting; null means unlimited.</param>
 /// <param name="RetryHours">How long to wait before searching again for a movie that was not found.</param>
 public sealed record ServerSettings(QualityProfile Profile, RequestLimit? GlobalLimit, int RetryHours)
@@ -131,3 +133,98 @@ public sealed record DiscordView(bool IsWebhookSet);
 /// <summary>PUT /api/admin/discord. Answers with a <see cref="DiscordView"/>; the address is never returned.</summary>
 /// <param name="WebhookUrl">https://discord.com/api/webhooks/... Null or empty removes it.</param>
 public sealed record DiscordSettings(string? WebhookUrl);
+
+/// <summary>
+/// GET /api/admin/library/movies?q=...&amp;start=0 returns up to 50 of the movies that Jellyfin has, by title, starting with
+/// this position. Without q these are all movies.
+/// </summary>
+/// <remarks>
+/// GET /api/admin/library/movies/{itemId}/releases searches the site for one of them and returns <see cref="ReleaseView"/>s.
+/// POST /api/admin/library/movies/{itemId}/versions/{versionId}/replace?lang=hu takes a <see cref="DownloadRelease"/> and
+/// answers with an <see cref="AdminRequestView"/>: the release is downloaded like any request, and then takes the place of this
+/// version, which can be played until then. Both fail with MovieNotIdentified when Jellyfin has no ID for the movie.
+/// </remarks>
+/// <param name="Total">On all pages.</param>
+public sealed record LibraryPage(IReadOnlyList<LibraryMovieView> Movies, int Total);
+
+/// <param name="Title">As Jellyfin shows it, whatever the language of the UI.</param>
+/// <param name="Versions">Usually one.</param>
+public sealed record LibraryMovieView(
+    Guid ItemId,
+    string Title,
+    int? Year,
+    string? ImdbId,
+    int? TmdbId,
+    IReadOnlyList<LibraryVersion> Versions);
+
+/// <param name="Height">Of the picture, in pixels. Jellyfin's knowledge, like the size and the languages.</param>
+/// <param name="SubtitleLanguages">Without forced subtitles.</param>
+public sealed record LibraryVersion(
+    Guid VersionId,
+    string Path,
+    LibraryFileKind Kind,
+    long? SizeBytes,
+    int? Height,
+    IReadOnlyList<string> AudioLanguages,
+    IReadOnlyList<string> SubtitleLanguages);
+
+/// <summary>What Hopparr finds at the path of a library video. Only a link, a broken link or a real file can be replaced or deleted.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<LibraryFileKind>))]
+public enum LibraryFileKind
+{
+    Link,
+
+    /// <summary>A link whose target is gone. Jellyfin still lists the movie but cannot play it.</summary>
+    BrokenLink,
+
+    /// <summary>The library holds the movie's data itself, so deleting it loses the data.</summary>
+    RealFile,
+
+    /// <summary>Jellyfin lists it, but there is nothing at its path.</summary>
+    Missing,
+
+    /// <summary>Not in Hopparr's library folder.</summary>
+    OutsideLibrary,
+
+    /// <summary>In a folder that is a link, so the files in it are really those of a download.</summary>
+    InLinkedFolder,
+
+    /// <summary>A DVD or Blu-ray folder.</summary>
+    Folder,
+}
+
+/// <summary>
+/// GET /api/admin/library/movies/{itemId}/versions/{versionId}/deletion tells what deleting this version would do. It
+/// changes nothing.
+/// </summary>
+/// <param name="LinkTarget">The file the library entry points to, which stays unless its torrent is deleted too. Null when the
+/// library holds the data itself, which is then lost.</param>
+/// <param name="Files">The library entry: the video and its subtitles.</param>
+/// <param name="Torrents">Those in qBittorrent that have this file. Usually one, or none.</param>
+/// <param name="OtherLinks">The other library links into these torrents. They are deleted together with the torrents, because
+/// they would not work any more.</param>
+public sealed record DeletionPreview(
+    string Path,
+    string? LinkTarget,
+    IReadOnlyList<string> Files,
+    IReadOnlyList<LibraryTorrent> Torrents,
+    IReadOnlyList<string> OtherLinks);
+
+/// <param name="RequiredSeedSeconds">How much longer it has to seed by the site's rule; 0 when it has done its part. Hopparr
+/// cannot tell whether a torrent is from the site, and for others this means nothing.</param>
+public sealed record LibraryTorrent(string Hash, string Name, long RequiredSeedSeconds);
+
+/// <summary>
+/// POST /api/admin/library/movies/{itemId}/versions/{versionId}/deletion deletes this version. Answers with a
+/// <see cref="DeletionResult"/>. The call repeats what the preview said and the admin accepted; when that is no longer true, it
+/// fails with LibraryChanged and deletes nothing.
+/// </summary>
+/// <param name="LinkTarget">From the preview, null included.</param>
+/// <param name="Torrents">Empty to delete only the library entry. The hashes of all torrents in the preview to delete these with
+/// their files as well.</param>
+/// <param name="OtherLinks">All from the preview when torrents are deleted; else ignored.</param>
+public sealed record DeleteLibraryFile(string? LinkTarget, IReadOnlyList<string> Torrents, IReadOnlyList<string> OtherLinks);
+
+/// <param name="Deleted">Library files and links.</param>
+/// <param name="LeftBehind">What else is in their folders, such as pictures or another version. Empty folders are deleted.</param>
+public sealed record DeletionResult(IReadOnlyList<string> Deleted, IReadOnlyList<string> LeftBehind);

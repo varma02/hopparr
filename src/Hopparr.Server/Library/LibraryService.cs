@@ -1,0 +1,121 @@
+using Hopparr.Server.Api;
+using Hopparr.Server.Downloads;
+using Hopparr.Server.Jellyfin;
+using Hopparr.Server.Sites;
+
+namespace Hopparr.Server.Library;
+
+/// <summary>What an admin can do by hand with the movies that Jellyfin has: list them and delete their files.</summary>
+public sealed class LibraryService(
+    JellyfinClient jellyfin, LibraryFolder library, QBittorrentClient qBittorrent, ITorrentSite site, ILogger<LibraryService> logger)
+{
+    /// <summary>Jellyfin takes about 3 ms per movie to put its media streams together, so they are never loaded for all.</summary>
+    private const int PageSize = 50;
+
+    public async Task<LibraryPage> GetPageAsync(string? search, int start, CancellationToken ct)
+    {
+        var page = await jellyfin.GetMoviesAsync(search, start, PageSize, ct);
+        return new LibraryPage(page.Items.Select(Show).ToList(), page.TotalRecordCount);
+    }
+
+    public async Task<LibraryMovieView> GetAsync(Guid itemId, CancellationToken ct) =>
+        await jellyfin.FindMovieAsync(itemId, ct) is { } movie ? Show(movie) : throw new ApiException(ErrorCode.MovieNotFound);
+
+    /// <summary>A version whose file may be replaced or deleted.</summary>
+    public static LibraryVersion GetChangeable(LibraryMovieView movie, Guid versionId)
+    {
+        var version = movie.Versions.FirstOrDefault(v => v.VersionId == versionId) ?? throw new ApiException(ErrorCode.MovieNotFound);
+        return version.Kind is LibraryFileKind.Link or LibraryFileKind.BrokenLink or LibraryFileKind.RealFile
+            ? version
+            : throw new ApiException(ErrorCode.LibraryFileUntouchable);
+    }
+
+    /// <summary>What deleting this version would do, as things are now.</summary>
+    public async Task<DeletionPreview> PreviewDeletionAsync(Guid itemId, Guid versionId, CancellationToken ct)
+    {
+        var path = GetChangeable(await GetAsync(itemId, ct), versionId).Path;
+        var target = LibraryFolder.TargetOf(path);
+        var files = library.WithSubtitles(path);
+
+        var torrents = new List<LibraryTorrent>();
+        var torrentPaths = new HashSet<string>();
+        foreach (var torrent in (await qBittorrent.GetAllAsync(ct)).Where(t => t.MayContain(target ?? path)))
+        {
+            var paths = await qBittorrent.GetPathsAsync(torrent, ct);
+            if (!paths.Contains(target ?? path)) continue;
+            torrentPaths.UnionWith(paths);
+            var seedTimeLeft = site.RequiredSeedTime(torrent.DownloadedBytes, torrent.Ratio) - torrent.SeedingTime;
+            torrents.Add(new LibraryTorrent(torrent.Hash, torrent.Name, Math.Max(0, (long)seedTimeLeft.TotalSeconds)));
+        }
+        return new DeletionPreview(path, target, files, torrents, library.LinksTo(torrentPaths).Except(files).ToList());
+    }
+
+    /// <summary>Deletes a version, unless something is not as the admin saw it in the preview.</summary>
+    public async Task<DeletionResult> DeleteAsync(Guid itemId, Guid versionId, DeleteLibraryFile accepted, CancellationToken ct)
+    {
+        var preview = await PreviewDeletionAsync(itemId, versionId, ct);
+        var withTorrents = accepted.Torrents.Count > 0;
+        if (accepted.LinkTarget != preview.LinkTarget
+            || (withTorrents && !preview.Torrents.Select(t => t.Hash).ToHashSet().SetEquals(accepted.Torrents))
+            || (withTorrents && !preview.OtherLinks.ToHashSet().SetEquals(accepted.OtherLinks)))
+        {
+            throw new ApiException(ErrorCode.LibraryChanged);
+        }
+
+        // From here on it is finished even if the admin closes the page. The torrents go first: if something fails
+        // after that, the movie is still listed, with a broken link, and can be deleted again.
+        foreach (var torrent in accepted.Torrents)
+            await qBittorrent.RemoveAsync(torrent, deleteFiles: true, CancellationToken.None);
+        var deleted = withTorrents ? preview.Files.Concat(preview.OtherLinks).ToList() : preview.Files;
+        var left = Delete(deleted);
+        await TellJellyfinAsync(preview.Path);
+        return new DeletionResult(deleted, left);
+    }
+
+    private IReadOnlyList<string> Delete(IReadOnlyList<string> files)
+    {
+        try
+        {
+            return library.Delete(files);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            logger.LogError(e, "Library files could not be deleted");
+            throw new ApiException(ErrorCode.LibraryNotWritable);
+        }
+    }
+
+    private async Task TellJellyfinAsync(string path)
+    {
+        try
+        {
+            await jellyfin.ScanLibraryOfAsync(path, CancellationToken.None);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            // The files are gone all the same, and Jellyfin notices at its next scan.
+            logger.LogWarning("Jellyfin was not told about a deletion: {Reason}", e.Message);
+        }
+    }
+
+    private LibraryMovieView Show(JellyfinMovie movie) => new(
+        Guid.Parse(movie.Id),
+        movie.Name,
+        movie.ProductionYear,
+        string.IsNullOrEmpty(movie.ProviderIds.Imdb) ? null : movie.ProviderIds.Imdb,
+        int.TryParse(movie.ProviderIds.Tmdb, out var tmdbId) ? tmdbId : null,
+        movie.MediaSources.Select(source => new LibraryVersion(
+            Guid.Parse(source.Id),
+            source.Path,
+            library.KindOf(source.Path),
+            source.Size,
+            source.MediaStreams.FirstOrDefault(s => s.Type == "Video")?.Height,
+            Languages(source, "Audio"),
+            Languages(source, "Subtitle"))).ToList());
+
+    private static IReadOnlyList<string> Languages(JellyfinMediaSource source, string type) => source.MediaStreams
+        .Where(s => s.Type == type && !s.IsForced && s.Language is not (null or "" or "und"))
+        .Select(s => Subtitle.LanguageCode(s.Language!) ?? s.Language!)
+        .Distinct()
+        .ToList();
+}
