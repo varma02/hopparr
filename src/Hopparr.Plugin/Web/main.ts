@@ -1,4 +1,5 @@
 import css from './hopparr.css' with { type: 'text' };
+import { showDownloadNotice } from './downloadNotice';
 import { keepMenuEntry } from './menu';
 import { startPolling } from './requests';
 import { REQUESTS_ROUTE, showRequestsPage } from './requestsPage';
@@ -13,6 +14,10 @@ document.addEventListener('viewbeforeshow', event => {
     const page = event.target as HTMLElement;
     if (page.id === 'searchPage') showSearchSection(page);
     if (page.id === 'fallbackPage' && location.hash === REQUESTS_ROUTE && window.ApiClient?.getCurrentUserId()) showRequestsPage(page);
+});
+document.addEventListener('viewshow', event => {
+    const page = event.target as HTMLElement;
+    if (page.id === 'itemDetailPage') void showDownloadNotice(page);
 });
 document.addEventListener('input', searchIfChanged);
 window.addEventListener('popstate', searchIfChanged);

@@ -39,6 +39,11 @@
 .hopparrAction .raised { margin: 0; }
 .hopparrAction > :empty { display: none; }
 
+.hopparrCard .hopparrStatus > .secondary { font-size: 0.86em; }
+.hopparrWatchable { font-weight: 600; }
+.hopparrNotice { max-width: 40em; margin: 1em 0; }
+.hopparrNotice > .itemProgressBar { margin: 0.5em 0; }
+
 /* The modern menus already space their icons. */
 :is(.MuiToolbar-root, .MuiDrawer-root) .hopparrMenuEntry .navMenuOptionIcon { margin: 0; }
 

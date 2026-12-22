@@ -40,7 +40,7 @@ export async function refreshRequests() {
     });
     try {
         own = await getRequests(language());
-        announceReady(userId, own);
+        announcePlayable(userId, own);
     } catch {
         own = undefined;
     }
@@ -60,18 +60,17 @@ export function startPolling() {
     }, FAST_POLL);
 }
 
-/** A toast for each request that became ready since this browser last looked. */
-function announceReady(userId: string, requests: RequestView[]) {
+/** One toast for each request, when this browser first sees that it can be watched to its end. */
+function announcePlayable(userId: string, requests: RequestView[]) {
     const key = `hopparr-ready-${userId}`;
-    const ready = requests.filter(r => r.status === 'Ready');
     const stored = localStorage.getItem(key);
+    const announced = JSON.parse(stored ?? '[]') as string[];
+    const playable = requests.filter(r => !announced.includes(r.id) && (r.status === 'Ready' || r.isWatchable && r.waitSeconds === 0));
     if (stored) {
-        const announced = JSON.parse(stored) as string[];
-        for (const r of ready) {
-            if (!announced.includes(r.id)) Dashboard.alert(fill(text('isReady'), { title: r.title }));
-        }
+        for (const r of playable) Dashboard.alert(fill(text(r.isWatchable ? 'isWatchable' : 'isReady'), { title: r.title }));
     }
-    localStorage.setItem(key, JSON.stringify(ready.map(r => r.id)));
+    const isListed = (id: string) => requests.some(r => r.id === id);
+    localStorage.setItem(key, JSON.stringify([...announced.filter(isListed), ...playable.map(r => r.id)]));
 }
 
 export async function sendRequest(movie: MovieResult) {

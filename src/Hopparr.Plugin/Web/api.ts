@@ -1,7 +1,7 @@
 /* Mirrors Hopparr.Contracts, as the container writes it: the plugin passes its answers through unchanged. */
 
 export type RequestStatus =
-    'WaitingForApproval' | 'Searching' | 'NotFound' | 'Downloading' | 'Importing' | 'Ready' | 'Failed' | 'Denied';
+    'WaitingForApproval' | 'Searching' | 'NotFound' | 'Downloading' | 'Importing' | 'Ready' | 'Failed' | 'Stopped' | 'Denied';
 
 export interface RequestView {
     id: string;
@@ -19,6 +19,11 @@ export interface RequestView {
     denialReason: string | null;
     /** Set while the movie can't be requested because this request was denied; forever when "until" is null. */
     block: { until: string | null } | null;
+    isPaused: boolean;
+    /** Only while downloading: Jellyfin has the movie already, and its beginning can be played. */
+    isWatchable: boolean;
+    /** How much longer to wait, so that playing it doesn't catch up with the download; null when nobody can tell. */
+    waitSeconds: number | null;
 }
 
 export type RefusalReason = 'NotReleased' | 'AlreadyInLibrary' | 'UserBlocked' | 'Denied';
@@ -52,6 +57,10 @@ export const findInLibrary = ({ tmdbId, imdbId }: RequestView) =>
 
 export const getRequests = (lang: string) =>
     ApiClient.fetch<RequestView[]>({ type: 'GET', url: ApiClient.getUrl('Hopparr/Requests', { lang }), dataType: 'json' });
+
+/** Everybody's requests that can be watched while they still download. */
+export const getDownloads = (lang: string) =>
+    ApiClient.fetch<RequestView[]>({ type: 'GET', url: ApiClient.getUrl('Hopparr/Downloads', { lang }), dataType: 'json' });
 
 export const getRequest = (id: string, lang: string) =>
     ApiClient.fetch<RequestView>({ type: 'GET', url: ApiClient.getUrl(`Hopparr/Requests/${id}`, { lang }), dataType: 'json' });

@@ -1,6 +1,6 @@
-import type { MovieResult } from './api';
+import { findInLibrary, type MovieResult, type RequestView } from './api';
 import { element, poster } from './dom';
-import { requestAction } from './requestStatus';
+import { playableAction, requestAction } from './requestStatus';
 import { text } from './texts';
 
 export function openMovieDialog(movie: MovieResult) {
@@ -17,6 +17,17 @@ export function openMovieDialog(movie: MovieResult) {
     closeButton.title = closeButton.ariaLabel = text('close');
     closeButton.addEventListener('click', () => close(dialog));
 
+    const goToMovie = async (request: RequestView) => {
+        const [itemId] = await findInLibrary(request).catch(() => []);
+        if (!itemId) {
+            Dashboard.alert(text('notInYourLibrary'));
+            return;
+        }
+        close(dialog);
+        // Closing goes one step back in the history, which has to happen before the next step forward.
+        await closed;
+        showItem(itemId);
+    };
     const { status, choice } = requestAction(movie);
     dialog.append(closeButton, element('div', 'hopparrDialogContent',
         element('div', 'hopparrDialogPoster', poster(movie.posterUrl)),
@@ -27,8 +38,12 @@ export function openMovieDialog(movie: MovieResult) {
                 ...movie.imdbId ? [link('IMDb', `https://www.imdb.com/title/${movie.imdbId}/`)] : [],
                 link('TMDB', `https://www.themoviedb.org/movie/${movie.tmdbId}`)),
             element('p', '', movie.overview || text('noOverview')),
-            element('div', 'hopparrAction', status, choice))));
-    void open(dialog);
+            element('div', 'hopparrAction', status, playableAction(movie, request => void goToMovie(request)), choice))));
+    const closed = open(dialog);
+}
+
+export function showItem(itemId: string) {
+    location.hash = `#/details?id=${itemId}&serverId=${ApiClient.serverId()}`;
 }
 
 function link(label: string, address: string) {
@@ -40,5 +55,5 @@ function link(label: string, address: string) {
 }
 
 /** The year, and the original title when it differs. */
-export const subtitle = (movie: MovieResult) =>
+export const subtitle = (movie: Pick<MovieResult, 'title' | 'originalTitle' | 'year'>) =>
     movie.originalTitle === movie.title ? `${movie.year}` : `${movie.year} · ${movie.originalTitle}`;
