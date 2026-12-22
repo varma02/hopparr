@@ -429,6 +429,13 @@ public sealed class EndpointTests : IAsyncLifetime
 
         var watchable = Assert.Single((await other.GetFromJsonAsync<RequestView[]>("/api/downloads?lang=hu"))!);
         Assert.Equal((request.Id, "Vasrét", true, 0L, false), (watchable.Id, watchable.Title, watchable.IsWatchable, watchable.WaitSeconds, watchable.IsMine));
+
+        // Another version is no reason to warn, because the movie has a complete one then.
+        using var admin = Client(Admin);
+        var extra = await ReadAsync<AdminRequestView>(await admin.PostAsJsonAsync($"/api/admin/movies/{MovieId}/download", new DownloadRelease("other", "x")));
+        server.AddFile(server.Services.Torrents[^1], "other.mkv", progress: 0.5);
+        await PassUntilAsync(() => server.Store.Find(extra.Request.Id)!.IsWatchable);
+        Assert.Equal(request.Id, Assert.Single((await other.GetFromJsonAsync<RequestView[]>("/api/downloads"))!).Id);
     }
 
     [Fact]

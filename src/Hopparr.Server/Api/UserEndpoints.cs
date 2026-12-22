@@ -34,7 +34,8 @@ public static class UserEndpoints
             views.ShowAsync(requests.GetByUser(caller.UserId), lang, caller, ct));
 
         api.MapGet("/downloads", (Language lang, Caller caller, RequestStore requests, RequestViews views, CancellationToken ct) =>
-            views.ShowAsync(requests.GetActive().Where(r => r.IsWatchable).ToList(), lang, caller, ct));
+            // Not the extras, because the movie has a complete version then.
+            views.ShowAsync(requests.GetActive().Where(r => r is { IsWatchable: true, IsExtra: false }).ToList(), lang, caller, ct));
 
         api.MapGet("/requests/{id:guid}", async (
             Guid id, Language lang, Caller caller, RequestStore requests, RequestViews views, CancellationToken ct) =>
