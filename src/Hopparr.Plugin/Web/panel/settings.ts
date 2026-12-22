@@ -1,8 +1,9 @@
 import { element } from '../dom';
 import { type DiscordView, get, type LibraryView, post, put, saveSettings, sendDiscordTest, type ServerSettings, type SiteView } from './api';
 import { type Configuration, saveConfiguration, savedConfiguration, testConnection } from './connection';
-import { actionButton, field, form, input, loadedSection, numberInput, run, type Section } from './forms';
+import { actionButton, field, form, input, loadedSection, numberInput, type Section } from './forms';
 import { texts } from './texts';
+import { card, confirmed, toast } from './ui';
 
 /** The connection stays usable when the container can't be reached; the rest needs the container. */
 export function settingsSection(onChange: () => void): Section {
@@ -12,7 +13,7 @@ export function settingsSection(onChange: () => void): Section {
         onChange();
     })]);
     return {
-        root: element('div', '', connection.root, container.root),
+        root: element('div', 'hopparrSettings', connection.root, container.root),
         open: () => {
             connection.open();
             container.open();
@@ -20,26 +21,36 @@ export function settingsSection(onChange: () => void): Section {
     };
 }
 
+/** How things are now, with a dot in the color of good or bad. */
+function statusLine() {
+    const root = element('p', 'hp-status');
+    root.role = 'status';
+    const show = (message: string, isGood: boolean) => {
+        root.textContent = message;
+        root.classList.toggle('hp-success', isGood);
+        root.classList.toggle('hp-error', !isGood);
+    };
+    return { root, show };
+}
+
 function connectionForm(saved: Configuration, onSave: () => void) {
-    const url = input('url', texts().containerUrl, saved.ContainerUrl);
-    const secret = input('password', texts().secret, saved.Secret);
+    const url = input('url', saved.ContainerUrl);
+    const secret = input('password', saved.Secret);
     secret.autocomplete = 'new-password';
     url.required = secret.required = true;
     const typed = () => ({ ContainerUrl: url.value.trim(), Secret: secret.value });
-    const result = element('p', '');
-    result.role = 'status';
-    return form(texts().connection, texts().save,
+    const result = statusLine();
+    return form('lan', texts().connection, texts().save,
         async () => {
             await saveConfiguration(typed());
-            Dashboard.alert(texts().saved);
+            toast(texts().saved);
             onSave();
         },
-        field(url, texts().containerUrlHelp),
-        field(secret, texts().secretHelp),
-        actionButton(texts().testConnection, async () => {
-            result.textContent = texts().connections[await testConnection(typed())];
-        }),
-        result);
+        [field(texts().containerUrl, url, texts().containerUrlHelp), field(texts().secret, secret, texts().secretHelp), result.root],
+        [actionButton(texts().testConnection, async () => {
+            const connection = await testConnection(typed());
+            result.show(texts().connections[connection], connection === 'Connected');
+        })]);
 }
 
 async function containerSettings(onChange: () => void) {
@@ -50,60 +61,57 @@ async function containerSettings(onChange: () => void) {
 }
 
 function siteForms(site: SiteView, onChange: () => void) {
-    const status = element('p', '');
-    const userName = input('text', texts().userName, site.userName ?? '');
+    const status = statusLine();
+    const userName = input('text', site.userName ?? '');
     userName.autocomplete = 'off';
     userName.required = true;
-    const password = input('password', texts().password);
+    const password = input('password');
     password.autocomplete = 'new-password';
     password.required = true;
-    const code = input('text', texts().twoFactorCode);
+    const code = input('text');
     code.autocomplete = 'one-time-code';
     code.inputMode = 'numeric';
 
     const show = (changed: SiteView) => {
-        status.textContent = changed.userName === null ? texts().credentialsMissing : texts().siteStatuses[changed.status];
+        if (changed.userName === null) status.show(texts().credentialsMissing, false);
+        else status.show(texts().siteStatuses[changed.status], changed.status === 'Ok');
     };
     show(site);
 
     return [
-        form('nCore', texts().save,
+        form('travel_explore', 'nCore', texts().save,
             async () => {
                 show(await put<SiteView>('site/credentials', { userName: userName.value.trim(), password: password.value }));
                 password.value = '';
-                Dashboard.alert(texts().saved);
+                toast(texts().saved);
                 onChange();
             },
-            status,
-            field(userName),
-            field(password, texts().passwordHelp)),
-        form(texts().siteLogin, texts().logIn,
+            [status.root, field(texts().userName, userName), field(texts().password, password, texts().passwordHelp)]),
+        form('vpn_key', texts().siteLogin, texts().logIn,
             async () => {
                 show(await post<SiteView>('site/login', { twoFactorCode: code.value.trim() || null }));
                 code.value = '';
-                Dashboard.alert(texts().loggedIn);
+                toast(texts().loggedIn);
                 onChange();
             },
-            field(code, texts().twoFactorHelp)),
+            [field(texts().twoFactorCode, code, texts().twoFactorHelp)]),
     ];
 }
 
 function discordForm(discord: DiscordView, onChange: () => void) {
-    const webhook = input('url', texts().webhook);
+    const webhook = input('url');
     webhook.autocomplete = 'off';
     webhook.required = true;
-    const state = element('p', '');
+    const state = statusLine();
     const sendTest = actionButton(texts().sendTest, async () => {
         await sendDiscordTest();
-        Dashboard.alert(texts().testSent);
+        toast(texts().testSent);
     });
     const remove = actionButton(texts().removeWebhook, async () => {
-        Dashboard.confirm(texts().webhookMissing, `${texts().removeWebhook}?`, isConfirmed => {
-            if (isConfirmed) void run(remove, () => save(null));
-        });
-    });
+        if (await confirmed(`${texts().removeWebhook}?`, texts().webhookMissing, texts().removeWebhook, 'error')) await save(null);
+    }, 'hp-btn-ghost hp-error');
     const show = ({ isWebhookSet }: DiscordView) => {
-        state.textContent = isWebhookSet ? texts().webhookSet : texts().webhookMissing;
+        state.show(isWebhookSet ? texts().webhookSet : texts().webhookMissing, isWebhookSet);
         sendTest.disabled = !isWebhookSet;
         remove.classList.toggle('hide', !isWebhookSet);
     };
@@ -111,38 +119,38 @@ function discordForm(discord: DiscordView, onChange: () => void) {
     const save = async (webhookUrl: string | null) => {
         show(await put<DiscordView>('discord', { webhookUrl }));
         webhook.value = '';
-        Dashboard.alert(texts().saved);
+        toast(texts().saved);
         onChange();
     };
-    return form('Discord', texts().save,
+    return form('notifications', 'Discord', texts().save,
         () => save(webhook.value.trim()),
-        state,
-        field(webhook),
-        element('div', 'hopparrButtons', sendTest, remove));
+        [state.root, field(texts().webhook, webhook)],
+        [sendTest, remove]);
 }
 
 function retryForm(settings: ServerSettings) {
-    const hours = numberInput(texts().retryHours, settings.retryHours, 1);
+    const hours = numberInput(settings.retryHours, 1);
     hours.required = true;
-    return form(texts().automaticSearch, texts().save,
+    return form('schedule', texts().automaticSearch, texts().save,
         async () => {
             await saveSettings({ retryHours: hours.valueAsNumber });
-            Dashboard.alert(texts().saved);
+            toast(texts().saved);
         },
-        field(hours, texts().retryHoursHelp));
+        [field(texts().retryHours, hours, texts().retryHoursHelp)]);
 }
 
 function libraryPart(library: LibraryView) {
-    const result = element('p', '');
-    const detail = element('p', 'secondary');
+    const result = statusLine();
+    const detail = element('p', 'hopparrPath');
     const show = (checked: LibraryView) => {
-        result.textContent = texts().libraryStatuses[checked.status];
+        result.show(texts().libraryStatuses[checked.status], checked.status === 'Ok');
         detail.textContent = checked.detail;
     };
     show(library);
-    return element('div', 'hopparrForm',
-        element('h2', 'sectionTitle', texts().library),
-        result,
+    const root = card('folder', texts().library,
+        result.root,
         detail,
-        actionButton(texts().checkAgain, async () => show(await get<LibraryView>('library'))));
+        element('div', 'hp-card-actions', actionButton(texts().checkAgain, async () => show(await get<LibraryView>('library')))));
+    root.classList.add('hopparrForm');
+    return root;
 }

@@ -1,7 +1,8 @@
 import { element } from '../dom';
 import { get, put, type RequestLimit, saveSettings, type ServerSettings, type UserLimit, type UserLimitMode } from './api';
-import { field, form, loadedSection, numberInput, select } from './forms';
+import { field, loadedSection, longForm, numberInput, select } from './forms';
 import { texts } from './texts';
+import { badge, card, toast } from './ui';
 
 const MODES: UserLimitMode[] = ['Global', 'Custom', 'Unlimited', 'Blocked'];
 
@@ -16,12 +17,12 @@ export const usersSection = () => loadedSection(async () => {
         const userId = dashed(user.Id);
         const own = limits.find(limit => limit.userId === userId) ?? { mode: 'Global', limit: null };
         const editor = limitEditor(user.Name, MODES.map(mode => [mode, texts().limitModes[mode]]), own.mode, own.limit);
-        return { userId, root: editor.root, value: editor.value, saved: JSON.stringify(editor.value()) };
+        return { userId, root: element('div', 'hopparrLimit', avatar(user.Name), ...editor.fields), value: editor.value, saved: JSON.stringify(editor.value()) };
     });
     const administrators = users.filter(user => user.Policy.IsAdministrator).map(user =>
-        element('p', '', `${user.Name}: ${texts().administrator}`));
+        element('div', 'hopparrLimit', avatar(user.Name), element('span', 'hopparrUserName', user.Name), badge(texts().administrator)));
 
-    return [form(texts().globalLimit, texts().save,
+    return [longForm(
         async () => {
             await saveSettings({ globalLimit: global.value().limit });
             for (const editor of editors) {
@@ -30,21 +31,20 @@ export const usersSection = () => loadedSection(async () => {
                 await put('users/limits', { userId: editor.userId, ...editor.value() });
                 editor.saved = value;
             }
-            Dashboard.alert(texts().saved);
+            toast(texts().saved);
         },
-        element('p', 'fieldDescription', texts().globalLimitHelp),
-        global.root,
-        element('h2', 'sectionTitle', texts().tabs.users),
-        ...editors.map(editor => editor.root),
-        ...administrators)];
+        card('speed', texts().globalLimit,
+            element('p', 'hopparrHelp', texts().globalLimitHelp),
+            element('div', 'hopparrLimit', ...global.fields)),
+        card('group', texts().tabs.users, ...editors.map(editor => editor.root), ...administrators))];
 });
 
 /** The numbers only show, and only count, with the mode "Custom". */
 function limitEditor<M extends UserLimitMode>(label: string, options: [mode: M, label: string][], mode: M, limit: RequestLimit | null) {
-    const modes = select(label, options, mode);
-    const movies = numberInput(texts().movies, limit?.movies ?? 5, 0);
-    const days = numberInput(texts().days, limit?.days ?? 7, 1);
-    const numbers = element('div', 'hopparrLimitNumbers', field(movies), field(days));
+    const modes = select(options, mode);
+    const movies = numberInput(limit?.movies ?? 5, 0);
+    const days = numberInput(limit?.days ?? 7, 1);
+    const numbers = element('div', 'hopparrLimitNumbers', field(texts().movies, movies), field(texts().days, days));
     const isCustom = () => modes.value === 'Custom';
     const update = () => {
         numbers.classList.toggle('hide', !isCustom());
@@ -57,12 +57,18 @@ function limitEditor<M extends UserLimitMode>(label: string, options: [mode: M, 
     modes.addEventListener('change', update);
     update();
     return {
-        root: element('div', 'hopparrLimit', field(modes), numbers),
+        fields: [field(label, modes), numbers],
         value: () => ({
             mode: modes.value as M,
             limit: isCustom() ? { movies: movies.valueAsNumber, days: days.valueAsNumber } : null,
         }),
     };
+}
+
+function avatar(name: string) {
+    const created = element('span', 'hp-avatar', [...name][0]?.toUpperCase() ?? '');
+    created.ariaHidden = 'true';
+    return created;
 }
 
 /** Jellyfin writes IDs without dashes, the container with them. */

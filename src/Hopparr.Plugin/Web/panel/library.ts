@@ -2,9 +2,9 @@ import { element } from '../dom';
 import { get, type LibraryMovieView, type LibraryPage, type LibraryVersion } from './api';
 import { openDeletion, titleOf } from './deletion';
 import { actionButton, latestContent, searchForm, type Section } from './forms';
-import { languageNames } from './languages';
-import { releaseList, size } from './releases';
+import { fact, languageFacts, releaseList, size } from './releases';
 import { texts } from './texts';
+import { alert, badge, emptyState, list, poster } from './ui';
 
 /** The container decides how many movies are on a page. */
 const PAGE_SIZE = 50;
@@ -23,59 +23,62 @@ export function librarySection(onDownload: () => void): Section {
         const q = search.input.value.trim();
         void results.show('', async () => {
             const { movies, total } = await get<LibraryPage>('library/movies', { q, start: `${start}` });
-            if (total === 0) return [element('p', '', q ? texts().noLibraryMovies : texts().emptyLibrary)];
+            if (total === 0) return [emptyState(q ? texts().noLibraryMovies : texts().emptyLibrary, q ? 'search_off' : 'movie')];
             // Deleting the last movie of the last page leaves that page empty.
             if (movies.length === 0) {
                 showPage(Math.max(0, start - PAGE_SIZE));
                 return [];
             }
-            return [...movies.map(movieRow), pager(start, movies.length, total)];
+            return [list(...movies.map(movieRow)), pager(start, movies.length, total)];
         });
     };
 
     const pager = (from: number, count: number, total: number) => {
-        const turn = (label: string, to: number, isPossible: boolean) => {
+        const turn = (iconName: string, label: string, to: number, isPossible: boolean) => {
             const created = actionButton(label, async () => {
                 showPage(to);
                 root.scrollIntoView();
-            });
+            }, '', iconName);
             created.disabled = !isPossible;
             return created;
         };
         return element('div', 'hopparrPager',
-            turn(texts().previous, from - PAGE_SIZE, from > 0),
+            turn('chevron_left', texts().previous, from - PAGE_SIZE, from > 0),
             element('span', '', `${from + 1}–${from + count} / ${total}`),
-            turn(texts().next, from + PAGE_SIZE, from + count < total));
+            turn('chevron_right', texts().next, from + PAGE_SIZE, from + count < total));
     };
 
-    const movieRow = (movie: LibraryMovieView) => element('div', 'listItem-border hopparrLibraryMovie',
-        element('div', 'hopparrMovieTitle', titleOf(movie)),
-        ...movie.versions.map(version => versionRow(movie, version)));
+    const movieRow = (movie: LibraryMovieView) => element('div', 'hp-list-row hopparrLibraryMovie',
+        poster(ApiClient.getUrl(`Items/${movie.itemId}/Images/Primary`, { maxHeight: '240' })),
+        element('div', 'hopparrRowBody',
+            element('div', 'hopparrRowTitle', titleOf(movie)),
+            ...movie.versions.map(version => versionRow(movie, version))));
 
     const versionRow = (movie: LibraryMovieView, version: LibraryVersion) => {
-        const facts = [
-            ...version.height === null ? [] : [`${version.height}p`],
-            ...version.sizeBytes === null ? [] : [size(version.sizeBytes)],
-            `${texts().audio} ${languageNames(version.audioLanguages)}`,
-            `${texts().subtitles} ${languageNames(version.subtitleLanguages)}`,
+        const isPlayable = !NOT_PLAYABLE.includes(version.kind);
+        const badges = [
+            ...version.height === null ? [] : [badge(`${version.height}p`, 'primary')],
+            ...version.sizeBytes === null ? [] : [badge(size(version.sizeBytes))],
         ];
         const buttons = CHANGEABLE.includes(version.kind) ? [element('div', 'hopparrButtons',
-            actionButton(texts().replace, async () => showReleases(movie, version)),
-            actionButton(texts().delete, () => openDeletion(movie, version, () => showPage(start))))] : [];
+            actionButton(texts().replace, async () => showReleases(movie, version), '', 'swap_horiz'),
+            actionButton(texts().delete, () => openDeletion(movie, version, () => showPage(start)), 'hp-btn-ghost hp-error', 'delete'))] : [];
         return element('div', 'hopparrVersion',
-            element('div', '', facts.join(' · ')),
-            element('div', 'secondary', version.path),
-            element('div', NOT_PLAYABLE.includes(version.kind) ? 'hopparrProblem' : 'secondary', texts().fileKinds[version.kind]),
+            element('div', 'hopparrRowBody',
+                ...badges.length > 0 ? [element('div', 'hopparrBadges', ...badges)] : [],
+                element('div', 'hopparrFacts', ...languageFacts(version.audioLanguages, version.subtitleLanguages),
+                    fact(isPlayable ? 'link' : 'error_outline', texts().fileKinds[version.kind], isPlayable ? '' : 'hopparrProblem')),
+                element('div', 'hopparrPath', version.path)),
             ...buttons);
     };
 
     const showReleases = (movie: LibraryMovieView, version: LibraryVersion) => {
         const path = `library/movies/${movie.itemId}`;
         const heading = [
-            actionButton(texts().backToList, async () => showPage(start)),
-            element('h2', 'sectionTitle', `${texts().replace}: ${titleOf(movie)}`),
-            element('p', 'secondary', version.path),
-            element('p', '', texts().replaceHelp),
+            actionButton(texts().backToList, async () => showPage(start), 'hp-btn-ghost', 'arrow_back'),
+            element('h2', 'hopparrHeading', `${texts().replace}: ${titleOf(movie)}`),
+            element('p', 'hopparrPath', version.path),
+            alert(texts().replaceHelp, 'info', 'info'),
         ];
         const releases = latestContent();
         results.root.replaceChildren(...heading, releases.root);
@@ -87,7 +90,7 @@ export function librarySection(onDownload: () => void): Section {
             }));
     };
 
-    const root = element('div', 'hopparrLibrary', search.root, results.root);
+    const root = element('div', 'hopparrStack hopparrLibrary', search.root, results.root);
     return {
         root,
         open: () => {

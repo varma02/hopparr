@@ -19,7 +19,6 @@ interface Window {
 declare const Dashboard: {
     /** A plain string is shown as a toast. */
     alert(message: string): void;
-    confirm(message: string, title: string, callback: (isConfirmed: boolean) => void): void;
     dialogHelper: {
         createDialog(options: { removeOnClose: boolean; scrollY: boolean }): HTMLElement;
         open(dialog: HTMLElement): Promise<unknown>;

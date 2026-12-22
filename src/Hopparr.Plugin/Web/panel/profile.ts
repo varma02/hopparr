@@ -1,8 +1,9 @@
-import { button, element } from '../dom';
+import { element } from '../dom';
 import { type AllowedQuality, get, type LanguageTier, QUALITIES, type Quality, saveSettings, type ServerSettings } from './api';
-import { field, form, iconButton, loadedSection, numberInput, select, textareaField } from './forms';
+import { field, loadedSection, longForm, numberInput, select, textarea } from './forms';
 import { languageName, LANGUAGES, ORIGINAL } from './languages';
 import { texts } from './texts';
+import { button, card, icon, iconButton, toast } from './ui';
 
 export const profileSection = () => loadedSection(async () => {
     const { profile } = await get<ServerSettings>('settings');
@@ -14,45 +15,48 @@ export const profileSection = () => loadedSection(async () => {
             .map(quality => [quality, QUALITIES[quality]]),
         quality => qualities.add({ quality: quality as Quality, minGiB: null, maxGiB: null, lastResortGiB: null }));
     const tiers = rankedList(profile.languageTiers, tierRow);
-    const minSeeders = numberInput(texts().minSeeders, profile.minSeeders, 0);
+    const minSeeders = numberInput(profile.minSeeders, 0);
     minSeeders.required = true;
-    const preferredWords = textareaField(texts().preferredWords, profile.preferredWords.join('\n'), texts().preferredWordsHelp);
-    const blockedWords = textareaField(texts().blockedWords, profile.blockedWords.join('\n'), texts().blockedWordsHelp);
+    minSeeders.classList.add('hopparrShort');
+    const preferredWords = textarea(profile.preferredWords.join('\n'));
+    const blockedWords = textarea(profile.blockedWords.join('\n'));
 
-    return [form(texts().qualities, texts().save,
+    return [longForm(
         async () => {
             await saveSettings({
                 profile: {
                     ...profile,
                     minSeeders: minSeeders.valueAsNumber,
-                    preferredWords: lines(preferredWords.area),
-                    blockedWords: lines(blockedWords.area),
+                    preferredWords: lines(preferredWords),
+                    blockedWords: lines(blockedWords),
                 },
             });
-            Dashboard.alert(texts().saved);
+            toast(texts().saved);
         },
-        element('p', 'fieldDescription', texts().qualitiesHelp),
-        qualities.root,
-        addQuality,
-        element('h2', 'sectionTitle', texts().languages),
-        element('p', 'fieldDescription', texts().languagesHelp),
-        tiers.root,
-        button('', texts().addTier, () => tiers.add({ audio: [], subtitles: [] })),
-        element('h2', 'sectionTitle', texts().otherRules),
-        field(minSeeders),
-        preferredWords.root,
-        blockedWords.root)];
+        card('high_quality', texts().qualities,
+            element('p', 'hopparrHelp', texts().qualitiesHelp),
+            qualities.root,
+            addQuality),
+        card('translate', texts().languages,
+            element('p', 'hopparrHelp', texts().languagesHelp),
+            tiers.root,
+            button(texts().addTier, () => tiers.add({ audio: [], subtitles: [] }), 'hopparrAdder', 'add')),
+        card('tune', texts().otherRules,
+            field(texts().minSeeders, minSeeders),
+            element('div', 'hopparrColumns',
+                field(texts().preferredWords, preferredWords, texts().preferredWordsHelp),
+                field(texts().blockedWords, blockedWords, texts().blockedWordsHelp))))];
 });
 
 const lines = (words: HTMLTextAreaElement) => words.value.split('\n').map(word => word.trim()).filter(word => word);
 
 function qualityRow(allowed: AllowedQuality) {
     const size = (label: string, key: 'minGiB' | 'maxGiB' | 'lastResortGiB') => {
-        const created = numberInput(label, allowed[key], 0, 'any');
+        const created = numberInput(allowed[key], 0, 'any');
         created.addEventListener('input', () => {
             allowed[key] = Number.isNaN(created.valueAsNumber) ? null : created.valueAsNumber;
         });
-        return field(created);
+        return field(label, created);
     };
     return element('div', 'hopparrQuality',
         element('div', 'hopparrQualityName', QUALITIES[allowed.quality]),
@@ -61,12 +65,12 @@ function qualityRow(allowed: AllowedQuality) {
 }
 
 function tierRow(tier: LanguageTier) {
-    return element('div', '',
-        languageSet(texts().audio, tier.audio, [ORIGINAL, ...LANGUAGES]),
-        languageSet(texts().subtitles, tier.subtitles, LANGUAGES));
+    return element('div', 'hopparrTier',
+        languageSet('volume_up', texts().audio, tier.audio, [ORIGINAL, ...LANGUAGES]),
+        languageSet('subtitles', texts().subtitles, tier.subtitles, LANGUAGES));
 }
 
-function languageSet(label: string, chosen: string[], choices: string[]) {
+function languageSet(iconName: string, label: string, chosen: string[], choices: string[]) {
     const root = element('div', 'hopparrLanguages');
     const draw = () => {
         const chips = chosen.map(code => {
@@ -74,7 +78,7 @@ function languageSet(label: string, chosen: string[], choices: string[]) {
                 chosen.splice(chosen.indexOf(code), 1);
                 draw();
             });
-            return element('span', 'hopparrChip', languageName(code), remove);
+            return element('span', 'hp-badge hp-primary hopparrChip', languageName(code), remove);
         });
         const add = adder(texts().addLanguage,
             () => choices.filter(code => !chosen.includes(code)).map(code => [code, languageName(code)]),
@@ -82,7 +86,10 @@ function languageSet(label: string, chosen: string[], choices: string[]) {
                 chosen.push(code);
                 draw();
             });
-        root.replaceChildren(element('span', '', label), ...chips.length > 0 ? chips : [element('span', 'secondary', texts().anyLanguage)], add);
+        root.replaceChildren(
+            element('span', 'hopparrLanguagesLabel', icon(iconName), label),
+            ...chips.length > 0 ? chips : [element('span', 'hopparrMuted', texts().anyLanguage)],
+            add);
     };
     draw();
     return root;
@@ -90,8 +97,9 @@ function languageSet(label: string, chosen: string[], choices: string[]) {
 
 /** Offers what is left to add. */
 function adder(label: string, options: () => [value: string, label: string][], add: (value: string) => void) {
-    const created = select('', []);
-    created.setAttribute('aria-label', label);
+    const created = select([]);
+    created.classList.add('hopparrAdder');
+    created.ariaLabel = label;
     const fill = () => created.replaceChildren(new Option(label, ''), ...options().map(([value, label]) => new Option(label, value)));
     fill();
     // The list may have changed since it was filled.
@@ -100,7 +108,7 @@ function adder(label: string, options: () => [value: string, label: string][], a
         add(created.value);
         fill();
     });
-    return field(created);
+    return created;
 }
 
 /** Edits the array itself: its items can be moved, removed and added. */
@@ -121,7 +129,7 @@ function rankedList<T extends object>(items: T[], drawItem: (item: T) => Node) {
             created.classList.add(offset < 0 ? 'hopparrUp' : 'hopparrDown');
             return created;
         };
-        rows.set(item, element('div', 'listItem-border hopparrRank',
+        rows.set(item, element('div', 'hopparrRank',
             drawItem(item),
             element('div', 'hopparrRankButtons',
                 move('arrow_upward', texts().moveUp, -1),

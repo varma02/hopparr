@@ -1,14 +1,20 @@
 import type { RequestStatus } from '../api';
-import { element, poster, progressBar } from '../dom';
+import { element } from '../dom';
 import { duration } from '../duration';
 import { language, text } from '../texts';
 import { type AdminRequestView, explain, get, post } from './api';
 import { actionButton, type Section } from './forms';
+import { fact } from './releases';
 import { texts } from './texts';
+import { badge, type Color, emptyState, list, poster, problemAlert, progressBar } from './ui';
 
 const POLL = 5_000;
 const NEEDS_ADMIN: RequestStatus[] = ['WaitingForApproval', 'Failed', 'NotFound'];
 const DONE: RequestStatus[] = ['Ready', 'Denied'];
+const COLORS: Record<RequestStatus, Color> = {
+    WaitingForApproval: 'warning', NotFound: 'warning', Failed: 'error', Searching: 'info', Downloading: 'info', Importing: 'info',
+    Ready: 'success', Denied: 'neutral',
+};
 
 export interface MovieToFind {
     tmdbId: number;
@@ -16,8 +22,8 @@ export interface MovieToFind {
     year: number;
 }
 
-export function requestsSection(searchManually: (movie: MovieToFind) => void): Section {
-    const root = element('div', '');
+export function requestsSection(searchManually: (movie: MovieToFind) => void, showCount: (needAdmin: number) => void): Section {
+    const root = element('div', 'hopparrStack');
     /** By request, so that posters don't reload and buttons stay the same while nothing changes. */
     const rows = new Map<string, { state: string; row: HTMLElement }>();
     let timer: number | undefined;
@@ -26,21 +32,22 @@ export function requestsSection(searchManually: (movie: MovieToFind) => void): S
         try {
             draw(await get<AdminRequestView[]>('requests'));
         } catch (error) {
-            root.replaceChildren(element('p', '', await explain(error)));
+            root.replaceChildren(problemAlert(await explain(error)));
         }
     };
 
     const draw = (views: AdminRequestView[]) => {
         const group = (title: string, belongs: (status: RequestStatus) => boolean) => {
             const members = views.filter(view => belongs(view.request.status));
-            return members.length === 0 ? [] : [element('h2', 'sectionTitle', title), ...members.map(rowOf)];
+            return members.length === 0 ? [] : [element('h2', 'hopparrHeading', title), list(...members.map(rowOf))];
         };
         const content = [
             ...group(texts().needsYou, status => NEEDS_ADMIN.includes(status)),
             ...group(texts().inProgress, status => !NEEDS_ADMIN.includes(status) && !DONE.includes(status)),
             ...group(texts().finished, status => DONE.includes(status)),
         ];
-        root.replaceChildren(...content.length > 0 ? content : [element('p', '', texts().noRequests)]);
+        root.replaceChildren(...content.length > 0 ? content : [emptyState(texts().noRequests, 'inbox')]);
+        showCount(views.filter(view => NEEDS_ADMIN.includes(view.request.status)).length);
     };
 
     const rowOf = (view: AdminRequestView) => {
@@ -59,23 +66,24 @@ export function requestsSection(searchManually: (movie: MovieToFind) => void): S
             await refresh();
         };
         const buttons = [];
-        if (request.status === 'WaitingForApproval') buttons.push(actionButton(texts().approve, act('approve'), 'button-submit'));
+        if (request.status === 'WaitingForApproval') buttons.push(actionButton(texts().approve, act('approve'), 'hp-btn-primary', 'check'));
         if (request.status !== 'Importing' && request.status !== 'Ready')
-            buttons.push(actionButton(texts().searchManually, async () => searchManually(request)));
-        if (NEEDS_ADMIN.includes(request.status)) buttons.push(actionButton(texts().deny, act('deny')));
+            buttons.push(actionButton(texts().searchManually, async () => searchManually(request), '', 'search'));
+        if (NEEDS_ADMIN.includes(request.status)) buttons.push(actionButton(texts().deny, act('deny'), 'hp-btn-ghost hp-error', 'close'));
 
         const requestedAt = new Date(request.createdAt).toLocaleDateString(language(), { dateStyle: 'medium' });
-        return element('div', 'listItem-border hopparrRow',
-            element('div', 'hopparrRowPoster', poster(request.posterUrl)),
-            element('div', 'hopparrRowText',
-                element('div', '', `${request.title} (${request.year})`),
-                element('div', '', texts().statuses[request.status]),
+        return element('div', 'hp-list-row hopparrRequest',
+            poster(request.posterUrl),
+            element('div', 'hopparrRowBody',
+                element('div', 'hopparrRowTitle', `${request.title} (${request.year})`),
+                badge(texts().statuses[request.status], COLORS[request.status]),
                 ...problem(view),
-                element('div', 'secondary', `${texts().requestedBy} ${view.requesters.map(requester => requester.userName).join(', ')} · ${requestedAt}`),
-                ...view.torrentName ? [element('div', 'secondary', view.torrentName)] : [],
-                ...view.replaces ? [element('div', 'secondary', `${texts().replaces} ${view.replaces}`)] : [],
                 ...request.status === 'Downloading' ? progress(request.progress, request.etaSeconds) : [],
-                element('div', 'hopparrButtons', ...buttons)));
+                element('div', 'hopparrFacts',
+                    fact('person', `${texts().requestedBy} ${view.requesters.map(requester => requester.userName).join(', ')} · ${requestedAt}`),
+                    ...view.torrentName ? [fact('insert_drive_file', view.torrentName)] : [],
+                    ...view.replaces ? [fact('swap_horiz', `${texts().replaces} ${view.replaces}`)] : [])),
+            element('div', 'hopparrButtons', ...buttons));
     };
 
     return {
@@ -95,12 +103,12 @@ export function requestsSection(searchManually: (movie: MovieToFind) => void): S
 function problem({ failure, importFailure, failureDetail }: AdminRequestView) {
     if (!failure) return [];
     return [
-        element('div', 'hopparrProblem', importFailure ? texts().importFailures[importFailure] : texts().failures[failure]),
-        ...failureDetail ? [element('div', 'secondary', failureDetail)] : [],
+        fact('error_outline', importFailure ? texts().importFailures[importFailure] : texts().failures[failure], 'hopparrProblem'),
+        ...failureDetail ? [element('div', 'hopparrPath', failureDetail)] : [],
     ];
 }
 
 function progress(done: number | null, etaSeconds: number | null) {
-    const eta = etaSeconds === null ? text('calculating') : duration(etaSeconds);
-    return [element('div', 'secondary', `${text('timeLeft')} ${eta}`), progressBar(done ?? 0)];
+    const eta = `${text('timeLeft')} ${etaSeconds === null ? text('calculating') : duration(etaSeconds)}`;
+    return [progressBar(done ?? 0, eta), element('div', 'hopparrHelp', eta)];
 }

@@ -39,7 +39,7 @@ export async function login(user, locale, device) {
     await page.evaluate(() => {
         window.toasts = [];
         new MutationObserver(changes => changes.forEach(change => change.addedNodes.forEach(node => {
-            if (node.classList?.contains('toast')) window.toasts.push(node.textContent);
+            if (node.classList?.contains('toast') || node.parentElement?.matches('.hp-toast')) window.toasts.push(node.textContent);
         }))).observe(document.body, { childList: true, subtree: true });
     });
     return page;

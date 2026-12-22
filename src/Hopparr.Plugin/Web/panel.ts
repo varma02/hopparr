@@ -1,5 +1,4 @@
 import { element } from './dom';
-import sharedCss from './hopparr.css' with { type: 'text' };
 import { attentionList } from './panel/attention';
 import type { Section } from './panel/forms';
 import { librarySection } from './panel/library';
@@ -9,16 +8,27 @@ import { profileSection } from './panel/profile';
 import { requestsSection } from './panel/requests';
 import { settingsSection } from './panel/settings';
 import { type Tab, texts } from './panel/texts';
+import { icon, problemAlert, toasts } from './panel/ui';
 import { usersSection } from './panel/users';
+
+const ICONS: Record<Tab, string> = {
+    requests: 'inbox', search: 'search', library: 'movie', profile: 'high_quality', users: 'group', settings: 'settings',
+};
 
 /** Jellyfin calls this with the panel's page each time it is opened. */
 export default function (page: HTMLElement) {
     const attention = attentionList(() => open('settings'));
     const manualSearch = manualSearchSection(() => open('requests'));
+    // The headings on the tab say the same in words.
+    const count = element('span', 'hp-badge hp-warning hopparrCount hide');
+    count.ariaHidden = 'true';
     const sections: Record<Tab, Section> = {
         requests: requestsSection(movie => {
             manualSearch.find(movie);
             open('search');
+        }, needAdmin => {
+            count.textContent = `${needAdmin}`;
+            count.classList.toggle('hide', needAdmin === 0);
         }),
         search: manualSearch,
         library: librarySection(() => open('requests')),
@@ -29,14 +39,14 @@ export default function (page: HTMLElement) {
 
     const tabs = Object.keys(sections) as Tab[];
     const buttons = tabs.map(tab => {
-        const created = element('button', 'emby-button emby-tab-button', texts().tabs[tab]);
+        const created = element('button', 'hp-tab', icon(ICONS[tab]), texts().tabs[tab], ...tab === 'requests' ? [count] : []);
         created.type = 'button';
         created.addEventListener('click', () => open(tab));
         return created;
     });
     const open = (opened: Tab) => {
         tabs.forEach((tab, i) => {
-            buttons[i]!.classList.toggle('emby-tab-button-active', tab === opened);
+            buttons[i]!.ariaCurrent = `${tab === opened}`;
             sections[tab].root.classList.toggle('hide', tab !== opened);
         });
         // On a phone the tabs scroll sideways.
@@ -46,12 +56,13 @@ export default function (page: HTMLElement) {
     };
 
     const isScriptLoaded = document.querySelector('script[src*="Hopparr/main.js"]') !== null;
-    page.querySelector('.content-primary')!.append(
-        // Its own copy: without File Transformation, the script that normally adds these styles is missing.
-        element('style', '', sharedCss, panelCss),
-        ...isScriptLoaded ? [] : [element('p', 'infoBanner', texts().scriptMissing)],
+    page.querySelector('.hopparrPanelContent')!.append(
+        element('style', '', panelCss),
+        element('header', 'hopparrBrand', icon('playlist_add_check'), element('h1', '', 'Hopparr')),
+        ...isScriptLoaded ? [] : [problemAlert(texts().scriptMissing)],
         attention.root,
-        element('div', 'hopparrTabs', ...buttons),
-        ...tabs.map(tab => sections[tab].root));
+        element('nav', 'hp-tabs hopparrTabs', ...buttons),
+        ...tabs.map(tab => sections[tab].root),
+        toasts);
     open('requests');
 }
