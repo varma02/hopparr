@@ -173,7 +173,7 @@ say 'ok: Jellyfin knows its running time'
 beginning() { head -c 40000000 | sha256sum; }
 expect 'its beginning plays' "$(curl -sSf -r 0-39999999 -H "Authorization: $anna" "$server/Videos/$(jq -r .Id <<< "$item")/stream?static=true" | beginning)" \
   "$(podman exec hopparr-e2e-seeder head -c 40000000 /downloads/Eighth.Hill.2020.mkv | beginning)"
-expect 'everyone is told' "$(podman exec hopparr-e2e-hopparr wget -qO- --header 'X-Hopparr-Secret: e2e-secret' --header "X-Hopparr-User: $bela_id" 'http://127.0.0.1:8080/api/downloads' | jq -c '[.[] | [.tmdbId, .status, .waitSeconds]]')" '[[8,"Downloading",0]]'
+expect 'everyone is told' "$(get "$bela" 'Hopparr/Downloads' | jq -c '[.[] | [.tmdbId, .status, .waitSeconds]]')" '[[8,"Downloading",0]]'
 expect 'it is still incomplete' "$(as_admin "$id" | jq -c '.request | [.status, .progress < 1]')" '["Downloading",true]'
 reach "$id" '.request.status == "Ready"'
 expect 'the running time is still right' "$(running_time)" '[40,1]'
