@@ -1,29 +1,29 @@
 import { element } from '../dom';
 import { duration } from '../duration';
 import { fill } from '../texts';
-import { type DeletionPreview, type DeletionResult, errorCode, explain, get, type LibraryMovieView, type LibraryVersion, post } from './api';
-import { actionButton } from './forms';
+import { type DeletionPreview, type DeletionResult, errorCode, explain, get, type LibraryCopy, post } from './api';
+import { actionButton, choice } from './forms';
 import { texts } from './texts';
 import { alert, harmlessButton, modal, problemAlert } from './ui';
 
-export const titleOf = (movie: LibraryMovieView) => movie.year === null ? movie.title : `${movie.title} (${movie.year})`;
+export const titleOf = (movie: { title: string; year: number | null }) => movie.year === null ? movie.title : `${movie.title} (${movie.year})`;
 
 /** Shows what deleting this version would do, and deletes only what was shown and accepted. */
-export async function openDeletion(movie: LibraryMovieView, version: LibraryVersion, onDeleted: () => void) {
-    const path = `library/movies/${movie.itemId}/versions/${version.versionId}/deletion`;
+export async function openDeletion(title: string, { itemId, versionId }: LibraryCopy, onDeleted: () => void, isLinkBroken = false) {
+    const path = `library/movies/${itemId}/versions/${versionId}/deletion`;
     const dialog = modal();
 
     const showPreview = (preview: DeletionPreview, notice?: string) => {
         const hasTorrents = preview.torrents.length > 0;
-        const onlyLibrary = choice(texts().onlyLibrary);
-        const withTorrents = choice(texts().withTorrents);
+        const onlyLibrary = choice('hopparrDeletion', texts().onlyLibrary);
+        const withTorrents = choice('hopparrDeletion', texts().withTorrents);
         onlyLibrary.input.checked = true;
-        dialog.show(`${texts().delete}: ${titleOf(movie)}`, [
+        dialog.show(`${texts().delete}: ${title}`, [
             ...notice ? [problemAlert(notice)] : [],
             ...list(texts().filesDeleted, preview.files),
             ...preview.linkTarget === null
                 ? [alert(texts().realFileWarning, 'warning', 'warning')]
-                : list(version.kind === 'BrokenLink' ? texts().targetGone : texts().targetStays, [preview.linkTarget]),
+                : list(isLinkBroken ? texts().targetGone : texts().targetStays, [preview.linkTarget]),
             ...hasTorrents ? [
                 ...list(texts().torrentsWithFile, preview.torrents.map(torrent => `${torrent.name}: ${seeding(torrent.requiredSeedSeconds)}`)),
                 element('p', 'hopparrHelp', texts().seedingNote),
@@ -63,7 +63,7 @@ export async function openDeletion(movie: LibraryMovieView, version: LibraryVers
             const current = await errorCode(error) === 'LibraryChanged' ? get<DeletionPreview>(path) : preview;
             await Promise.resolve(current).then(
                 async shown => showPreview(shown, await explain(error)),
-                async failure => dialog.show(titleOf(movie), [problemAlert(await explain(failure))], [harmlessButton(texts().close, dialog.close)]));
+                async failure => dialog.show(title, [problemAlert(await explain(failure))], [harmlessButton(texts().close, dialog.close)]));
         }
     };
 
@@ -77,10 +77,3 @@ const list = (title: string, items: string[]) => items.length === 0 ? [] : [
 ];
 
 const seeding = (seconds: number) => seconds > 0 ? fill(texts().mustSeed, { time: duration(seconds) }) : texts().seededEnough;
-
-function choice(label: string) {
-    const input = element('input', 'hp-radio');
-    input.type = 'radio';
-    input.name = 'hopparrDeletion';
-    return { input, root: element('label', 'hopparrChoice', input, label) };
-}

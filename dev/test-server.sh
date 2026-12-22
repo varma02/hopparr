@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Starts a throwaway Jellyfin 12.4 at http://127.0.0.1:18096 with File Transformation, the built plugin, the stub container,
-# one library movie and the users admin/admin-test and anna/anna-test. Everything it writes is in dev/.run.
+# four library movies and the users admin/admin-test and anna/anna-test. Everything it writes is in dev/.run.
 # Stop with: podman pod rm -f hopparr-plugin-test. Delete dev/.run/jellyfin before starting again.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 data="$PWD/dev/.run/jellyfin"
 plugins="$data/config/plugins"
-# The ID of the stand-in's "The Lost Winter", so that its finished request leads to this movie.
-movie="Winter Sun (2017) [tmdbid-1]"
-mkdir -p "$data/cache" "$data/media/$movie" "$plugins/FileTransformation_3.0.3.0" dev/.run/node dev/screenshots
+# These IDs are the stand-in's: "The Lost Winter", whose finished request leads to the first movie, and those that can be watched
+# while they download.
+movies=("Winter Sun (2017) [tmdbid-1]" "Early Show (2021) [tmdbid-15]" "Slow River (2017) [imdbid-tt0000016]" "Unfinished Song (2014) [tmdbid-17]")
+mkdir -p "$data/cache" "$data/media" "$plugins/FileTransformation_3.0.3.0" dev/.run/node dev/screenshots
 
 curl -sfL -o dev/.run/file-transformation.zip \
   https://github.com/IAmParadox27/jellyfin-plugin-file-transformation/releases/download/3.0.3.0/Release-12.4.0.zip
@@ -23,7 +24,10 @@ podman run -d --pod hopparr-plugin-test --name hopparr-plugin-test-stub --securi
   -v "$PWD/dev/.run/stub:/stub" mcr.microsoft.com/dotnet/sdk:10.0 dotnet /stub/stub.dll
 podman run -d --pod hopparr-plugin-test --name hopparr-plugin-test-jellyfin --security-opt label=disable \
   -v "$data/config:/config" -v "$data/cache:/cache" -v "$data/media:/media" docker.io/jellyfin/jellyfin:12.4
-podman exec hopparr-plugin-test-jellyfin /usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -f lavfi -i testsrc=d=5:s=640x360 "/media/$movie/$movie.mkv"
+for movie in "${movies[@]}"; do
+  mkdir "$data/media/$movie"
+  podman exec hopparr-plugin-test-jellyfin /usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -f lavfi -i testsrc=d=5:s=640x360 "/media/$movie/$movie.mkv"
+done
 
 server=http://127.0.0.1:18096
 until curl -sf "$server/health" | grep -q Healthy; do sleep 1; done

@@ -7,8 +7,7 @@ import { texts } from './texts';
 export type FailureReason = 'QBittorrentRefused' | 'TorrentMissing' | 'TorrentBroken' | 'ImportFailed' | 'Unexpected';
 
 export type ImportFailure =
-    'ContentMissing' | 'NoVideo' | 'SeveralVideos' | 'RarArchive' | 'DiscFolder' | 'DiscImage' | 'AlreadyInLibrary'
-    | 'LinkedFolder' | 'FileSystem';
+    'ContentMissing' | 'NoVideo' | 'SeveralVideos' | 'RarArchive' | 'DiscFolder' | 'DiscImage' | 'LinkedFolder' | 'FileSystem';
 
 export interface AdminRequestView {
     request: RequestView;
@@ -17,8 +16,10 @@ export interface AdminRequestView {
     failure: FailureReason | null;
     importFailure: ImportFailure | null;
     failureDetail: string | null;
-    /** The library file that this release takes the place of. */
-    replaces: string | null;
+    /** Set once qBittorrent has the torrent. */
+    torrentHash: string | null;
+    /** Another version of a movie that is in the library or downloading already. */
+    isExtra: boolean;
 }
 
 export type RejectionReason =
@@ -36,8 +37,40 @@ export interface ReleaseView {
     rejections: RejectionReason[];
     detailsUrl: string;
     uploadedAt: string;
-    /** The release that the movie in the library was downloaded from. */
+    /** The audio languages are only a guess from the name. */
+    isAudioGuessed: boolean;
+    /** The library's version that was downloaded from this release. */
+    copy: LibraryCopy | null;
+    isDownloading: boolean;
+}
+
+/** Identifies a version in the library. */
+export interface LibraryCopy {
+    itemId: string;
+    versionId: string;
+}
+
+export interface AdminMovie {
+    tmdbId: number;
+    title: string;
+    originalTitle: string;
+    year: number;
+    posterUrl: string | null;
     isInLibrary: boolean;
+}
+
+/** A torrent in qBittorrent. */
+export interface DownloadView {
+    hash: string;
+    name: string;
+    sizeBytes: number;
+    progress: number;
+}
+
+export interface DownloadedVideo {
+    /** In the torrent. */
+    path: string;
+    sizeBytes: number;
 }
 
 /** Every quality with its name on screen, best known first. */
@@ -102,6 +135,8 @@ export interface ServerSettings {
     alertLanguage: string;
     /** For how long nobody can request a denied movie; null means forever. */
     denialDays: number | null;
+    /** From how much of the file on a movie can be watched while it still downloads; null means only when it is complete. */
+    watchablePercent: number | null;
 }
 
 export type UserLimitMode = 'Global' | 'Custom' | 'Unlimited' | 'Blocked';
@@ -143,6 +178,8 @@ export interface LibraryMovieView {
     itemId: string;
     title: string;
     year: number | null;
+    imdbId: string | null;
+    tmdbId: number | null;
     versions: LibraryVersion[];
 }
 
@@ -167,7 +204,7 @@ export interface DeletionResult {
 }
 
 export type ErrorCode =
-    'InvalidInput' | 'MovieNotFound' | 'RequestNotFound' | 'MovieNotIdentified' | 'WrongStatus' | 'SiteLoginRequired' | 'SiteCredentialsMissing'
+    'InvalidInput' | 'MovieNotFound' | 'RequestNotFound' | 'WrongStatus' | 'SiteLoginRequired' | 'SiteCredentialsMissing'
     | 'SiteLoginRejected' | 'SiteLayoutChanged' | 'DiscordWebhookMissing' | 'LibraryFileUntouchable' | 'LibraryChanged'
     | 'LibraryNotWritable' | 'ServiceUnavailable';
 
@@ -179,7 +216,10 @@ const request = (type: 'GET' | 'POST' | 'PUT', path: string, body?: object, quer
 
 export const get = <T>(path: string, query?: Record<string, string>) =>
     ApiClient.fetch<T>({ ...request('GET', path, undefined, query), dataType: 'json' });
-export const post = <T>(path: string, body?: object) => ApiClient.fetch<T>({ ...request('POST', path, body), dataType: 'json' });
+/** How many calls may have changed what was loaded before them. */
+export let changes = 0;
+export const post = <T>(path: string, body?: object) =>
+    ApiClient.fetch<T>({ ...request('POST', path, body), dataType: 'json' }).finally(() => { changes++; });
 export const put = <T>(path: string, body: object) => ApiClient.fetch<T>({ ...request('PUT', path, body), dataType: 'json' });
 
 /** Answers without a body. */

@@ -1,9 +1,9 @@
 import { findInLibrary, getMovie, type RequestView } from './api';
 import { card } from './card';
 import { element, progressBar } from './dom';
-import { openMovieDialog } from './movieDialog';
+import { openMovieDialog, showItem } from './movieDialog';
 import { keepUpdated, own, refreshRequests } from './requests';
-import { requestStatus } from './requestStatus';
+import { isPlayable, requestStatus } from './requestStatus';
 import { language, text } from './texts';
 
 export const REQUESTS_ROUTE = '#/hopparr';
@@ -53,9 +53,9 @@ function requestCard(first: RequestView) {
 async function openRequest(request: RequestView) {
     Dashboard.showLoadingMsg();
     try {
-        const [itemId] = request.status === 'Ready' ? await findInLibrary(request) : [];
+        const [itemId] = isPlayable(request) ? await findInLibrary(request) : [];
         if (itemId) {
-            location.hash = `#/details?id=${itemId}&serverId=${ApiClient.serverId()}`;
+            showItem(itemId);
             return;
         }
         const movie = await getMovie(request.tmdbId, language());

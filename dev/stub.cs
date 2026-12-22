@@ -5,7 +5,8 @@
 // A stand-in for the Hopparr container, with invented movies: ./dev.sh run dev/stub.cs
 // Each movie's request walks through the statuses listed for it, one step every few seconds.
 // The admin's side starts with every problem there is: no nCore login, no webhook, and a request in each state that needs the admin.
-// POST /stub/site/{status}, /stub/library/{status} and /stub/empty/{isEmpty} set the states that no admin call can reach.
+// POST /stub/site/{status}, /stub/library/{status}, /stub/empty/{isEmpty} and /stub/requests/{tmdbId}/{status} set the states that no
+// admin call can reach.
 using System.Collections.Concurrent;
 using Hopparr.Contracts;
 using static Hopparr.Contracts.RequestStatus;
@@ -29,7 +30,28 @@ StubMovie[] movies =
     new(12, "Utolsó villamos", "Last Tram Home", 2022, null, "#bc4749", [Failed]),
     new(13, "Kilenc híd", "Nine Bridges", 2009, null, "#6a994e", [Downloading]),
     new(14, "Hajnali járat", "The Dawn Flight", 2020, null, "#f4a261", [Ready]),
+    // These can be watched while they download. The test server's library has them too.
+    new(15, "Korai vetítés", "Early Show", 2021, "The projectionist starts before the last reel arrives.", "#3d5a80", [Downloading], WaitSeconds: 0),
+    new(16, "Lassú folyó", "Slow River", 2017, null, "#5e8c61", [Downloading], WaitSeconds: 2700),
+    new(17, "Félbehagyott dal", "Unfinished Song", 2014, null, "#9d4edd", [Downloading], WaitSeconds: 0),
+    new(18, "Megállt óra", "Stopped Clock", 2013, null, "#7f5539", [Stopped]),
+    new(19, "Két part", "Two Shores", 2010, null, "#0081a7", [Failed]),
+    new(20, "Zárt kapu", "Closed Gate", 2005, null, "#6d6875", [Denied]),
+    new(21, "Gyors vetítés", "Quick Show", 2022, null, "#ee6c4d", [Downloading, Downloading, Downloading, Downloading, Downloading, Importing, Ready], WaitSeconds: 0),
 ];
+DownloadView[] torrents =
+[
+    new("1f0000000000000000000000000000000000000a", "Two.Shores.2010.Double.Pack.1080p.WEB-DL.H264.HUN.ENG-EXAMPLE", 14L << 30, 1),
+    new("1f0000000000000000000000000000000000000b", "Holiday_Pictures_2019", 3L << 30, 1),
+    new("1f0000000000000000000000000000000000000c", "xyz-0042-<b>unreadable</b>.name", 6L << 30, 0.37),
+    .. Enumerable.Range(1, 40).Select(n => new DownloadView($"2f{n:00000000000000000000000000000000000000}", $"Some.Other.Torrent.{n:00}.720p.BluRay.x264.HUN-EXAMPLE", (long)n << 29, 1)),
+];
+DownloadedVideo[] Videos(string hash) => hash[^1] switch
+{
+    'a' => [new("Two.Shores.2010.Double.Pack/Two.Shores.2010.Part.One.1080p.mkv", 7L << 30), new("Two.Shores.2010.Double.Pack/Two.Shores.2010.Part.Two.1080p.mkv", 6L << 30), new("Two.Shores.2010.Double.Pack/Extras/making-of.mkv", 1L << 30)],
+    'b' => [],
+    _ => [new("video.mkv", 6L << 30)],
+};
 var requests = new ConcurrentDictionary<Guid, StubRequest>();
 void Seed(int tmdbId, string userName, int daysAgo, Action<StubRequest>? set = null)
 {
@@ -46,6 +68,16 @@ Seed(12, "bence", 3, request =>
 });
 Seed(13, "kata", 0, request => request.TorrentName = "Nine.Bridges.2009.1080p.WEB-DL.H264.HUN.ENG-EXAMPLE");
 Seed(14, "kata", 9, request => request.TorrentName = "The.Dawn.Flight.2020.1080p.WEB-DL.H264.HUN-EXAMPLE");
+Seed(15, "bence", 0);
+Seed(16, "bence", 0);
+Seed(17, "bence", 0, request => request.IsPaused = true);
+Seed(18, "kata", 1, request => request.TorrentName = "Stopped.Clock.2013.720p.BluRay.x264.HUN-EXAMPLE");
+Seed(19, "bence", 1, request =>
+{
+    (request.TorrentName, request.TorrentHash) = (torrents[0].Name, torrents[0].Hash);
+    (request.Failure, request.ImportFailure) = (FailureReason.ImportFailed, ImportFailure.SeveralVideos);
+});
+Seed(20, "kata", 2, request => request.DenialReason = "Not for children");
 
 var settings = ServerSettings.Default;
 var limits = new ConcurrentDictionary<Guid, UserLimit>();
@@ -57,7 +89,7 @@ var isEmpty = false;
 
 string Title(StubMovie movie, string lang) => lang == "hu" ? movie.Title : movie.OriginalTitle;
 
-RequestBlock? Block(StubRequest request) => settings.DenialDays is not { } days ? new RequestBlock(null)
+RequestBlock? Block(StubRequest request) => request.IsAllowed ? null : settings.DenialDays is not { } days ? new RequestBlock(null)
     : request.StartedAt.AddDays(days) is var until && until > DateTimeOffset.UtcNow ? new RequestBlock(until) : null;
 
 RequestView View(StubRequest request, string lang, string user)
@@ -66,10 +98,14 @@ RequestView View(StubRequest request, string lang, string user)
     var index = Math.Min((int)(elapsed / step), request.Statuses.Length - 1);
     var status = request.Statuses[index];
     var isFirstDownloadStep = index == Array.IndexOf(request.Statuses, Downloading) && request.Statuses.Length > 1;
+    double? progress = status != Downloading ? null : request.IsPaused ? 0.42 : Math.Min(0.95, elapsed.TotalSeconds / 20);
+    var isPaused = status == Downloading && request.IsPaused;
+    var isWatchable = request.Movie.WaitSeconds is not null && progress * 100 >= settings.WatchablePercent;
     return new RequestView(request.Id, request.Movie.TmdbId, request.Movie.ImdbId, Title(request.Movie, lang), request.Movie.Year, request.Movie.PosterUrl, status,
-        status == Downloading ? Math.Min(0.95, elapsed.TotalSeconds / 20) : null,
-        status == Downloading && !isFirstDownloadStep ? Math.Max(60, 4000 - (long)elapsed.TotalSeconds * 60) : null,
-        request.CreatedAt, request.UserIds.ContainsKey(user), status == Denied ? request.DenialReason : null, status == Denied ? Block(request) : null);
+        progress,
+        status == Downloading && !isFirstDownloadStep && !isPaused ? Math.Max(60, 4000 - (long)elapsed.TotalSeconds * 60) : null,
+        request.CreatedAt, request.UserIds.ContainsKey(user), status == Denied ? request.DenialReason : null, status == Denied ? Block(request) : null,
+        isPaused, isWatchable, isWatchable && !isPaused ? request.Movie.WaitSeconds : null);
 }
 
 MovieResult Result(StubMovie movie, string lang, HttpContext context) => new(movie.TmdbId, movie.ImdbId, movie.Title, movie.OriginalTitle, movie.Year, movie.Overview, movie.PosterUrl,
@@ -83,7 +119,23 @@ AdminRequestView AdminView(StubRequest request, string lang)
 {
     var view = View(request, lang, "");
     return new AdminRequestView(view, [new(Guid.NewGuid(), request.UserName), .. request.UserIds.Keys.Skip(1).Select(id => new Requester(Guid.Parse(id), "admin"))], request.TorrentName,
-        view.Status == Failed ? request.Failure ?? FailureReason.TorrentMissing : null, request.ImportFailure, request.FailureDetail, request.Replaces);
+        view.Status == Failed ? request.Failure ?? FailureReason.TorrentMissing : null, request.ImportFailure, request.FailureDetail, request.TorrentHash, request.IsExtra);
+}
+
+// Any movie an admin can find: also one that is only in the library.
+StubMovie? Find(int tmdbId) => movies.FirstOrDefault(movie => movie.TmdbId == tmdbId)
+    ?? libraryMovies.Where(movie => movie.TmdbId == tmdbId).Select(movie => new StubMovie(tmdbId, movie.Title, movie.Title, movie.Year ?? 0, null, null, [])).FirstOrDefault();
+
+bool IsInLibrary(int tmdbId) => libraryMovies.Any(movie => movie.TmdbId == tmdbId);
+
+// The movie's active request, or a new one of the admin; another version when there is one already.
+StubRequest Adopt(StubMovie movie)
+{
+    var active = requests.Values.FirstOrDefault(request => request.Movie.TmdbId == movie.TmdbId && IsActive(request));
+    var isExtra = IsInLibrary(movie.TmdbId) || active is not null && View(active, "en", "").Status == Downloading;
+    if (active is not null && !isExtra) return active;
+    var request = new StubRequest(Guid.NewGuid(), [], "admin", movie, DateTimeOffset.UtcNow) { IsExtra = isExtra };
+    return requests[request.Id] = request;
 }
 
 var app = WebApplication.CreateBuilder(args).Build();
@@ -121,39 +173,79 @@ app.MapPost("/api/requests", async (CreateRequest create, string? lang, HttpCont
 });
 app.MapGet("/api/requests", (string lang, HttpContext context) =>
     requests.Values.Where(request => request.UserIds.ContainsKey(User(context))).OrderByDescending(request => request.CreatedAt).Select(request => View(request, lang, User(context))));
+app.MapGet("/api/downloads", (string lang, HttpContext context) =>
+    requests.Values.Select(request => View(request, lang, User(context))).Where(view => view.IsWatchable));
 app.MapGet("/api/requests/{id:guid}", (Guid id, string lang, HttpContext context) =>
     requests.TryGetValue(id, out var request) ? Results.Ok(View(request, lang, User(context))) : Results.NotFound());
 
 var admin = app.MapGroup("/api/admin").AddEndpointFilter(async (context, next) =>
     context.HttpContext.Request.Headers[HopparrHeaders.IsAdmin] == "true" ? await next(context) : Results.StatusCode(403));
 admin.MapGet("/requests", (string lang) => requests.Values.OrderByDescending(request => request.CreatedAt).Select(request => AdminView(request, lang)));
-admin.MapPost("/requests/{id:guid}/{action:regex(^(approve|deny)$)}", (Guid id, string action, DenyRequest? body, string lang) =>
+admin.MapPost("/requests/{id:guid}/{action:regex(^(approve|deny|allow|pause|resume|stop)$)}", (Guid id, string action, DenyRequest? body, string lang) =>
 {
     if (!requests.TryGetValue(id, out var request)) return Error(404, ErrorCode.RequestNotFound);
-    var status = View(request, lang, "").Status;
-    if (action == "approve" ? status != WaitingForApproval : status is not (WaitingForApproval or NotFound or Failed)) return Error(409, ErrorCode.WrongStatus);
-    request.DenialReason = string.IsNullOrEmpty(body?.Reason) ? null : body.Reason;
-    request.Restart(action == "approve" ? [Searching, Downloading, Downloading, Downloading, Importing, Ready] : [Denied]);
+    RequestStatus[] allowed = action switch
+    {
+        "approve" => [WaitingForApproval, Stopped, Failed],
+        "deny" => [WaitingForApproval, NotFound, Stopped, Failed],
+        "allow" => [Denied],
+        _ => [Downloading],
+    };
+    if (!allowed.Contains(View(request, lang, "").Status)) return Error(409, ErrorCode.WrongStatus);
+    switch (action)
+    {
+        case "approve": request.Restart([Searching, Downloading, Downloading, Downloading, Importing, Ready]); break;
+        case "deny":
+            request.DenialReason = string.IsNullOrEmpty(body?.Reason) ? null : body.Reason;
+            request.Restart([Denied]);
+            break;
+        case "allow": request.IsAllowed = true; break;
+        case "stop": request.Restart([Stopped]); break;
+        default: request.IsPaused = action == "pause"; break;
+    }
     return Results.Ok(AdminView(request, lang));
 });
-admin.MapGet("/movies/{tmdbId:int}/releases", async (int tmdbId) =>
+admin.MapGet("/movies", (string q, string lang) => movies
+    .Concat(libraryMovies.Where(movie => movie.TmdbId is { } id && movies.All(known => known.TmdbId != id)).Select(movie => Find(movie.TmdbId!.Value)!))
+    .Where(movie => movie.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || movie.OriginalTitle.Contains(q, StringComparison.OrdinalIgnoreCase) || movie.ImdbId == q)
+    .Select(movie => new AdminMovie(movie.TmdbId, movie.ImdbId, Title(movie, lang), movie.OriginalTitle, movie.Year, movie.PosterUrl, IsInLibrary(movie.TmdbId))));
+admin.MapGet("/movies/{tmdbId:int}/releases", async (int tmdbId, string? q) =>
 {
     if (site.Status == SiteStatus.LoginRequired) return Error(503, ErrorCode.SiteLoginRequired);
     if (site.Status == SiteStatus.LayoutChanged) return Error(503, ErrorCode.SiteLayoutChanged);
-    if (movies.FirstOrDefault(movie => movie.TmdbId == tmdbId) is not { } movie) return Error(404, ErrorCode.MovieNotFound);
+    if (Find(tmdbId) is not { } movie) return Error(404, ErrorCode.MovieNotFound);
     await Task.Delay(1500);
-    return Results.Ok(tmdbId == 4 ? [] : Releases(movie.TmdbId, movie.OriginalTitle, movie.Year));
+    if (q is not null) return Results.Ok(q == "nothing" ? [] : Releases(900, q, 2001).Take(2).Select(release => release with { Rejections = [RejectionReason.WrongMovie] }));
+    if (tmdbId == 4) return Results.Ok(Array.Empty<ReleaseView>());
+    // The versions in the library come from the second release and those after it.
+    var copies = libraryMovies.Where(m => m.TmdbId == tmdbId).SelectMany(m => m.Versions.Select(version => new LibraryCopy(m.ItemId, version.VersionId))).ToList();
+    var downloading = requests.Values.Where(request => request.Movie.TmdbId == tmdbId && View(request, "en", "").Status == Downloading).Select(request => request.TorrentName).ToList();
+    return Results.Ok(Releases(tmdbId, movie.OriginalTitle, movie.Year).Select((release, i) => release with
+    {
+        Copy = i > 0 ? copies.ElementAtOrDefault(i - 1) : null,
+        IsDownloading = downloading.Contains(release.Name),
+    }));
 });
 admin.MapPost("/movies/{tmdbId:int}/download", (int tmdbId, DownloadRelease release, string lang) =>
 {
-    var movie = movies.Single(movie => movie.TmdbId == tmdbId);
-    if (movie.Refusal is { } reason) return Results.Conflict(new RequestRefusal(reason));
-    var request = requests.Values.FirstOrDefault(request => request.Movie == movie && IsActive(request)) ?? new StubRequest(Guid.NewGuid(), [], "admin", movie, DateTimeOffset.UtcNow);
-    requests[request.Id] = request;
+    if (Find(tmdbId) is not { } movie) return Error(404, ErrorCode.MovieNotFound);
+    var request = Adopt(movie);
     request.Restart([Downloading, Downloading, Downloading, Importing, Ready]);
-    request.TorrentName = release.Name;
+    (request.TorrentName, request.TorrentHash) = (release.Name, torrents[2].Hash);
     return Results.Ok(AdminView(request, lang));
 });
+admin.MapGet("/downloads", () => torrents);
+admin.MapGet("/downloads/{hash}/videos", (string hash) => torrents.Any(torrent => torrent.Hash == hash) ? Results.Ok(Videos(hash)) : Error(404, ErrorCode.InvalidInput));
+admin.MapPost("/movies/{tmdbId:int}/import", (int tmdbId, ImportVideo body, string lang) =>
+{
+    if (Find(tmdbId) is not { } movie) return Error(404, ErrorCode.MovieNotFound);
+    if (torrents.FirstOrDefault(torrent => torrent.Hash == body.Hash) is not { } torrent || Videos(body.Hash).All(video => video.Path != body.Path)) return Error(400, ErrorCode.InvalidInput);
+    var request = Adopt(movie);
+    request.Restart([Importing, Importing, Ready]);
+    (request.TorrentName, request.TorrentHash) = ($"{torrent.Name}: {body.Path}", torrent.Hash);
+    return Results.Ok(AdminView(request, lang));
+});
+app.MapPost("/stub/requests/{tmdbId:int}/{status}", (int tmdbId, RequestStatus status) => requests.Values.Single(request => request.Movie.TmdbId == tmdbId).Restart([status]));
 app.MapPost("/stub/denialDays/{days:int}", (int days) => { settings = settings with { DenialDays = days }; });
 admin.MapGet("/settings", () => settings);
 admin.MapPut("/settings", (ServerSettings body) => body.RetryHours < 1 ? Error(400, ErrorCode.InvalidInput) : Results.Ok(settings = body));
@@ -185,20 +277,6 @@ inLibrary.MapGet("", (string? q, LibrarySort? sort, int? start) =>
     if (sort == LibrarySort.TitleDescending) found.Reverse();
     if (sort == LibrarySort.Newest) found = found.OrderByDescending(movie => movie.Year).ToList();
     return new LibraryPage(found.Skip(start ?? 0).Take(50).ToList(), found.Count);
-});
-inLibrary.MapGet("/{itemId:guid}/releases", (Guid itemId) =>
-{
-    var movie = libraryMovies.Single(movie => movie.ItemId == itemId);
-    return movie.TmdbId is null ? Error(409, ErrorCode.MovieNotIdentified) : Results.Ok(Releases(movie.TmdbId.Value, movie.Title, movie.Year ?? 0).Select((release, i) => release with { IsInLibrary = i == 1 }));
-});
-inLibrary.MapPost("/{itemId:guid}/versions/{versionId:guid}/replace", (Guid itemId, Guid versionId, DownloadRelease release, string lang) =>
-{
-    var movie = libraryMovies.Single(movie => movie.ItemId == itemId);
-    var stub = new StubMovie(movie.TmdbId!.Value, movie.Title, movie.Title, movie.Year ?? 0, null, null, []);
-    var request = new StubRequest(Guid.NewGuid(), [], "admin", stub, DateTimeOffset.UtcNow) { TorrentName = release.Name, Replaces = movie.Versions.Single(version => version.VersionId == versionId).Path };
-    request.Restart([Downloading, Downloading, Downloading, Importing, Ready]);
-    requests[request.Id] = request;
-    return Results.Ok(AdminView(request, lang));
 });
 inLibrary.MapGet("/{itemId:guid}/versions/{versionId:guid}/deletion", (Guid itemId, Guid versionId) =>
     libraryMovies.Find(movie => movie.ItemId == itemId) is { } movie ? Results.Ok(StubLibrary.Preview(movie, versionId)) : Error(404, ErrorCode.MovieNotFound));
@@ -244,12 +322,12 @@ static IEnumerable<ReleaseView> Releases(int id, string title, int year)
     return releases.Concat(more).Select((release, i) => new ReleaseView($"{id}{i:000}",
         $"{title.Replace(' ', '.')}.{year}.{release.Tags}-EXAMPLE", release.Quality, release.Audio, release.Subtitles,
         (long)(release.GiB * (1L << 30)), release.Seeders, release.Rejections, new Uri($"https://site.example/torrent/{id}{i:000}"),
-        DateTimeOffset.UnixEpoch.AddDays(i), IsInLibrary: false));
+        new DateTimeOffset(2024, 3, 5, 12, 0, 0, TimeSpan.Zero).AddDays(i), IsAudioGuessed: i % 3 == 2, Copy: null, IsDownloading: false));
 }
 
 static string User(HttpContext context) => context.Request.Headers[HopparrHeaders.UserId].ToString();
 
-sealed record StubMovie(int TmdbId, string Title, string OriginalTitle, int Year, string? Overview, string? Color, RequestStatus[] Statuses, RefusalReason? Refusal = null)
+sealed record StubMovie(int TmdbId, string Title, string OriginalTitle, int Year, string? Overview, string? Color, RequestStatus[] Statuses, RefusalReason? Refusal = null, long? WaitSeconds = null)
 {
     public string? ImdbId => TmdbId == 4 ? null : $"tt{TmdbId:0000000}";
 
@@ -265,13 +343,17 @@ sealed record StubRequest(Guid Id, ConcurrentDictionary<string, bool> UserIds, s
     public FailureReason? Failure { get; set; }
     public ImportFailure? ImportFailure { get; set; }
     public string? FailureDetail { get; set; }
-    public string? Replaces { get; init; }
+    public string? TorrentHash { get; set; }
+    public bool IsExtra { get; init; }
+    public bool IsPaused { get; set; }
+    public bool IsAllowed { get; set; }
     public string? DenialReason { get; set; } = Movie.TmdbId == 3 ? "It is on another service, <b>sorry</b>." : null;
 
     public void Restart(RequestStatus[] statuses)
     {
         (Statuses, StartedAt) = (statuses, DateTimeOffset.UtcNow);
         (Failure, ImportFailure, FailureDetail) = (null, null, null);
+        (IsPaused, IsAllowed) = (false, false);
     }
 }
 
@@ -291,6 +373,8 @@ static class StubLibrary
         Movie("Home Recording", 2008, Version("Home Recording (2008)", LibraryFileKind.RealFile)),
         Movie("Locked Door", 2017, Version("Locked Door (2017)", LibraryFileKind.Link)),
         Movie("No Identity", null, Version("No Identity", LibraryFileKind.Link)) with { TmdbId = null },
+        Movie("No TMDB ID", 2006, Version("No TMDB ID (2006)", LibraryFileKind.Link)) with { TmdbId = null, ImdbId = "tt0000002" },
+        Movie("Old Summer", 1999, Version("Old Summer (1999)", LibraryFileKind.Link)) with { TmdbId = 8, ImdbId = "tt0000008" },
         Movie("Other Kinds", 1999, Version("Other Kinds (1999)", LibraryFileKind.Missing), Version("Other Kinds (1999) - outside", LibraryFileKind.OutsideLibrary),
             Version("Other Kinds (1999) - linked", LibraryFileKind.InLinkedFolder), Version("Other Kinds (1999) - disc", LibraryFileKind.Folder)),
         Movie("Two Cuts", 2011, Version("Two Cuts (2011) - 1080p", LibraryFileKind.Link), Version("Two Cuts (2011) - 720p", LibraryFileKind.Link) with { Height = 720, SizeBytes = 5L << 30, AudioLanguages = ["hu"] }),
@@ -309,8 +393,10 @@ static class StubLibrary
             isDouble ? [movie.Title.EndsWith("One") ? "/media/movies/Double Feature Two (2003)/Double Feature Two (2003).mkv" : "/media/movies/Double Feature One (2001)/Double Feature One (2001).mkv"] : []);
     }
 
+    private static int lastId = 1000;
+
     private static LibraryMovieView Movie(string title, int? year, params LibraryVersion[] versions) =>
-        new(Guid.NewGuid(), title, year, title == "Home Recording" ? "tt7777777" : null, 1000 + title.Length, versions);
+        new(Guid.NewGuid(), title, year, title == "Home Recording" ? "tt7777777" : null, ++lastId, versions);
 
     private static LibraryVersion Version(string name, LibraryFileKind kind) =>
         new(Guid.NewGuid(), $"/media/movies/{name.Split(" - ")[0]}/{name}.mkv", kind, kind == LibraryFileKind.BrokenLink ? null : 9L << 30, kind == LibraryFileKind.BrokenLink ? null : 1080, ["hu", "en"], ["hu"]);

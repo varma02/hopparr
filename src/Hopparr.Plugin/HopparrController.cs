@@ -52,6 +52,9 @@ public sealed class HopparrController(
     [HttpGet("Requests/{id:guid}")]
     public Task<IActionResult> GetRequest(Guid id) => Forward($"requests/{id}");
 
+    [HttpGet("Downloads")]
+    public Task<IActionResult> Downloads() => Forward("downloads");
+
     [HttpGet("Movies/{tmdbId:int}")]
     public Task<IActionResult> GetMovie(int tmdbId) => Forward($"movies/{tmdbId}");
 

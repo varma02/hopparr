@@ -42,6 +42,11 @@ Hopparr checks this when it starts and before each import, and reports a problem
 
 If your movie library is still empty, the first movie takes about two minutes longer to appear. Jellyfin ignores a library folder that was empty until its next full scan, which Hopparr then starts.
 
+## Watching while it downloads
+Users can start watching a movie when 30% of it is downloaded. You can change the percentage in the panel under Settings > Watching while downloading, or leave it empty to wait for the whole movie. Users see a warning when the download is slower than the movie plays.
+
+For this, Jellyfin's options "Throttle Transcodes" and "Delete segments" (Dashboard > Playback > Transcoding) should be on. Both are off in a new Jellyfin. The same card in the panel tells you when they are off, and can turn them on.
+
 ## Build and test
 Nothing needs the .NET SDK on your machine; it runs in a container.
 

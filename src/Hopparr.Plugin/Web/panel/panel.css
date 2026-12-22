@@ -77,7 +77,7 @@
     .hp-btn:not(:disabled):hover { background: color-mix(in oklab, var(--btn), #000 12%); }
     .hp-btn-ghost:not(:disabled):hover { background: color-mix(in oklab, var(--color, var(--base-content)) 12%, transparent); }
 }
-.hopparrUi :is(.hp-btn, .hp-tab, .hp-alert, .hp-radio, a):focus-visible { outline: 2px solid var(--base-content); outline-offset: 2px; }
+.hopparrUi :is(.hp-btn, .hp-tab, .hp-alert, .hp-radio, .hopparrMovie, .hopparrChoice, a):focus-visible { outline: 2px solid var(--base-content); outline-offset: 2px; }
 
 .hp-tabs { display: flex; gap: 0.25rem; padding: 0.3rem; border-radius: var(--radius-box); background: var(--base-300); overflow-x: auto; scrollbar-width: none; }
 .hp-tab {
@@ -173,6 +173,7 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrThumb > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .hopparrRowBody { display: flex; flex-direction: column; gap: 0.5rem; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .hopparrRowTitle { font-size: 1.1rem; font-weight: 600; line-height: 1.3; }
+.hopparrTitleRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
 .hopparrButtons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; }
 .hp-list-row > .hopparrButtons { max-width: 45%; align-self: center; }
 .hopparrBadges { display: flex; flex-wrap: wrap; gap: 0.4rem; }
@@ -187,6 +188,12 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrSearchForm { flex-flow: row wrap; align-items: flex-end; }
 .hopparrSearchForm > .hp-fieldset { flex: 1 1 14rem; }
 .hopparrSearchForm > .hp-fieldset + .hp-fieldset { flex: 0 1 14rem; }
+.hopparrMovies { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 40%), 1fr)); gap: 1rem; }
+.hopparrMovies > .hopparrMovie { gap: 0.4rem; padding: 0.75rem; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; transition: border-color 0.2s; }
+.hopparrMovie:hover { border-color: var(--primary-text); }
+.hopparrMovie > .hopparrThumb { width: 100%; height: auto; margin-bottom: 0.25rem; aspect-ratio: 2 / 3; font-size: 3rem; }
+.hopparrMovie > .hp-badge { margin-top: auto; }
+.hopparrReleaseAction { display: flex; flex-direction: column; align-items: stretch; align-self: center; gap: 0.5rem; flex: 0 0 13rem; }
 .hopparrSort > .hp-fieldset { width: 14rem; max-width: 100%; }
 /* The button's own "disabled" look is enough for it. */
 .hopparrOwned > .hopparrRowBody { opacity: 0.55; filter: grayscale(1); }
@@ -197,7 +204,9 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrVersion { display: flex; gap: 1rem; }
 .hopparrVersion + .hopparrVersion { padding-top: 0.75rem; border-top: 1px dashed var(--line); }
 .hopparrPager { display: flex; align-items: center; justify-content: center; gap: 1rem; }
-.hopparrChoice { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-field); cursor: pointer; }
+.hopparrFiles { display: flex; flex-direction: column; gap: 0.5rem; max-height: 50vh; overflow-y: auto; }
+.hopparrFiles > .hopparrChoice { flex-shrink: 0; }
+.hopparrChoice { display: flex; background: none; color: inherit; font: inherit; text-align: start; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-field); cursor: pointer; }
 .hopparrChoice:has(:checked) { border-color: var(--primary-text); background: color-mix(in oklab, var(--primary) 10%, transparent); }
 
 /* Jellyfin limits the width of forms. */
@@ -251,7 +260,7 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
     .hp-list-row, .hopparrVersion { flex-wrap: wrap; }
     .hopparrVersion > .hopparrRowBody { flex-basis: 100%; }
     .hp-list-row > .hopparrButtons { flex-basis: 100%; max-width: none; }
-    .hopparrRelease > .hopparrRowBody { flex-basis: 100%; }
+    .hopparrRelease > :is(.hopparrRowBody, .hopparrReleaseAction) { flex-basis: 100%; }
     .hopparrRank { align-items: flex-start; gap: 0.6rem; }
     .hopparrQuality, .hopparrLimit { flex-wrap: wrap; }
     .hopparrQuality { gap: 0.25rem; }

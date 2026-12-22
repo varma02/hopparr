@@ -35,15 +35,17 @@ export async function login(user, locale, device) {
     await page.fill('#txtManualPassword', `${user}-test`);
     await page.locator('.manualLoginForm button[type=submit]').click();
     await page.waitForURL('**/#/home*');
-    // Toasts vanish after a few seconds, so they are recorded with the time they appeared.
-    await page.evaluate(() => {
-        window.toasts = [];
-        new MutationObserver(changes => changes.forEach(change => change.addedNodes.forEach(node => {
-            if (node.classList?.contains('toast') || node.parentElement?.matches('.hp-toast')) window.toasts.push(node.textContent);
-        }))).observe(document.body, { childList: true, subtree: true });
-    });
+    await recordToasts(page);
     return page;
 }
+
+/** Into window.toasts, because they vanish after a few seconds. A reload ends it. */
+export const recordToasts = page => page.evaluate(() => {
+    window.toasts = [];
+    new MutationObserver(changes => changes.forEach(change => change.addedNodes.forEach(node => {
+        if (node.classList?.contains('toast') || node.parentElement?.matches('.hp-toast')) window.toasts.push(node.textContent);
+    }))).observe(document.body, { childList: true, subtree: true });
+});
 
 export const shot = (page, name) => page.waitForTimeout(500).then(() => page.screenshot({ path: `/d/screenshots/${name}.png` }));
 
