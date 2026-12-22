@@ -9,6 +9,9 @@ public sealed class RequestStore(Database database, AlertText alertText)
 {
     private const string Active = "status NOT IN ('Ready', 'Denied')";
 
+    /// <summary>The one that others join. Another version of a movie, which only its admin waits for, is never that.</summary>
+    private const string Main = $"{Active} AND is_extra = 0";
+
     /// <summary>
     /// Saves a new request. If the movie already has an active one, its requester joins that one instead. A request over
     /// its requester's limit waits for approval, until someone joins who could have made it.
@@ -18,7 +21,7 @@ public sealed class RequestStore(Database database, AlertText alertText)
     public MovieRequest CreateOrJoin(MovieRequest request, RequestLimit? limit) => database.InTransaction(connection =>
     {
         var requester = request.Requesters.Single();
-        var existing = Read(connection, $"WHERE tmdb_id = $tmdb AND {Active}", ("$tmdb", request.Movie.TmdbId)).SingleOrDefault();
+        var existing = Read(connection, $"WHERE tmdb_id = $tmdb AND {Main}", ("$tmdb", request.Movie.TmdbId)).SingleOrDefault();
         if (existing is not null && existing.IsRequestedBy(requester.UserId)) return existing;
 
         var now = request.CreatedAt;
@@ -36,19 +39,46 @@ public sealed class RequestStore(Database database, AlertText alertText)
             request = request with { Status = RequestStatus.WaitingForApproval, NextStepAt = null };
             AlertStore.Add(connection, request.Id, request.Status, alertText.WaitingForApproval(request));
         }
+        Insert(connection, request);
+        return request;
+    });
+
+    /// <summary>
+    /// Saves a download that an admin picked: in the movie's request that waits for one, or else as a new request. That is
+    /// an extra when the movie has a request that is downloading already.
+    /// </summary>
+    /// <param name="picked">A new request of the admin with the download.</param>
+    /// <returns>The request that has the download now. When one has it already, that one is left as it is.</returns>
+    public MovieRequest Assign(MovieRequest picked, bool isInLibrary) => database.InTransaction(connection =>
+    {
+        var active = Read(connection, $"WHERE tmdb_id = $tmdb AND {Active}", ("$tmdb", picked.Movie.TmdbId));
+        var main = active.SingleOrDefault(r => !r.IsExtra);
+        var taker = active.Find(r => r.HasDownloadOf(picked)) ?? (main is { IsRunning: false } ? main : null);
+        if (taker is null)
+        {
+            picked = picked with { IsExtra = isInLibrary || main is not null };
+            Insert(connection, picked);
+            return picked;
+        }
+        if (!taker.IsRunning) Save(connection, taker.TakeOver(picked));
+        return Read(connection, "WHERE id = $id", ("$id", taker.Id)).Single();
+    });
+
+    /// <summary>It is taken from its requester's limit, unless it is an extra.</summary>
+    private static void Insert(SqliteConnection connection, MovieRequest request)
+    {
         connection.Execute(
             """
             INSERT INTO requests VALUES ($id, $version, $tmdb, $movie, $created, $status, $next, $problems,
                 $torrent, $torrentName, $hash, $content, $libraryScan, $fullScan, $failure, $importFailure, $detail,
-                $replaces, $video, $denial, $deniedAt)
+                $video, $denial, $deniedAt, $extra, $videoFile, $watchable)
             """,
             [
                 ("$tmdb", request.Movie.TmdbId), ("$movie", JsonSerializer.Serialize(request.Movie)),
-                ("$created", request.CreatedAt), .. Progress(request),
+                ("$created", request.CreatedAt), ("$extra", request.IsExtra), .. Progress(request),
             ]);
-        AddRequester(connection, request.Id, requester, countedAt: now);
-        return request;
-    });
+        AddRequester(connection, request.Id, request.Requesters.Single(), countedAt: request.IsExtra ? null : request.CreatedAt);
+    }
 
     private static void AddRequester(SqliteConnection connection, Guid requestId, Requester requester, DateTimeOffset? countedAt) =>
         connection.Execute(
@@ -65,12 +95,11 @@ public sealed class RequestStore(Database database, AlertText alertText)
 
     public MovieRequest? Find(Guid id) => Read("WHERE id = $id", ("$id", id)).SingleOrDefault();
 
-    public MovieRequest? FindActive(int tmdbId) => Read($"WHERE tmdb_id = $tmdb AND {Active}", ("$tmdb", tmdbId)).SingleOrDefault();
-
     public IReadOnlyList<MovieRequest> GetActive() => Read($"WHERE {Active}");
 
-    /// <summary>The newest request for each movie. An active one is always the newest.</summary>
-    public IReadOnlyList<MovieRequest> GetLatest() => Read("WHERE requests.rowid IN (SELECT max(rowid) FROM requests GROUP BY tmdb_id)");
+    /// <summary>The newest request for each movie, without the extras. An active one is always the newest.</summary>
+    public IReadOnlyList<MovieRequest> GetLatest() =>
+        Read("WHERE requests.rowid IN (SELECT max(rowid) FROM requests WHERE is_extra = 0 GROUP BY tmdb_id)");
 
     public IReadOnlyList<MovieRequest> GetAll() => Read("ORDER BY created_at DESC");
 
@@ -95,8 +124,8 @@ public sealed class RequestStore(Database database, AlertText alertText)
         UPDATE requests SET version = version + 1, status = $status, next_step_at = $next, problems = $problems,
             torrent_id = $torrent, torrent_name = $torrentName, torrent_hash = $hash, content_path = $content,
             library_scan_at = $libraryScan, full_scan_at = $fullScan, failure = $failure,
-            import_failure = $importFailure, failure_detail = $detail, replaces = $replaces, video_path = $video,
-            denial_reason = $denial, denied_at = $deniedAt
+            import_failure = $importFailure, failure_detail = $detail, video_path = $video,
+            denial_reason = $denial, denied_at = $deniedAt, video_file = $videoFile, is_watchable = $watchable
         WHERE id = $id AND version = $version
         """,
         Progress(request)) == 1;
@@ -108,8 +137,8 @@ public sealed class RequestStore(Database database, AlertText alertText)
         ("$problems", request.Problems), ("$torrent", request.TorrentId), ("$torrentName", request.TorrentName),
         ("$hash", request.TorrentHash), ("$content", request.ContentPath), ("$libraryScan", request.LibraryScanAt),
         ("$fullScan", request.FullScanAt), ("$failure", request.Failure), ("$importFailure", request.ImportFailure),
-        ("$detail", request.FailureDetail), ("$replaces", request.Replaces), ("$video", request.VideoPath),
-        ("$denial", request.DenialReason), ("$deniedAt", request.DeniedAt),
+        ("$detail", request.FailureDetail), ("$video", request.VideoPath), ("$denial", request.DenialReason),
+        ("$deniedAt", request.DeniedAt), ("$videoFile", request.VideoFile), ("$watchable", request.IsWatchable),
     ];
 
     private List<MovieRequest> Read(string filter, params (string, object?)[] parameters)
@@ -152,8 +181,10 @@ public sealed class RequestStore(Database database, AlertText alertText)
                 Failure = Name<FailureReason>("failure"),
                 ImportFailure = Name<ImportFailure>("import_failure"),
                 FailureDetail = Text("failure_detail"),
-                Replaces = Text("replaces"),
                 VideoPath = Text("video_path"),
+                IsExtra = row.GetBoolean(row.GetOrdinal("is_extra")),
+                VideoFile = Text("video_file"),
+                IsWatchable = row.GetBoolean(row.GetOrdinal("is_watchable")),
                 DenialReason = Text("denial_reason"),
                 DeniedAt = Time("denied_at"),
             };

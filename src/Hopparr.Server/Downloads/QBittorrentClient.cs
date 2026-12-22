@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Hopparr.Server.Downloads;
 
@@ -22,7 +23,8 @@ public sealed class QBittorrentClient(HttpClient http, QBittorrentSettings setti
 
     /// <summary>Adds a .torrent file and returns its hash once qBittorrent lists it. Adding one that is already there also succeeds.</summary>
     /// <param name="savePath">Absolute folder, as qBittorrent sees it.</param>
-    public async Task<string> AddAsync(byte[] torrentFile, string savePath, CancellationToken ct)
+    /// <param name="inOrder">See <see cref="TorrentStatus.IsInOrder"/>.</param>
+    public async Task<string> AddAsync(byte[] torrentFile, string savePath, bool inOrder, CancellationToken ct)
     {
         using var form = TorrentForm(torrentFile);
         form.Add(new StringContent(Category), "category");
@@ -31,6 +33,13 @@ public sealed class QBittorrentClient(HttpClient http, QBittorrentSettings setti
         form.Add(new StringContent("false"), "stopped");
         form.Add(new StringContent("None"), "stopCondition");
         form.Add(new StringContent("Original"), "contentLayout");
+        // The files must be in their final place from the start, for a movie that is watched while it downloads.
+        form.Add(new StringContent("false"), "useDownloadPath");
+        if (inOrder)
+        {
+            form.Add(new StringContent("true"), "sequentialDownload");
+            form.Add(new StringContent("true"), "firstLastPiecePrio");
+        }
 
         string hash;
         try
@@ -72,17 +81,39 @@ public sealed class QBittorrentClient(HttpClient http, QBittorrentSettings setti
         return (await ReadAsync<TorrentInfo[]>(response, ct)).Select(ToStatus).ToList();
     }
 
+    public async Task<IReadOnlyList<TorrentFile>> GetFilesAsync(TorrentStatus torrent, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, $"torrents/files?hash={torrent.Hash}", null, ct);
+        return (await ReadAsync<FileEntry[]>(response, ct))
+            .Select(f => new TorrentFile(f.Name, Path.GetFullPath(f.Name, torrent.SavePath), f.Size, f.Progress))
+            .ToList();
+    }
+
     /// <summary>The absolute paths of a complete torrent's files, and of the folders that it has them in.</summary>
     public async Task<IReadOnlySet<string>> GetPathsAsync(TorrentStatus torrent, CancellationToken ct)
     {
-        using var response = await SendAsync(HttpMethod.Get, $"torrents/files?hash={torrent.Hash}", null, ct);
         var paths = new HashSet<string>();
-        foreach (var file in await ReadAsync<TorrentFile[]>(response, ct))
+        foreach (var file in await GetFilesAsync(torrent, ct))
         {
             for (var name = file.Name; name != ""; name = Path.GetDirectoryName(name)!)
                 paths.Add(Path.Combine(torrent.SavePath, name));
         }
         return paths;
+    }
+
+    /// <summary>Pauses or resumes a torrent. Does nothing when it is not there.</summary>
+    public async Task SetPausedAsync(string hash, bool isPaused, CancellationToken ct)
+    {
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["hashes"] = hash });
+        (await SendAsync(HttpMethod.Post, isPaused ? "torrents/stop" : "torrents/start", form, ct)).Dispose();
+
+        // qBittorrent answers about 1.5 seconds before it lists the new state, which would look as if nothing had happened.
+        for (var attempt = 0; attempt < 30; attempt++)
+        {
+            if ((await GetAsync([hash], ct)).All(t => t.State == TorrentState.Complete || (t.State == TorrentState.Stopped) == isPaused))
+                return;
+            await Task.Delay(100, ct);
+        }
     }
 
     /// <summary>Does nothing when the torrent is not there.</summary>
@@ -148,7 +179,10 @@ public sealed class QBittorrentClient(HttpClient http, QBittorrentSettings setti
             info.ContentPath,
             info.Downloaded,
             TimeSpan.FromSeconds(info.SeedingTime),
-            info.Ratio < 0 ? double.PositiveInfinity : info.Ratio);
+            info.Ratio < 0 ? double.PositiveInfinity : info.Ratio,
+            info.Size,
+            DateTimeOffset.FromUnixTimeSeconds(info.AddedOn),
+            info is { SeqDl: true, FirstLastPiecePrio: true });
     }
 
     private static TorrentState ParseState(string state) => state switch
@@ -169,7 +203,7 @@ public sealed class QBittorrentClient(HttpClient http, QBittorrentSettings setti
     private sealed record ParsedTorrent(string Hash);
 
     /// <param name="Name">The path in the torrent, with its folder.</param>
-    private sealed record TorrentFile(string Name);
+    private sealed record FileEntry(string Name, long Size, double Progress);
 
     private sealed record TorrentInfo(
         string Hash,
@@ -182,7 +216,11 @@ public sealed class QBittorrentClient(HttpClient http, QBittorrentSettings setti
         string ContentPath,
         long Downloaded,
         long SeedingTime,
-        double Ratio);
+        double Ratio,
+        long Size,
+        long AddedOn,
+        bool SeqDl,
+        [property: JsonPropertyName("f_l_piece_prio")] bool FirstLastPiecePrio);
 }
 
 /// <summary>qBittorrent did not answer. This says nothing about whether a torrent exists.</summary>

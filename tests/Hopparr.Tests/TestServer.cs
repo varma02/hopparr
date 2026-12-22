@@ -22,6 +22,7 @@ public sealed class TestServer : IAsyncDisposable
     public TestServer()
     {
         Services.LibraryFolder = Folders.Library;
+        Services.DownloadsFolder = Folders.Downloads;
         App = CreateApp();
         Accounts.SaveDiscordWebhook(new Uri("https://discord.com/api/webhooks/1/token"));
     }
@@ -53,6 +54,23 @@ public sealed class TestServer : IAsyncDisposable
         Clock.Advance(time);
         await Get<RequestWorkflow>().RunDueAsync(Enum.GetValues<RequestStatus>(), default);
         await Get<DiscordClient>().SendAlertsAsync(default);
+    }
+
+    /// <summary>Puts a file into a torrent and on disk. An incomplete one has its full size there too.</summary>
+    /// <returns>The file on disk.</returns>
+    public string AddFile(FakeTorrent torrent, string name, double progress = 1, int megabytes = 100)
+    {
+        torrent.Files.RemoveAll(f => f.Name == name);
+        torrent.Files.Add((name, megabytes * 1_000_000L, progress));
+        return Folders.AddDownload(name, megabytes);
+    }
+
+    /// <summary>Completes a torrent with one video, unless it has files already.</summary>
+    public void Finish(FakeTorrent torrent)
+    {
+        if (torrent.Files.Count == 0) AddFile(torrent, $"{torrent.Hash}.mkv");
+        foreach (var file in torrent.Files.ToList()) AddFile(torrent, file.Name, megabytes: (int)(file.Size / 1_000_000));
+        torrent.State = "uploading";
     }
 
     /// <summary>Every message Discord has got so far, after sending what is pending.</summary>

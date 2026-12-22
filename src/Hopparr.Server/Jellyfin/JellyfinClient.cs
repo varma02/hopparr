@@ -24,7 +24,7 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
         var items = (await GetItemsAsync<Item>("fields=ProviderIds,Path&enableTotalRecordCount=false", ct)).Items;
         var index = new LibraryIndex(
             items.Where(i => i.ProviderIds.Imdb is not null).ToLookup(i => i.ProviderIds.Imdb!, i => Guid.Parse(i.Id)),
-            items.Select(i => i.ProviderIds.Tmdb).OfType<string>().ToHashSet(),
+            items.Where(i => i.ProviderIds.Tmdb is not null).ToLookup(i => i.ProviderIds.Tmdb!, i => Guid.Parse(i.Id)),
             items.Select(i => i.Path).OfType<string>().ToHashSet());
         loaded = new LoadedLibrary(index, now);
         return index;
@@ -104,12 +104,14 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
     private sealed record User(string Name);
 }
 
-/// <param name="ImdbIds">With the items that have them.</param>
+/// <param name="ImdbIds">With the items that have them, like <paramref name="TmdbIds"/>.</param>
 /// <param name="Paths">Of the videos. A movie with several versions has only one of them here.</param>
-public sealed record LibraryIndex(ILookup<string, Guid> ImdbIds, IReadOnlySet<string> TmdbIds, IReadOnlySet<string> Paths)
+public sealed record LibraryIndex(ILookup<string, Guid> ImdbIds, ILookup<string, Guid> TmdbIds, IReadOnlySet<string> Paths)
 {
-    public bool Contains(Movie movie) =>
-        (movie.ImdbId is not null && ImdbIds.Contains(movie.ImdbId)) || TmdbIds.Contains(movie.TmdbId.ToString());
+    public bool Contains(Movie movie) => ItemsOf(movie).Any();
+
+    public IEnumerable<Guid> ItemsOf(Movie movie) =>
+        (movie.ImdbId is null ? [] : ImdbIds[movie.ImdbId]).Union(TmdbIds[$"{movie.TmdbId}"]);
 }
 
 // The property names below follow Jellyfin's JSON keys.

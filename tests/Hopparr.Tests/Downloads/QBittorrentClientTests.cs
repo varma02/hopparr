@@ -21,7 +21,7 @@ public sealed class QBittorrentClientTests
             $$"""{"success_count":1,"failure_count":0,"pending_count":0,"added_torrent_ids":["{{Hash}}"]}""");
         server.Answer("torrents/info", HttpStatusCode.OK, Info("checkingResumeData"));
 
-        Assert.Equal(Hash, await client.AddAsync("torrent-bytes"u8.ToArray(), "/downloads/movies", default));
+        Assert.Equal(Hash, await client.AddAsync("torrent-bytes"u8.ToArray(), "/downloads/movies", inOrder: false, default));
 
         var request = server.Requests[0];
         Assert.Equal("Bearer key", request.Authorization);
@@ -30,6 +30,13 @@ public sealed class QBittorrentClientTests
         Assert.Contains("hopparr", request.Body);
         Assert.DoesNotContain("name=urls", request.Body);
         Assert.DoesNotContain("Limit", request.Body);
+        Assert.Contains("name=useDownloadPath", request.Body);
+        Assert.DoesNotContain("name=sequentialDownload", request.Body);
+        Assert.DoesNotContain("name=firstLastPiecePrio", request.Body);
+
+        await client.AddAsync([1], "/downloads", inOrder: true, default);
+        Assert.Contains("name=sequentialDownload\r\n\r\ntrue", server.Requests[2].Body);
+        Assert.Contains("name=firstLastPiecePrio\r\n\r\ntrue", server.Requests[2].Body);
     }
 
     [Fact]
@@ -39,7 +46,7 @@ public sealed class QBittorrentClientTests
         server.Answer("torrents/parseMetadata", HttpStatusCode.OK, $$"""[{"hash":"{{Hash}}"}]""");
         server.Answer("torrents/info", HttpStatusCode.OK, Info("stalledUP"));
 
-        Assert.Equal(Hash, await client.AddAsync([1], "/downloads", default));
+        Assert.Equal(Hash, await client.AddAsync([1], "/downloads", inOrder: false, default));
     }
 
     [Fact]
@@ -49,7 +56,7 @@ public sealed class QBittorrentClientTests
         server.Answer("torrents/parseMetadata", HttpStatusCode.OK, $$"""[{"hash":"{{Hash}}"}]""");
         server.Answer("torrents/info", HttpStatusCode.OK, "[]");
 
-        var error = await Assert.ThrowsAsync<QBittorrentRejectedException>(() => client.AddAsync([1], "/downloads", default));
+        var error = await Assert.ThrowsAsync<QBittorrentRejectedException>(() => client.AddAsync([1], "/downloads", inOrder: false, default));
         Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
     }
 
@@ -110,10 +117,12 @@ public sealed class QBittorrentClientTests
     public async Task A_torrents_paths_are_its_files_and_their_folders()
     {
         server.Answer("torrents/info", HttpStatusCode.OK, Info("uploading"));
-        server.Answer("torrents/files", HttpStatusCode.OK, """[{"name":"Film/film.mkv"},{"name":"Film/Subs/hu.srt"},{"name":"film.nfo"}]""");
+        server.Answer("torrents/files", HttpStatusCode.OK, """[{"name":"Film/film.mkv","size":100,"progress":0.5},{"name":"Film/Subs/hu.srt","size":1,"progress":1},{"name":"film.nfo","size":1,"progress":1}]""");
 
         var torrent = Assert.Single(await client.GetAllAsync(default));
 
+        Assert.Equal((7000, DateTimeOffset.FromUnixTimeSeconds(1700000000), true), (torrent.SizeBytes, torrent.AddedAt, torrent.IsInOrder));
+        Assert.Equal(new TorrentFile("Film/film.mkv", "/downloads/Film/film.mkv", 100, 0.5), (await client.GetFilesAsync(torrent, default))[0]);
         Assert.Equal(
             ["/downloads/Film", "/downloads/Film/Subs", "/downloads/Film/Subs/hu.srt", "/downloads/Film/film.mkv", "/downloads/film.nfo"],
             (await client.GetPathsAsync(torrent, default)).Order(StringComparer.Ordinal));
@@ -131,10 +140,23 @@ public sealed class QBittorrentClientTests
         Assert.Equal($"hashes={Hash}&{expected}", Assert.Single(server.Requests).Body);
     }
 
+    [Theory]
+    [InlineData(true, "torrents/stop", "stoppedDL")]
+    [InlineData(false, "torrents/start", "stalledDL")]
+    public async Task Pauses_and_resumes(bool isPaused, string endpoint, string stateAfter)
+    {
+        server.Answer(endpoint, HttpStatusCode.OK, "");
+        server.Answer("torrents/info", HttpStatusCode.OK, Info(stateAfter));
+
+        await client.SetPausedAsync(Hash, isPaused, default);
+
+        Assert.Equal($"hashes={Hash}", server.Requests[0].Body);
+    }
+
     private static string Info(string state, long eta = 8640000) =>
         $$"""
         [{"hash":"{{Hash}}","name":"x","save_path":"/downloads","state":"{{state}}","progress":0.5,"eta":{{eta}},"dlspeed":1000,
-          "content_path":"/downloads/x","downloaded":500,"seeding_time":60,"ratio":-1}]
+          "content_path":"/downloads/x","downloaded":500,"seeding_time":60,"ratio":-1,"size":7000,"added_on":1700000000,"seq_dl":true,"f_l_piece_prio":true}]
         """;
 
     private sealed class FakeQBittorrent : HttpMessageHandler

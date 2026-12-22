@@ -1,3 +1,4 @@
+using Hopparr.Server.Downloads;
 using Hopparr.Server.Library;
 using Xunit;
 
@@ -22,13 +23,13 @@ public sealed class MovieImporterTests : IDisposable
         var video = folders.AddDownload("Film/film.MKV", 100);
         var subtitle = folders.AddDownload("Film/film.hu.srt");
 
-        var imported = importer.Import(Download("Film"), Movie);
+        var imported = Import("Film");
 
         Assert.Equal(Path.Combine(folders.Library, Name, Name + ".mkv"), imported.VideoPath);
         Assert.Equal(video, new FileInfo(imported.VideoPath).LinkTarget);
         Assert.Equal(subtitle, new FileInfo(Assert.Single(imported.SubtitlePaths)).LinkTarget);
 
-        Assert.Equal(imported.VideoPath, importer.Import(Download("Film"), Movie).VideoPath);
+        Assert.Equal(imported.VideoPath, Import("Film").VideoPath);
         Assert.Equal([$"{Name}/{Name}.hu.srt", $"{Name}/{Name}.mkv"], folders.LibraryFiles());
     }
 
@@ -40,120 +41,102 @@ public sealed class MovieImporterTests : IDisposable
     public void Names_are_legal_and_prefer_the_IMDb_id(string title, int year, string? imdbId, string expected) =>
         Assert.Equal(expected, MovieImporter.BaseName(new LibraryMovie(title, year, imdbId, 42)));
 
-    [Theory]
-    [InlineData("old.avi")]
-    [InlineData(Name + ".mkv")]
-    public void Import_never_touches_another_file_of_the_movie(string existing)
+    [Fact]
+    public void Every_further_video_becomes_a_version_with_its_own_subtitles()
     {
-        var video = folders.AddDownload("film.mkv", 100);
-        folders.AddToLibrary($"{Name}/{existing}", 90);
+        folders.AddToLibrary($"{Name}/{Name}.mkv", 90);
+        var first = folders.AddDownload("First/film.mp4", 100);
+        folders.AddDownload("First/film.hu.srt");
+        folders.AddDownload("Second/film.mkv", 100);
+        folders.AddDownload("Third/film.mkv", 100);
 
-        var error = Assert.Throws<ImportException>(() => importer.Import(video, Movie));
+        Assert.Equal(InLibrary($"{Name}/{Name} - BluRay-1080p.mp4"), Import("First", "BluRay-1080p").VideoPath);
+        Assert.Equal(InLibrary($"{Name}/{Name} - BluRay-1080p 2.mkv"), Import("Second", "BluRay-1080p").VideoPath);
+        Assert.Equal(InLibrary($"{Name}/{Name} - WebDl-720p.mkv"), Import("Third", "WebDl-720p").VideoPath);
 
-        Assert.Equal(ImportFailure.AlreadyInLibrary, error.Reason);
-        Assert.Equal([$"{Name}/{existing}"], folders.LibraryFiles());
+        folders.AddDownload("First/film.en.srt"); // Again, with a subtitle that was not complete before.
+        Import("First", "WebDl-720p");
+        Assert.Equal(first, new FileInfo(InLibrary($"{Name}/{Name} - BluRay-1080p.mp4")).LinkTarget);
+        Assert.Equal(
+            [
+                $"{Name}/{Name} - BluRay-1080p 2.mkv", $"{Name}/{Name} - BluRay-1080p.en.srt", $"{Name}/{Name} - BluRay-1080p.hu.srt",
+                $"{Name}/{Name} - BluRay-1080p.mp4", $"{Name}/{Name} - WebDl-720p.mkv", $"{Name}/{Name}.mkv",
+            ],
+            folders.LibraryFiles());
+    }
+
+    [Theory]
+    [InlineData("Szerelem (1985)", "Szerelem (1985).mkv", true)]
+    [InlineData("Szerelem (1985)", "Szerelem (1985) - 720p.mkv", true)]
+    [InlineData("Dráma/Szerelem (1985)", "szerelem (1985) [BluRay].mkv", true)]
+    [InlineData("Szerelem (1985)", "Szerelem.1985.720p.mkv", false)] // Jellyfin would not group these.
+    [InlineData("Szerelem (1985)", "Szerelem (1985) 720p.mkv", false)]
+    [InlineData("Dráma", "Szerelem (1985).mkv", false)]
+    [InlineData("", "Szerelem (1985).mkv", false)]
+    [InlineData("Linked", "Linked.mkv", false)]
+    public void A_new_version_joins_the_folder_that_the_movie_has(string folder, string file, bool joins)
+    {
+        folders.AddDownload("Own/Linked.mkv", 90);
+        folders.LinkInLibrary("Linked", Download("Own"));
+        var known = InLibrary(Path.Combine(folder, file));
+        if (folder != "Linked") folders.AddToLibrary(Path.Combine(folder, file), 90);
+        folders.AddDownload("film.mkv", 100);
+
+        var imported = Import("film.mkv", "BluRay-1080p", known);
+
+        Assert.Equal(InLibrary(joins ? $"{folder}/{Path.GetFileName(folder)} - BluRay-1080p.mkv" : $"{Name}/{Name}.mkv"), imported.VideoPath);
+        // Also when Jellyfin has not noticed it yet.
+        Assert.Equal(imported.VideoPath, Import("film.mkv", "x", known).VideoPath);
+        Assert.Equal(imported.VideoPath, Import("film.mkv", "x", imported.VideoPath, known).VideoPath);
     }
 
     [Fact]
-    public void Import_replaces_broken_links()
+    public void A_link_that_someone_made_by_hand_is_not_doubled()
     {
-        var video = folders.AddDownload("film.mkv", 100);
-        folders.LinkInLibrary($"{Name}/{Name}.mkv", Download("gone.mkv"));
-        folders.LinkInLibrary($"{Name}/{Name}.hu.srt", Download("gone.srt"));
-        folders.LinkInLibrary($"{Name}/old name.avi", Download("gone.avi"));
+        folders.AddDownload("film.mkv", 100);
+        folders.LinkInLibrary("Filmek/kedvenc.mkv", "../../downloads/film.mkv");
 
-        var imported = importer.Import(video, Movie);
-
-        Assert.Equal(video, new FileInfo(imported.VideoPath).LinkTarget);
-        Assert.Equal([$"{Name}/{Name}.mkv"], folders.LibraryFiles());
+        Assert.Equal(InLibrary("Filmek/kedvenc.mkv"), Import("film.mkv", "x", InLibrary("Filmek/kedvenc.mkv")).VideoPath);
+        Assert.Equal(["Filmek/kedvenc.mkv"], folders.LibraryFiles());
     }
 
-    [Theory]
-    [InlineData(Name, true)]
-    [InlineData(Name, false)]
-    [InlineData("Old folder", true)]
-    [InlineData("Old folder", false)]
-    public void Replace_deletes_only_the_library_entries_of_the_old_movie(string oldFolder, bool isLink)
+    [Fact]
+    public void Import_replaces_broken_links_and_keeps_other_files()
     {
-        var video = folders.AddDownload("film.mkv", 100);
-        var oldDownloads = new[] { folders.AddDownload("Old/old.mkv", 90), folders.AddDownload("Old/old.hu.srt") };
-        if (isLink)
-        {
-            folders.LinkInLibrary($"{oldFolder}/{Name}.mkv", oldDownloads[0]);
-            folders.LinkInLibrary($"{oldFolder}/{Name}.hu.srt", oldDownloads[1]);
-        }
-        else
-        {
-            folders.AddToLibrary($"{oldFolder}/{Name}.mkv", 90);
-            folders.AddToLibrary($"{oldFolder}/{Name}.hu.srt");
-        }
-        folders.AddToLibrary($"{oldFolder}/poster.jpg");
+        var video = folders.AddDownload("Film/film.mkv", 100);
+        folders.AddDownload("Film/film.hu.srt");
+        folders.LinkInLibrary($"{Name}/{Name}.mkv", Download("gone.mkv"));
+        folders.LinkInLibrary($"{Name}/{Name}.en.srt", Download("gone.srt"));
+        folders.LinkInLibrary($"{Name}/old name.avi", Download("gone.avi"));
+        var ownSubtitle = folders.AddToLibrary($"{Name}/{Name}.hu.srt");
 
-        var imported = importer.Replace(video, Movie, Path.Combine(folders.Library, oldFolder, Name + ".mkv"));
+        var imported = Import("Film");
 
         Assert.Equal(video, new FileInfo(imported.VideoPath).LinkTarget);
-        Assert.Equal(new[] { $"{Name}/{Name}.mkv", $"{oldFolder}/poster.jpg" }.Order(StringComparer.Ordinal), folders.LibraryFiles());
-        Assert.All(oldDownloads, f => Assert.True(File.Exists(f)));
-        Assert.Equal(90_000_000, new FileInfo(oldDownloads[0]).Length);
+        Assert.Null(new FileInfo(ownSubtitle).LinkTarget);
+        Assert.Equal([$"{Name}/{Name}.hu.srt", $"{Name}/{Name}.mkv"], folders.LibraryFiles());
     }
 
     [Fact]
     public void A_linked_movie_folder_is_refused_because_its_files_are_the_download()
     {
-        var video = folders.AddDownload("film.mkv", 100);
+        folders.AddDownload("film.mkv", 100);
         var old = folders.AddDownload("Old/old.mkv", 90);
-        folders.LinkInLibrary("Old folder", Download("Old"));
         folders.LinkInLibrary(Name, Download("Old"));
 
-        var replace = Assert.Throws<ImportException>(() => importer.Replace(video, Movie with { TmdbId = 1, ImdbId = null }, Path.Combine(folders.Library, "Old folder/old.mkv")));
-        var import = Assert.Throws<ImportException>(() => importer.Import(video, Movie));
-
-        Assert.Equal(ImportFailure.LinkedFolder, replace.Reason);
-        Assert.Equal(ImportFailure.LinkedFolder, import.Reason);
+        Assert.Equal(ImportFailure.LinkedFolder, Assert.Throws<ImportException>(() => Import("film.mkv")).Reason);
         Assert.Equal([old], Directory.EnumerateFiles(Download("Old")));
     }
 
     [Fact]
-    public void Replace_removes_the_old_folder_when_nothing_is_left_in_it()
+    public void A_video_that_is_not_there_is_a_wrong_mount()
     {
-        var video = folders.AddDownload("film.mkv", 100);
-        folders.LinkInLibrary("Old folder/old.mkv", folders.AddDownload("old.mkv", 90));
+        var content = new TorrentContent(new TorrentFile("film.mkv", Download("film.mkv"), 100_000_000, 1), []);
+        Assert.Equal(ImportFailure.ContentMissing, Assert.Throws<ImportException>(() => importer.Import(content, Movie, "x", [])).Reason);
 
-        importer.Replace(video, Movie, Path.Combine(folders.Library, "Old folder/old.mkv"));
-
-        Assert.Equal([Path.Combine(folders.Library, Name)], Directory.EnumerateFileSystemEntries(folders.Library));
-    }
-
-    [Fact]
-    public void Replace_keeps_the_other_versions_of_the_movie()
-    {
-        var video = folders.AddDownload("film.mkv", 100);
-        folders.AddToLibrary($"{Name}/{Name} - 720p.mkv", 90);
-        folders.AddToLibrary($"{Name}/{Name} - 1080p.mkv", 90);
-
-        importer.Replace(video, Movie, Path.Combine(folders.Library, $"{Name}/{Name} - 720p.mkv"));
-
-        Assert.Equal([$"{Name}/{Name} - 1080p.mkv", $"{Name}/{Name}.mkv"], folders.LibraryFiles());
-    }
-
-    [Fact]
-    public void Replacing_a_movie_with_itself_keeps_it()
-    {
-        var download = folders.AddDownload("film.mkv", 100);
-        var video = importer.Import(download, Movie).VideoPath;
-
-        importer.Replace(download, Movie, video.Replace("/library/", "/library//"));
-
-        Assert.Equal(download, new FileInfo(video).LinkTarget);
-    }
-
-    [Fact]
-    public void Replace_refuses_to_delete_outside_the_library()
-    {
-        var download = folders.AddDownload("film.mkv", 100);
-
-        Assert.Throws<ArgumentException>(() => importer.Replace(download, Movie, download));
-        Assert.True(File.Exists(download));
+        File.CreateSymbolicLink(Download("film.mkv"), folders.AddToLibrary("private.mkv", 100)); // From the torrent.
+        Assert.Equal(ImportFailure.ContentMissing, Assert.Throws<ImportException>(() => importer.Import(content, Movie, "x", [])).Reason);
+        Assert.Equal(["private.mkv"], folders.LibraryFiles());
     }
 
     [Fact]
@@ -164,7 +147,7 @@ public sealed class MovieImporterTests : IDisposable
         folders.AddDownload("Film/film.hu.forced.srt"); // Its library name is just too long, after the first link succeeded.
         var title = new string('x', 255 - "(1985) [tmdbid-42].en.srt.hopparr".Length - 1);
 
-        var error = Assert.Throws<ImportException>(() => importer.Import(Download("Film"), new LibraryMovie(title, 1985, null, 42)));
+        var error = Assert.Throws<ImportException>(() => importer.Import(folders.ReadTorrent("Film"), new LibraryMovie(title, 1985, null, 42), "x", []));
 
         Assert.Equal(ImportFailure.FileSystem, error.Reason);
         Assert.Empty(Directory.EnumerateFileSystemEntries(folders.Library));
@@ -181,6 +164,11 @@ public sealed class MovieImporterTests : IDisposable
         Assert.True(File.Exists(download));
         Assert.Empty(Directory.EnumerateFileSystemEntries(folders.Library));
     }
+
+    private ImportedMovie Import(string download, string label = "Version", params string[] knownVideos) =>
+        importer.Import(folders.ReadTorrent(download), Movie, label, knownVideos);
+
+    private string InLibrary(string name) => Path.Combine(folders.Library, name);
 
     private string Download(string name) => Path.Combine(folders.Downloads, name);
 }

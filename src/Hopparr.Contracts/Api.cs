@@ -46,7 +46,7 @@ public enum RefusalReason
     Denied,
 }
 
-/// <summary>GET /api/requests?lang=hu returns the requests the calling user made or joined, newest first; GET /api/requests/{id} returns any one. GET /api/downloads?lang=hu returns everybody's requests that are watchable while they still download.</summary>
+/// <summary>GET /api/requests?lang=hu returns the requests the calling user made or joined, newest first; GET /api/requests/{id} returns any one. GET /api/downloads?lang=hu returns everybody's requests that are watchable while they still download, without the extra versions of movies.</summary>
 /// <param name="Progress">0 to 1 while downloading.</param>
 /// <param name="EtaSeconds">Null while the download has no stable speed yet.</param>
 /// <param name="IsMine">Whether the calling user made or joined it. Who else did is only shown to admins.</param>

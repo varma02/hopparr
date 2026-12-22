@@ -3,6 +3,7 @@ using SortKey = (bool IsLastResort, int LanguageTier, int Quality, int MissingPr
 
 namespace Hopparr.Server.Releases;
 
+/// <param name="IsAudioGuessed">No tech info lists the audio languages, so they come from the listing and the name.</param>
 /// <param name="LanguageTier">Index in the profile's language tiers; null when none fits.</param>
 /// <param name="Rejections">Empty when the release may be picked automatically.</param>
 public sealed record Candidate(
@@ -10,6 +11,7 @@ public sealed record Candidate(
     Quality Quality,
     IReadOnlySet<string> AudioLanguages,
     IReadOnlySet<string> SubtitleLanguages,
+    bool IsAudioGuessed,
     int? LanguageTier,
     IReadOnlyList<RejectionReason> Rejections);
 
@@ -63,9 +65,8 @@ public static class ReleaseRanker
         var name = ReleaseName.Parse(torrent.Name);
         var isFetched = techInfo.TryGetValue(torrent.Id, out var tech);
         var quality = QualityOf(torrent, name, tech);
-        var audio = tech is { AudioLanguages.Count: > 0 }
-            ? tech.AudioLanguages
-            : AudioFromListing(torrent, name, originalLanguage);
+        var isAudioGuessed = tech is not { AudioLanguages.Count: > 0 };
+        var audio = isAudioGuessed ? AudioFromListing(torrent, name, originalLanguage) : tech!.AudioLanguages;
         var subtitles = tech is { SubtitleLanguages.Count: > 0 } ? tech.SubtitleLanguages : name.SubtitleLanguages;
 
         var sizeGiB = torrent.SizeBytes / (double)(1L << 30);
@@ -100,7 +101,7 @@ public static class ReleaseRanker
         if (tier < 0) rejections.Add(RejectionReason.LanguageNotAccepted);
 
         return new Evaluation(
-            new Candidate(torrent, quality, audio, subtitles, tier < 0 ? null : tier, rejections),
+            new Candidate(torrent, quality, audio, subtitles, isAudioGuessed, tier < 0 ? null : tier, rejections),
             rejections.Count == 0 ? KeyFor(tier, qualityIndex) : null,
             keyAfterFetch);
 

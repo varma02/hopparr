@@ -60,6 +60,8 @@ public sealed class NCoreSite : ITorrentSite
             .ToList();
     }
 
+    public async Task<IReadOnlyList<SiteTorrent>> SearchTextAsync(string text, CancellationToken ct) => await SearchAsync(text, "name", ct);
+
     public async Task<TechInfo?> GetTechInfoAsync(string torrentId, CancellationToken ct)
     {
         var fragment = await GetPageAsync($"ajax.php?action=nfo&id={torrentId}&details=1", ct);

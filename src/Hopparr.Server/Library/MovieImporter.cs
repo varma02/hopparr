@@ -6,7 +6,7 @@ public sealed record LibraryMovie(string Title, int Year, string? ImdbId, int Tm
 public sealed record ImportedMovie(string VideoPath, IReadOnlyList<string> SubtitlePaths);
 
 /// <summary>
-/// Symlinks finished downloads into the Jellyfin library. Link targets are the paths qBittorrent reports, so the
+/// Symlinks downloads into the Jellyfin library. Link targets are the paths qBittorrent reports, so the
 /// downloads folder must be mounted at the same path everywhere. Every failure is an <see cref="ImportException"/>.
 /// </summary>
 public sealed class MovieImporter(LibraryFolder library)
@@ -15,22 +15,47 @@ public sealed class MovieImporter(LibraryFolder library)
     private static readonly char[] IllegalCharacters = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
     /// <summary>
-    /// Adds a movie. Importing the same download again changes nothing. Broken video and subtitle links in the
-    /// movie's folder hold no movie, so they are replaced.
+    /// Adds a movie, beside the videos that the library has of it already. Importing the same download again only adds the
+    /// subtitles that were missing. Broken video and subtitle links in the movie's folder hold no movie, so they are replaced.
     /// </summary>
-    /// <param name="contentPath">The torrent's file or folder.</param>
-    public ImportedMovie Import(string contentPath, LibraryMovie movie) => Place(contentPath, movie, oldVideoPath: null);
-
-    /// <summary>
-    /// Adds a movie in place of one video and its subtitles, which are deleted once the new links are there.
-    /// Where the old files are links, only the links are deleted. Other versions of the movie stay.
-    /// </summary>
-    /// <param name="oldVideoPath">A video in the library, in any folder.</param>
-    public ImportedMovie Replace(string contentPath, LibraryMovie movie, string oldVideoPath)
+    /// <param name="label">Tells the video apart from others of the movie, such as "BluRay-1080p".</param>
+    /// <param name="knownVideos">Where Jellyfin has the movie.</param>
+    public ImportedMovie Import(TorrentContent content, LibraryMovie movie, string label, IReadOnlyCollection<string> knownVideos)
     {
-        if (!library.Contains(oldVideoPath))
-            throw new ArgumentException($"'{oldVideoPath}' is not in the library", nameof(oldVideoPath));
-        return Place(contentPath, movie, Path.GetFullPath(oldVideoPath));
+        try
+        {
+            if (!IsOnDisk(content.Video.Path))
+                throw new ImportException(ImportFailure.ContentMissing, $"'{content.Video.Path}' does not exist for Hopparr. Check that the downloads folder is mounted at the same path as in qBittorrent.");
+
+            var ownFolder = Path.Combine(library.Root, BaseName(movie));
+            var folder = SharedFolder(knownVideos) ?? ownFolder;
+            var existing = knownVideos.Concat(FilesIn(ownFolder)).Concat(FilesIn(folder)).FirstOrDefault(file =>
+                TorrentContent.IsVideo(file) && library.KindOf(file) == LibraryFileKind.Link && LibraryFolder.TargetOf(file) == content.Video.Path);
+            if (existing is not null) folder = Path.GetDirectoryName(existing)!;
+            RefuseLinkedFolder(folder);
+
+            var broken = BrokenLinks(folder);
+            var name = existing is null ? FreeName(folder, label, broken) : Path.GetFileNameWithoutExtension(existing);
+            var video = new LibraryLink(
+                existing ?? Path.Combine(folder, name + Path.GetExtension(content.Video.Path).ToLowerInvariant()), content.Video.Path);
+            var subtitles = content.Subtitles
+                .Where(s => IsOnDisk(s.Path))
+                .Select(s => new LibraryLink(Path.Combine(folder, name + s.Suffix), s.Path))
+                // A subtitle that someone else put there stays.
+                .Where(l => l.IsDone() || !File.Exists(l.Path) || broken.Contains(l.Path))
+                .ToList();
+            // The video comes last: once it is there, the movie is complete.
+            List<LibraryLink> links = [.. subtitles, video];
+
+            CreateLinks(folder, links.Where(l => !l.IsDone()).ToList());
+            library.Delete(broken.Except(links.Select(l => l.Path)).ToList());
+
+            return new ImportedMovie(video.Path, subtitles.Select(s => s.Path).ToList());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new ImportException(ImportFailure.FileSystem, e.Message, e);
+        }
     }
 
     /// <summary>"Title (Year) [imdbid-tt1234567]", the name Jellyfin documents for both the folder and the video.</summary>
@@ -41,41 +66,41 @@ public sealed class MovieImporter(LibraryFolder library)
         return string.Join(' ', string.Concat(legal).Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 
-    private ImportedMovie Place(string contentPath, LibraryMovie movie, string? oldVideoPath)
+    /// <summary>A torrent can contain symbolic links, which could point anywhere, so these do not count.</summary>
+    private static bool IsOnDisk(string path) => new FileInfo(path) is { Exists: true, LinkTarget: null };
+
+    /// <summary>
+    /// The folder where Jellyfin shows a new video as another version of these: it is for this movie alone, and every video in
+    /// it is named after it. Otherwise Jellyfin would take it for a folder of several movies.
+    /// </summary>
+    private string? SharedFolder(IEnumerable<string> videos) => videos
+        .Where(v => library.KindOf(v) is LibraryFileKind.Link or LibraryFileKind.BrokenLink or LibraryFileKind.RealFile)
+        .Select(v => Path.GetDirectoryName(Path.GetFullPath(v))!)
+        .FirstOrDefault(folder => folder != library.Root && MoviesIn(folder).All(v => IsVersionOf(Path.GetFileName(folder), v)));
+
+    private static bool IsVersionOf(string folderName, string video)
     {
-        try
-        {
-            var content = TorrentContent.Read(contentPath);
-            var baseName = BaseName(movie);
-            var folder = Path.GetFullPath(Path.Combine(library.Root, baseName));
-            var video = new LibraryLink(Path.Combine(folder, baseName + Path.GetExtension(content.Video).ToLowerInvariant()), content.Video);
-            var subtitles = content.Subtitles.Select(s => new LibraryLink(Path.Combine(folder, baseName + s.Suffix), s.Path)).ToList();
-            // The video comes last: once it is there, the movie is complete.
-            List<LibraryLink> links = [.. subtitles, video];
-
-            RefuseLinkedFolder(video.Path);
-            var oldFiles = BrokenLinks(folder);
-            if (oldVideoPath is not null)
-            {
-                RefuseLinkedFolder(oldVideoPath);
-                oldFiles.AddRange(library.WithSubtitles(oldVideoPath));
-            }
-
-            RefuseConflicts(folder, links, oldFiles, keepsOtherVersions: oldVideoPath is not null);
-            CreateLinks(folder, links.Where(l => !l.IsDone()).ToList());
-            library.Delete(oldFiles.Except(links.Select(l => l.Path)).ToList());
-
-            return new ImportedMovie(video.Path, subtitles.Select(s => s.Path).ToList());
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            throw new ImportException(ImportFailure.FileSystem, e.Message, e);
-        }
+        var name = Path.GetFileNameWithoutExtension(video);
+        return name.StartsWith(folderName, StringComparison.OrdinalIgnoreCase)
+            && name[folderName.Length..].TrimStart() is "" or ['-' or '_' or '.' or '[', ..];
     }
 
-    private void RefuseLinkedFolder(string filePath)
+    /// <summary>The folder's name for its first video, and Jellyfin's naming for versions for all others.</summary>
+    private static string FreeName(string folder, string label, List<string> broken)
     {
-        if (library.LinkedFolderAbove(filePath) is { } link)
+        var name = Path.GetFileName(folder);
+        var taken = MoviesIn(folder).Except(broken).Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (taken.Count == 0) return name;
+        var version = $"{name} - {label}";
+        var free = version;
+        for (var n = 2; taken.Contains(free); n++)
+            free = $"{version} {n}";
+        return free;
+    }
+
+    private void RefuseLinkedFolder(string folder)
+    {
+        if (library.LinkedFolderAbove(Path.Combine(folder, "file")) is { } link)
             throw new ImportException(ImportFailure.LinkedFolder, $"'{link.FullName}' is a symlink to '{link.LinkTarget}'. Remove that link first.");
     }
 
@@ -89,16 +114,8 @@ public sealed class MovieImporter(LibraryFolder library)
     private static IEnumerable<string> FilesIn(string folder) =>
         Directory.Exists(folder) ? Directory.EnumerateFiles(folder) : [];
 
-    private static void RefuseConflicts(string folder, List<LibraryLink> links, List<string> oldFiles, bool keepsOtherVersions)
-    {
-        var linksByPath = links.ToDictionary(l => l.Path);
-        var conflict = FilesIn(folder).Except(oldFiles).FirstOrDefault(file =>
-            linksByPath.TryGetValue(file, out var link)
-                ? !link.IsDone()
-                : !keepsOtherVersions && TorrentContent.IsVideo(file) && !TorrentContent.IsExtra(Path.GetFileName(file)));
-        if (conflict is not null)
-            throw new ImportException(ImportFailure.AlreadyInLibrary, $"The library already has '{conflict}'");
-    }
+    private static IEnumerable<string> MoviesIn(string folder) =>
+        FilesIn(folder).Where(f => TorrentContent.IsVideo(f) && !TorrentContent.IsExtra(Path.GetFileName(f)));
 
     /// <summary>Creates all links under temporary names first, so a failure leaves nothing behind.</summary>
     private static void CreateLinks(string folder, List<LibraryLink> links)
@@ -131,6 +148,6 @@ public sealed class MovieImporter(LibraryFolder library)
     {
         public string TemporaryPath => Path + ".hopparr";
 
-        public bool IsDone() => new FileInfo(Path).LinkTarget == Target;
+        public bool IsDone() => LibraryFolder.TargetOf(Path) == Target;
     }
 }

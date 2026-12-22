@@ -1,7 +1,7 @@
 using Hopparr.Server.Alerts;
+using Hopparr.Server.Downloads;
 using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
-using Hopparr.Server.Releases;
 using Hopparr.Server.Requests;
 using Hopparr.Server.Sites;
 using Hopparr.Server.Storage;
@@ -31,20 +31,55 @@ public static class AdminEndpoints
             Guid id, DenyRequest? body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
             views.ShowToAdminAsync(service.Deny(id, body?.Reason), lang, caller, ct));
 
+        admin.MapPost("/requests/{id:guid}/allow", (
+            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
+            views.ShowToAdminAsync(service.Allow(id), lang, caller, ct));
+
+        admin.MapPost("/requests/{id:guid}/pause", async (
+            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
+            await views.ShowToAdminAsync(await service.SetPausedAsync(id, isPaused: true, ct), lang, caller, ct));
+
+        admin.MapPost("/requests/{id:guid}/resume", async (
+            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
+            await views.ShowToAdminAsync(await service.SetPausedAsync(id, isPaused: false, ct), lang, caller, ct));
+
+        admin.MapPost("/requests/{id:guid}/stop", async (
+            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
+            await views.ShowToAdminAsync(await service.StopAsync(id), lang, caller, ct));
+
+        admin.MapGet("/movies", async (string q, Language lang, RequestService service, CancellationToken ct) =>
+            string.IsNullOrWhiteSpace(q)
+                ? throw new ApiException(ErrorCode.InvalidInput)
+                : (await service.FindMoviesAsync(q, lang, ct)).Select(m => new AdminMovie(
+                    m.Hit.TmdbId, m.Details.Movie.ImdbId, m.Hit.Title, m.Details.Movie.OriginalTitle, m.Details.Movie.Year, m.Hit.PosterUrl, m.IsInLibrary)));
+
         admin.MapGet("/movies/{tmdbId:int}/releases", async (
-            int tmdbId, RequestService service, ITorrentSite site, CancellationToken ct) =>
-            Show(await service.SearchReleasesAsync(tmdbId, ct), site, isInLibrary: _ => false));
+            int tmdbId, string? q, RequestService service, ITorrentSite site, CancellationToken ct) =>
+            (await service.SearchReleasesAsync(tmdbId, string.IsNullOrWhiteSpace(q) ? null : q, ct)).Select(found => Show(found, site)));
 
         admin.MapPost("/movies/{tmdbId:int}/download", async (
             int tmdbId, DownloadRelease body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
             await views.ShowToAdminAsync(await service.DownloadAsync(tmdbId, body, caller, ct), lang, caller, ct));
+
+        admin.MapPost("/movies/{tmdbId:int}/import", async (
+            int tmdbId, ImportVideo body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
+            await views.ShowToAdminAsync(await service.ImportAsync(tmdbId, body, caller, ct), lang, caller, ct));
+
+        admin.MapGet("/downloads", async (QBittorrentClient qBittorrent, CancellationToken ct) =>
+            (await qBittorrent.GetAllAsync(ct))
+                .OrderByDescending(t => t.AddedAt)
+                .Select(t => new DownloadView(t.Hash, t.Name, t.SizeBytes, t.Progress)));
+
+        admin.MapGet("/downloads/{hash}/videos", async (string hash, RequestService service, CancellationToken ct) =>
+            (await service.GetVideosAsync(hash, ct)).Select(f => new DownloadedVideo(f.Name, f.SizeBytes)));
 
         admin.MapGet("/settings", (SettingsStore settings) => settings.Get());
 
         admin.MapPut("/settings", (ServerSettings body, SettingsStore settings) =>
         {
             if (body.RetryHours < 1 || !IsValid(body.GlobalLimit) || !IsValid(body.Profile)
-                || !AlertText.Languages.Contains(body.AlertLanguage) || body.DenialDays is < 0 or > MaxDenialDays)
+                || !AlertText.Languages.Contains(body.AlertLanguage) || body.DenialDays is < 0 or > MaxDenialDays
+                || body.WatchablePercent is < 1 or > 99)
                 throw new ApiException(ErrorCode.InvalidInput);
             settings.Save(body);
             return settings.Get();
@@ -96,18 +131,6 @@ public static class AdminEndpoints
         movies.MapGet("", (string? q, LibrarySort? sort, int? start, LibraryService library, CancellationToken ct) =>
             start is < 0 ? throw new ApiException(ErrorCode.InvalidInput) : library.GetPageAsync(q, sort ?? LibrarySort.Title, start ?? 0, ct));
 
-        movies.MapGet("/{itemId:guid}/releases", async (
-            Guid itemId, RequestService service, ITorrentSite site, CancellationToken ct) =>
-        {
-            var (ranking, isInLibrary) = await service.SearchReplacementsAsync(itemId, ct);
-            return Show(ranking, site, isInLibrary);
-        });
-
-        movies.MapPost("/{itemId:guid}/versions/{versionId:guid}/replace", async (
-            Guid itemId, Guid versionId, DownloadRelease body, Language lang, Caller caller,
-            RequestService service, RequestViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.ReplaceAsync(itemId, versionId, body, caller, ct), lang, caller, ct));
-
         movies.MapGet("/{itemId:guid}/versions/{versionId:guid}/deletion", (
             Guid itemId, Guid versionId, LibraryService library, CancellationToken ct) =>
             library.PreviewDeletionAsync(itemId, versionId, ct));
@@ -117,19 +140,24 @@ public static class AdminEndpoints
             library.DeleteAsync(itemId, versionId, body, ct));
     }
 
-    private static IEnumerable<ReleaseView> Show(Ranking ranking, ITorrentSite site, Func<SiteTorrent, bool> isInLibrary) =>
-        ranking.Accepted.Concat(ranking.Rejected).Select(c => new ReleaseView(
-            c.Torrent.Id,
-            c.Torrent.Name,
-            c.Quality,
-            c.AudioLanguages,
-            c.SubtitleLanguages,
-            c.Torrent.SizeBytes,
-            c.Torrent.Seeders,
-            c.Rejections,
-            site.DetailsUrl(c.Torrent.Id),
-            c.Torrent.UploadedAt,
-            isInLibrary(c.Torrent)));
+    private static ReleaseView Show(FoundRelease found, ITorrentSite site)
+    {
+        var (candidate, copy, isDownloading) = found;
+        return new ReleaseView(
+            candidate.Torrent.Id,
+            candidate.Torrent.Name,
+            candidate.Quality,
+            candidate.AudioLanguages,
+            candidate.SubtitleLanguages,
+            candidate.Torrent.SizeBytes,
+            candidate.Torrent.Seeders,
+            candidate.Rejections,
+            site.DetailsUrl(candidate.Torrent.Id),
+            candidate.Torrent.UploadedAt,
+            candidate.IsAudioGuessed,
+            copy,
+            isDownloading);
+    }
 
     /// <summary>Only Discord itself, so that a typo is noticed and nobody can point Hopparr at another host.</summary>
     private static Uri ParseWebhook(string text) =>

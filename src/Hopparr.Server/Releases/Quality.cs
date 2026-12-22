@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Hopparr.Server.Releases;
 
 public enum ReleaseSource
@@ -35,6 +37,14 @@ public static class QualityResolver
         (_, 1080) => Quality.Hdtv1080,
         _ => Quality.Hdtv2160,
     };
+
+    /// <summary>Tells the versions of a movie apart in their file names: "BluRay-1080p", from the torrent's name.</summary>
+    public static string LabelOf(string torrentName)
+    {
+        var name = ReleaseName.Parse(torrentName);
+        var quality = Resolve(name.Source, name.Resolution);
+        return quality == Quality.Unknown ? "Version" : Regex.Replace($"{quality}", @"\d+$", "-$0p");
+    }
 
     /// <summary>Either side is enough, so cropped encodes such as 1920x804 or 1440x1080 are still 1080p.</summary>
     public static int? ResolutionOf(int? width, int? height) => (width, height) switch

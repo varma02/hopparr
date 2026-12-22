@@ -18,6 +18,8 @@ Movie[] movies =
     new(5, "Ötödik út", "Fifth Road", "720p.BluRay.x264.HUN.ENG"), // From here on in the library already, see up.sh.
     new(6, "Hatodik hold", "Sixth Moon"),
     new(7, "Hetedik tó", "Seventh Lake"),
+    new(8, "Nyolcadik hegy", "Eighth Hill", "720p.BluRay.x264.HUN.ENG", "1080p.WEB-DL.x264.HUN") { Minutes = 100 }, // Long enough to be watched early.
+    new(9, "Kilencedik barlang", "Ninth Cave"),
 ];
 var config = AppConfig.Read(Environment.GetEnvironmentVariable);
 await ServerApp.Create(config, new FakeSite(movies), new FakeInternet(movies), TimeProvider.System).RunAsync();
@@ -25,6 +27,7 @@ await ServerApp.Create(config, new FakeSite(movies), new FakeInternet(movies), T
 sealed record Movie(int Id, string Hungarian, string English, params string[] Releases)
 {
     public string ImdbId => $"tt000000{Id}";
+    public int Minutes { get; init; } = 1;
 }
 
 /// <summary>The torrent of a movie's first release is /torrents/{id}-0.torrent, made by up.sh.</summary>
@@ -37,6 +40,8 @@ sealed class FakeSite(Movie[] movies) : ITorrentSite
             (tags, index) => new SiteTorrent(
                 $"{m.Id}-{index}", $"{m.English.Replace(' ', '.')}.2020.{tags}-E2E", 5L << 30, Seeders: 1, Leechers: 0,
                 DateTimeOffset.UtcNow, m.ImdbId, IsHungarian: true, TorrentFormat.Hd))).ToList());
+
+    public Task<IReadOnlyList<SiteTorrent>> SearchTextAsync(string text, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<TechInfo?> GetTechInfoAsync(string torrentId, CancellationToken ct) => Task.FromResult<TechInfo?>(null);
 
@@ -81,7 +86,7 @@ sealed class FakeInternet(Movie[] movies) : DelegatingHandler(ServerApp.CreateHt
     private static string Json(Movie movie) => $$$"""
         {
           "id": {{{movie.Id}}}, "imdb_id": "{{{movie.ImdbId}}}", "title": "{{{movie.Hungarian}}}", "original_title": "{{{movie.English}}}",
-          "original_language": "en", "release_date": "2020-01-01", "runtime": 1, "poster_path": null, "overview": null,
+          "original_language": "en", "release_date": "2020-01-01", "runtime": {{{movie.Minutes}}}, "poster_path": null, "overview": null,
           "release_dates": {"results": []}, "watch/providers": {"results": {}}, "translations": {"translations": []}, "vote_count": 10, "keywords": {"keywords": []}
         }
         """;

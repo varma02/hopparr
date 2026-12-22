@@ -12,6 +12,10 @@ public sealed class FakeSite : ITorrentSite
 
     public int Searches { get; private set; }
     public int TechInfoFetches { get; private set; }
+    public string? LastText { get; private set; }
+
+    /// <summary>By torrent ID.</summary>
+    public Dictionary<string, TechInfo> TechInfo { get; } = [];
     public int Logins { get; private set; }
 
     /// <summary>Thrown by searches and downloads until a login succeeds.</summary>
@@ -31,7 +35,7 @@ public sealed class FakeSite : ITorrentSite
     /// <summary>A release the default profile rejects because of its quality.</summary>
     public void AddBadRelease(string imdbId) => Add(imdbId, "bad", "Some.Movie.2020.HDCAM.x264.HUN-B");
 
-    public void Add(string imdbId, string id, string name, bool isHungarian = true) => torrents.Add(new SiteTorrent(
+    public void Add(string? imdbId, string id, string name, bool isHungarian = true) => torrents.Add(new SiteTorrent(
         id, name, 5L << 30, Seeders: 20, Leechers: 0, DateTimeOffset.UnixEpoch, imdbId, isHungarian, TorrentFormat.Hd));
 
     public async Task<IReadOnlyList<SiteTorrent>> SearchMovieAsync(MovieQuery movie, CancellationToken ct)
@@ -41,16 +45,22 @@ public sealed class FakeSite : ITorrentSite
         return Failure is null ? torrents.Where(t => t.ImdbId == movie.ImdbId).ToList() : throw Failure;
     }
 
+    public Task<IReadOnlyList<SiteTorrent>> SearchTextAsync(string text, CancellationToken ct)
+    {
+        LastText = text;
+        return Task.FromResult<IReadOnlyList<SiteTorrent>>(torrents.Where(t => t.Name.Contains(text)).ToList());
+    }
+
     public Task<TechInfo?> GetTechInfoAsync(string torrentId, CancellationToken ct)
     {
         TechInfoFetches++;
-        return Task.FromResult<TechInfo?>(null);
+        return Task.FromResult(TechInfo.GetValueOrDefault(torrentId));
     }
 
     public Uri DetailsUrl(string torrentId) => new($"https://site.example/{torrentId}");
 
     public Task<byte[]> DownloadTorrentAsync(string torrentId, CancellationToken ct) =>
-        Failure is null ? Task.FromResult(Encoding.UTF8.GetBytes(TorrentFile)) : throw Failure;
+        Failure is null ? Task.FromResult(Encoding.UTF8.GetBytes($"{TorrentFile}:{torrentId};")) : throw Failure;
 
     public Task LoginAsync(SiteCredentials credentials, string? twoFactorCode, CancellationToken ct)
     {

@@ -30,6 +30,8 @@ podman run --rm --name hopparr-e2e-prepare --network none --entrypoint bash \
   }
   for name in Iron.Meadow Lost.Voice Third.Shore Fourth.Gate Fifth.Road; do video "$name.2020" 1280x720 20; done
   video Iron.Meadow.2020.1080p 1920x1080 20
+  video Eighth.Hill.2020 1280x720 40
+  video Eighth.Hill.2020.1080p 1920x1080 40
   mkdir /seed/Old.Pack
   for name in Fifth.Road Sixth.Moon Seventh.Lake; do video "Old.Pack/$name" 640x360 3; done
   chown -R 1000:1000 /seed /media
@@ -55,15 +57,15 @@ echo "== Seeder"
 seeder_key="$(qbittorrent hopparr-e2e-seeder hopparr-e2e-seed)"
 qbt hopparr-e2e-seeder "$seeder_key" app/setPreferences 'json={"enable_embedded_tracker":true,"embedded_tracker_port":9000,"queueing_enabled":false,"dht":false,"pex":false,"lsd":false}'
 for torrent in 1-0:Iron.Meadow.2020.mkv 1-1:Iron.Meadow.2020.1080p.mkv 2-0:Lost.Voice.2020.mkv 3-0:Third.Shore.2020.mkv \
-  4-0:Fourth.Gate.2020.mkv 5-0:Fifth.Road.2020.mkv old-pack:Old.Pack; do
+  4-0:Fourth.Gate.2020.mkv 5-0:Fifth.Road.2020.mkv 8-0:Eighth.Hill.2020.mkv 8-1:Eighth.Hill.2020.1080p.mkv old-pack:Old.Pack; do
   qbt hopparr-e2e-seeder "$seeder_key" torrentcreator/addTask \
     "sourcePath=/downloads/${torrent#*:}&torrentFilePath=/downloads/torrents/${torrent%%:*}.torrent&trackers=http://hopparr-e2e-seeder:9000/announce&format=v1&startSeeding=true"
 done
 echo
 
-echo "== qBittorrent, slowed down so that a download can be watched"
+echo "== qBittorrent, slowed down so that a download can be watched, with a folder for unfinished torrents"
 qbt_key="$(qbittorrent hopparr-e2e-qbittorrent hopparr-e2e-downloads)"
-qbt hopparr-e2e-qbittorrent "$qbt_key" app/setPreferences 'json={"dl_limit":3000000,"dht":false,"pex":false,"lsd":false}'
+qbt hopparr-e2e-qbittorrent "$qbt_key" app/setPreferences 'json={"dl_limit":3000000,"temp_path_enabled":true,"temp_path":"/downloads/unfinished","dht":false,"pex":false,"lsd":false}'
 
 echo "== A torrent from before Hopparr, with three movies"
 podman exec hopparr-e2e-seeder sh -c 'until [ -s /downloads/torrents/old-pack.torrent ]; do sleep 1; done'
@@ -74,13 +76,13 @@ podman exec hopparr-e2e-qbittorrent curl -sSf -H "Authorization: Bearer $qbt_key
 until qbt hopparr-e2e-qbittorrent "$qbt_key" torrents/info category=radarr | jq -e '.[0].progress == 1' > /dev/null; do sleep 1; done
 
 echo "== Jellyfin"
-podman create --name hopparr-e2e-jellyfin --network hopparr-e2e --network hopparr-e2e-local -p 127.0.0.1:18097:8096 \
+podman create --name hopparr-e2e-jellyfin --network hopparr-e2e --network hopparr-e2e-local -p 127.0.0.1:18099:8096 \
   -v hopparr-e2e-downloads:/downloads -v hopparr-e2e-media:/media docker.io/jellyfin/jellyfin:12.4
 mkdir -p "$run/plugins"
 cp -r "$run/FileTransformation_3.0.3.0" artifacts/Hopparr_0.1.0.0 "$run/plugins/"
 podman cp "$run/plugins" hopparr-e2e-jellyfin:/config/plugins
 podman start hopparr-e2e-jellyfin
-server=http://127.0.0.1:18097
+server=http://127.0.0.1:18099
 until curl -sf "$server/health" | grep -q Healthy; do sleep 1; done
 client='MediaBrowser Client="setup", Device="setup", DeviceId="setup", Version="1"'
 post() { curl -sSf -H 'Content-Type: application/json' -H "Authorization: $client" -d "$2" "$server/$1"; }
@@ -93,7 +95,7 @@ post Users/New '{"Name":"anna","Password":"anna-test"}' > /dev/null
 post Users/New '{"Name":"béla","Password":"bela-test"}' > /dev/null
 podman exec -u 1000:1000 hopparr-e2e-jellyfin bash -euc '
   link() { mkdir "/media/movies/$2"; ln -s "/downloads/Old.Pack/$1.mkv" "/media/movies/$2/$3.mkv"; }
-  link Fifth.Road "Fifth Road (2020) [imdbid-tt0000005]" "Fifth.Road.2020.360p"
+  link Fifth.Road "Fifth Road (2020) [old] [imdbid-tt0000005]" "Fifth Road (2020) [old] [imdbid-tt0000005] - 360p"
   link Sixth.Moon "Sixth Moon (2020) [imdbid-tt0000006]" "Sixth Moon (2020) [imdbid-tt0000006]"
   link Seventh.Lake "Seventh Lake (2020) [imdbid-tt0000007]" "Seventh Lake (2020) [imdbid-tt0000007]"
   echo picture > "/media/movies/Sixth Moon (2020) [imdbid-tt0000006]/notes.txt"'

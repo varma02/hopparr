@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The whole way of a movie, through the plugin's endpoints as normal Jellyfin users. Run dev/e2e/up.sh first; works once per up.
 set -euo pipefail
-server=http://127.0.0.1:18097
+server=http://127.0.0.1:18099
 start=$(date +%s%N)
 say() { local ms=$(( ($(date +%s%N) - start) / 1000000 )); printf "%4d.%01d s  %s\n" $((ms / 1000)) $((ms % 1000 / 100)) "$*"; }
 fail() { say "FAILED: $*"; exit 1; }
@@ -58,7 +58,7 @@ expect 'it streams the right bytes' "$(get "$anna" "Videos/$(jq -r .Id <<< "$ite
   "$(podman exec hopparr-e2e-seeder sha256sum /downloads/Iron.Meadow.2020.mkv | cut -d' ' -f1)"
 
 say '== b. it is no longer offered'
-expect 'search results' "$(get "$anna" 'Hopparr/Search?q=x&lang=hu' | jq -c '[.[].tmdbId]')" '[2,3,4]'
+expect 'search results' "$(get "$anna" 'Hopparr/Search?q=x&lang=hu' | jq -c '[.[].tmdbId]')" '[2,3,4,8,9]'
 
 say '== c. not found, one alert, picked by hand'
 expect 'nothing acceptable' "$(request "$anna" 2 | jq -r .status)" NotFound
@@ -109,44 +109,117 @@ streams() {
   expect "$1 plays $2" "$(get "$anna" "Videos/$item/stream?static=true" | sha256sum | cut -d' ' -f1)" \
     "$(podman exec hopparr-e2e-seeder sha256sum "/downloads/$2" | cut -d' ' -f1)"
 }
-# replace <title> <release>, then follows it as the admin
-replace() {
-  local path release id now last=''
-  path="$(version "$1")"
-  release="$(admin GET "${path%/versions/*}/releases" | jq -c ".[] | select(.torrentId == \"$2\") | {torrentId, name}")"
-  id="$(admin POST "$path/replace" "$release" | jq -r .request.id)"
+# plays <version ID> <file in the seeder>
+plays() {
+  expect "version $1 plays $2" "$(get "$anna" "Videos/$1/stream?static=true" | sha256sum | cut -d' ' -f1)" \
+    "$(podman exec hopparr-e2e-seeder sha256sum "/downloads/$2" | cut -d' ' -f1)"
+}
+# as_admin <request ID>: how the admin sees it
+as_admin() { admin GET requests | jq -c ".[] | select(.request.id == \"$1\")"; }
+# reach <request ID> <jq condition on it>
+reach() {
+  local now last=''
   for _ in $(seq 300); do
-    now="$(admin GET requests | jq -r ".[] | select(.request.id == \"$id\") | .request.status")"
-    [[ "$now" == "$last" ]] || say "$1: $now"
-    if [[ "$now" == Downloading && "$last" != Downloading ]]; then streams "$1" "$3"; fi
-    last="$now"
-    [[ "$now" != Failed ]] || fail "$1: $(admin GET requests | jq -c '.[0]')"
-    [[ "$now" != Ready ]] || return 0
+    now="$(as_admin "$1")"
+    status="$(jq -r '.request | "\(.status) watchable: \(.isWatchable)"' <<< "$now")"
+    [[ "$status" == "$last" ]] || say "$(jq -r .torrentName <<< "$now"): $status, $(jq -c '.request | [.progress, .etaSeconds, .waitSeconds]' <<< "$now")"
+    last="$status"
+    if jq -e "$2" <<< "$now" > /dev/null; then return; fi
     sleep 0.5
   done
-  fail "$1 was not replaced"
+  fail "$now is not: $2"
 }
+# download <movie> <release>: prints the ID of the request that has it
+download() {
+  local release; release="$(admin GET "movies/$1/releases" | jq -c ".[] | select(.torrentId == \"$2\") | {torrentId, name}")"
+  admin POST "movies/$1/download" "$release" | jq -r .request.id
+}
+# versions <title>: height and path of each
+versions() { admin GET library/movies | jq -c --arg title "$1" '[.movies[] | select(.title | startswith($title)).versions[] | [.height, .path]] | sort'; }
 
-say '== h. replace a movie of the old library'
+say '== h. another version of a movie of the old library, in the folder that it has'
 old_item="$(version 'Fifth Road')"; old_item="${old_item#library/movies/}"; old_item="${old_item%%/*}"
 curl -sSf -X POST -H "Authorization: $anna" "$server/UserPlayedItems/$old_item" > /dev/null
-replace 'Fifth Road' 5-0 Old.Pack/Fifth.Road.mkv
-streams 'Fifth Road' Fifth.Road.2020.mkv
-expect 'the new file is listed' "$(admin GET 'library/movies?q=fifth' | jq -c '[.total, .movies[0].versions[0].height]')" '[1,720]'
-expect 'the old link and its folder are gone' "$(on_disk 'ls /media/movies | grep Fifth; ls /media/movies/Fifth*')" $'Fifth Road (2020) [imdbid-tt0000005]\nFifth Road (2020) [imdbid-tt0000005].mkv'
-expect 'the old torrent keeps its file' "$(on_disk 'ls /downloads/Old.Pack')" $'Fifth.Road.mkv\nSeventh.Lake.mkv\nSixth.Moon.mkv'
+id="$(download 5 5-0)"
+expect 'it is an extra' "$(as_admin "$id" | jq .isExtra)" true
+reach "$id" '.request.status == "Ready"'
+fifth='/media/movies/Fifth Road (2020) [old] [imdbid-tt0000005]/Fifth Road (2020) [old] [imdbid-tt0000005]'
+expect 'Jellyfin has one movie with both versions' "$(versions 'Fifth Road')" "[[360,\"$fifth - 360p.mkv\"],[720,\"$fifth - BluRay-720p.mkv\"]]"
+expect 'and lists it once' "$(get "$anna" 'Items?recursive=true&includeItemTypes=Movie&searchTerm=fifth&fields=MediaSources' | jq -c '[.TotalRecordCount, (.Items[0].MediaSources | length)]')" '[1,2]'
+copy="$(admin GET movies/5/releases | jq -c '.[0] | [.copy.versionId, .isDownloading]')"
+plays "$(jq -r '.[0]' <<< "$copy")" Fifth.Road.2020.mkv
 say "anna had seen it; seen now: $(get "$anna" 'Items?recursive=true&includeItemTypes=Movie&searchTerm=fifth' | jq -c '.Items[0].UserData.Played')"
 
-say '== i. replace a movie that Hopparr imported, under the same name'
-replace 'Iron Meadow' 1-1 Iron.Meadow.2020.mkv
-for _ in $(seq 20); do [[ "$(admin GET 'library/movies?q=iron' | jq '.movies[0].versions[0].height')" == 1080 ]] && break; sleep 1; done
-expect 'Jellyfin noticed the new file' "$(admin GET 'library/movies?q=iron' | jq '.movies[0].versions[0].height')" 1080
-streams 'Iron Meadow' Iron.Meadow.2020.1080p.mkv
+say '== i. another version of a movie that Hopparr imported, and only that is deleted again'
+reach "$(download 1 1-1)" '.request.status == "Ready"'
+iron="/media/movies/$name/$name"
+expect 'Jellyfin has one movie with both versions' "$(versions 'Iron Meadow')" "[[720,\"$iron.mkv\"],[1080,\"$iron - BluRay-1080p.mkv\"]]"
+copies="$(admin GET movies/1/releases | jq -c 'map({(.torrentId): .copy}) | add')"
+plays "$(jq -r '."1-0".versionId' <<< "$copies")" Iron.Meadow.2020.mkv
+plays "$(jq -r '."1-1".versionId' <<< "$copies")" Iron.Meadow.2020.1080p.mkv
+path="library/movies/$(jq -r '."1-1" | "\(.itemId)/versions/\(.versionId)"' <<< "$copies")"
+preview="$(admin GET "$path/deletion")"
+admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.torrents[].hash], otherLinks}' <<< "$preview")" > /dev/null
+for _ in $(seq 40); do [[ "$(versions 'Iron Meadow' | jq length)" == 1 ]] && break; sleep 0.5; done
+expect 'the first version is left' "$(versions 'Iron Meadow')" "[[720,\"$iron.mkv\"]]"
+
+say '== j. watch a movie that is still downloading'
+id="$(request "$anna" 8 | jq -r .id)"
+reach "$id" '.request.isWatchable'
+item="$(in_jellyfin 8)"
+running_time() { get "$anna" "Items/$(jq -r .Id <<< "$item")" | jq -c '[(.RunTimeTicks / 10000000 | round), (.MediaStreams | length)]'; }
+until [[ "$(running_time)" == '[40,1]' ]]; do sleep 0.5; [[ "$(as_admin "$id" | jq -r .request.status)" == Downloading ]] || fail "it became complete first: $(running_time)"; done
+say 'ok: Jellyfin knows its running time'
+beginning() { head -c 40000000 | sha256sum; }
+expect 'its beginning plays' "$(curl -sSf -r 0-39999999 -H "Authorization: $anna" "$server/Videos/$(jq -r .Id <<< "$item")/stream?static=true" | beginning)" \
+  "$(podman exec hopparr-e2e-seeder head -c 40000000 /downloads/Eighth.Hill.2020.mkv | beginning)"
+expect 'everyone is told' "$(get "$bela" 'Hopparr/Downloads' | jq -c '[.[] | [.tmdbId, .status, .waitSeconds]]')" '[[8,"Downloading",0]]'
+expect 'it is still incomplete' "$(as_admin "$id" | jq -c '.request | [.status, .progress < 1]')" '["Downloading",true]'
+reach "$id" '.request.status == "Ready"'
+expect 'the running time is still right' "$(running_time)" '[40,1]'
+streams 'Eighth Hill' Eighth.Hill.2020.mkv
+
+say '== k. pause, resume and stop a download that can be watched'
+qbt() { podman exec hopparr-e2e-qbittorrent curl -sSf -H "Authorization: Bearer $qbt_key" "http://127.0.0.1:8080/api/v2/torrents/$1" "${@:2}"; }
+qbt_key="$(podman exec hopparr-e2e-hopparr printenv HOPPARR_QBITTORRENT_API_KEY)"
+id="$(download 8 8-1)"
+reach "$id" '.request.isWatchable'
+expect 'Jellyfin has the unfinished version, too' "$(versions 'Eighth Hill' | jq length)" 2
+expect 'it is paused' "$(admin POST "requests/$id/pause" | jq -c '.request | [.isPaused, .waitSeconds]')" '[true,null]'
+before="$(as_admin "$id" | jq .request.progress)"
+sleep 12
+expect 'nothing is downloaded meanwhile' "$(as_admin "$id" | jq .request.progress)" "$before"
+expect 'it goes on' "$(admin POST "requests/$id/resume" | jq .request.isPaused)" false
+sleep 3
+expect 'it is stopped' "$(admin POST "requests/$id/stop" | jq -c '[.request.status, .torrentHash]')" '["Stopped",null]'
+expect 'without its torrent' "$(qbt info | jq '[.[] | select(.name | test("Eighth.*1080p"))] | length')" 0
+sleep 2
+expect 'or its file or link' "$(on_disk 'ls /downloads /media/movies/Eighth* | grep -c "Eighth.*1080p" || true')" 0
+for _ in $(seq 40); do [[ "$(versions 'Eighth Hill' | jq length)" == 1 ]] && break; sleep 0.5; done
+expect 'Jellyfin has only the complete version' "$(versions 'Eighth Hill' | jq -c 'map(.[0])')" '[720]'
+
+say '== l. someone removes the torrent in qBittorrent'
+expect 'the same request takes the release again' "$(download 8 8-1)" "$id"
+reach "$id" '.request.isWatchable'
+qbt delete -d "hashes=$(as_admin "$id" | jq -r .torrentHash)&deleteFiles=true"
+removed=$(date +%s)
+reach "$id" '.failure == "TorrentMissing"'
+(( $(date +%s) - removed <= 30 )) || fail 'that took too long'
+expect 'its link is gone' "$(on_disk 'ls /media/movies/Eighth*')" 'Eighth Hill (2020) [imdbid-tt0000008].mkv'
+
+say '== m. import a file of a torrent from before Hopparr'
+pack="$(admin GET downloads | jq -r '.[] | select(.name == "Old.Pack").hash')"
+expect 'its videos' "$(admin GET "downloads/$pack/videos" | jq -c 'map(.path) | sort')" '["Old.Pack/Fifth.Road.mkv","Old.Pack/Seventh.Lake.mkv","Old.Pack/Sixth.Moon.mkv"]'
+id="$(admin POST movies/9/import "{\"hash\":\"$pack\",\"path\":\"Old.Pack/Seventh.Lake.mkv\"}" | jq -r .request.id)"
+reach "$id" '.request.status == "Ready"'
+streams 'Ninth Cave' Old.Pack/Seventh.Lake.mkv
+path="$(version 'Ninth Cave')"
+admin POST "$path/deletion" "$(admin GET "$path/deletion" | jq -c '{linkTarget, torrents: [], otherLinks: []}')" > /dev/null
 
 # gone <movie>: waits until Jellyfin no longer lists it
 gone() { for _ in $(seq 60); do [[ -n "$(in_jellyfin "$1")" ]] || { say "ok: Jellyfin no longer lists movie $1"; return; }; sleep 0.5; done; fail "movie $1 is still listed"; }
 
-say '== j. delete the link only, and request the movie again'
+say '== n. delete the link only, and request the movie again'
 path="$(version 'Third Shore')"
 preview="$(admin GET "$path/deletion")"; say "$preview"
 expect 'the preview' "$(jq -c '[.linkTarget, .torrents[0].name, .torrents[0].requiredSeedSeconds > 170000, .otherLinks]' <<< "$preview")" '["/downloads/Third.Shore.2020.mkv","Third.Shore.2020.mkv",true,[]]'
@@ -157,7 +230,7 @@ sleep 5 # Hopparr remembers the library for that long.
 request "$anna" 3 > /dev/null
 follow "$anna" 3 Ready
 
-say '== k. delete with the torrent, and request the movie again'
+say '== o. delete with the torrent, and request the movie again'
 path="$(version 'Fourth Gate')"
 preview="$(admin GET "$path/deletion")"
 admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.torrents[].hash], otherLinks}' <<< "$preview")" > /dev/null
@@ -167,24 +240,25 @@ expect 'the download is gone' "$(on_disk 'ls /downloads | grep -c Fourth || true
 expect 'it starts from nothing' "$(request "$anna" 4 | jq -r .status)" Downloading
 follow "$anna" 4 Ready
 
-say '== l. delete a torrent with several movies'
+say '== p. delete a torrent with several movies'
 path="$(version 'Sixth Moon')"
 preview="$(admin GET "$path/deletion")"; say "$preview"
 seventh='/media/movies/Seventh Lake (2020) [imdbid-tt0000007]/Seventh Lake (2020) [imdbid-tt0000007].mkv'
-expect 'the preview names the other movie' "$(jq -r '.otherLinks[]' <<< "$preview")" "$seventh"
-if admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.torrents[].hash], otherLinks: []}' <<< "$preview")" 2> /dev/null; then fail 'it was deleted without accepting the other movie'; fi
-say 'ok: refused without accepting the other movie'
+expect 'the preview names the other movies' "$(jq -r '.otherLinks | sort[]' <<< "$preview")" "$fifth - 360p.mkv"$'\n'"$seventh"
+if admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.torrents[].hash], otherLinks: []}' <<< "$preview")" 2> /dev/null; then fail 'it was deleted without accepting the other movies'; fi
+say 'ok: refused without accepting the other movies'
 expect 'nothing was deleted by that' "$(on_disk 'ls /downloads/Old.Pack | wc -l; ls /media/movies/S*/*.mkv | wc -l')" $'3\n2'
 result="$(admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.torrents[].hash], otherLinks}' <<< "$preview")")"; say "$result"
-expect 'both links are gone, the unknown file is not' "$(jq -c '[(.deleted | length), .leftBehind]' <<< "$result")" '[2,["/media/movies/Sixth Moon (2020) [imdbid-tt0000006]/notes.txt"]]'
+expect 'the links are gone, the unknown file is not' "$(jq -c '[(.deleted | length), (.leftBehind | sort)]' <<< "$result")" '[3,["/media/movies/Fifth Road (2020) [old] [imdbid-tt0000005]/Fifth Road (2020) [old] [imdbid-tt0000005] - BluRay-720p.mkv","/media/movies/Sixth Moon (2020) [imdbid-tt0000006]/notes.txt"]]'
 gone 6
 gone 7
+expect 'the other version is still there' "$(versions 'Fifth Road')" "[[720,\"$fifth - BluRay-720p.mkv\"]]"
 sleep 2
 expect 'the files of the torrent are gone' "$(on_disk 'ls -d /downloads/Old.Pack 2> /dev/null || true')" ''
 
 say '== Discord got'
 discord
-expect 'only the two messages that needed the admin' "$(discord | wc -l)" 2
+expect 'only the three messages that needed the admin' "$(discord | wc -l)" 3
 say '== Jellyfin has'
 get "$anna" 'Items?recursive=true&includeItemTypes=Movie&fields=ProviderIds,DateCreated' | jq -c '.Items[] | [.Name, .ProviderIds.Imdb]'
 say 'All passed'

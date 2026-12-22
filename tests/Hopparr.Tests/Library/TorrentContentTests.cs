@@ -19,7 +19,7 @@ public sealed class TorrentContentTests : IDisposable
         folders.AddDownload("Film/Extras/Making of.mkv", 4000);
         folders.AddDownload("Film/unlabelled.mkv", 40);
 
-        Assert.Equal(movie, Read("Film").Video);
+        Assert.Equal(movie, Read("Film").Video.Path);
     }
 
     [Fact]
@@ -27,7 +27,7 @@ public sealed class TorrentContentTests : IDisposable
     {
         var movie = folders.AddDownload("Free.Sample.2012.1080p.mkv", 3000);
 
-        Assert.Equal(movie, Read("Free.Sample.2012.1080p.mkv").Video);
+        Assert.Equal(movie, Read("Free.Sample.2012.1080p.mkv").Video.Path);
     }
 
     [Theory]
@@ -47,23 +47,53 @@ public sealed class TorrentContentTests : IDisposable
     }
 
     [Fact]
-    public void Movies_in_parts_and_missing_content_are_typed_failures()
+    public void A_movie_in_parts_is_a_typed_failure()
     {
         folders.AddDownload("Film/film.cd1.avi", 700);
         folders.AddDownload("Film/film.cd2.avi", 690);
 
         Assert.Equal(ImportFailure.SeveralVideos, Assert.Throws<ImportException>(() => Read("Film")).Reason);
-        Assert.Equal(ImportFailure.ContentMissing, Assert.Throws<ImportException>(() => Read("Gone")).Reason);
     }
 
     [Fact]
-    public void Symbolic_links_in_a_torrent_are_ignored()
+    public void A_file_that_the_admin_chose_needs_no_checks_and_takes_its_own_subtitles()
     {
-        var movie = folders.AddDownload("Film/film.mkv", 100);
-        var outside = folders.AddDownload("other.mkv", 3000);
-        File.CreateSymbolicLink(Path.Combine(folders.Downloads, "Film/link.mkv"), outside);
+        foreach (var file in new[] { "Pack/First.mkv", "Pack/Second/film.mkv", "Pack/Third.mkv" }) folders.AddDownload(file, 700);
+        folders.AddDownload("Pack/Extras/Fourth.mkv", 10);
+        foreach (var file in new[] { "Pack/First.hu.srt", "Pack/Second/Subs/magyar.srt", "Pack/readme.srt" }) folders.AddDownload(file);
 
-        Assert.Equal(movie, Read("Film").Video);
+        AssertChosen("Pack/First.mkv", "Pack/First.hu.srt");
+        AssertChosen("Pack/Second/film.mkv", "Pack/Second/Subs/magyar.srt");
+        AssertChosen("Pack/Third.mkv");
+        AssertChosen("Pack/Extras/Fourth.mkv");
+        Assert.Equal(ImportFailure.NoVideo, Assert.Throws<ImportException>(() => folders.ReadTorrent("Pack", "Pack/Fifth.mkv")).Reason);
+
+        void AssertChosen(string video, params string[] subtitles)
+        {
+            var content = folders.ReadTorrent("Pack", video);
+            Assert.Equal(video, content.Video.Name);
+            Assert.Equal(subtitles.Select(s => Path.Combine(folders.Downloads, s)), content.Subtitles.Select(s => s.Path));
+        }
+    }
+
+    [Fact]
+    public void All_subtitles_belong_to_the_only_video()
+    {
+        folders.AddDownload("Film/CD/film.mkv", 700);
+        folders.AddDownload("Film/Subs/angol.srt");
+
+        Assert.Single(folders.ReadTorrent("Film", "Film/CD/film.mkv").Subtitles);
+    }
+
+    [Fact]
+    public void An_incomplete_subtitle_is_left_out_and_does_not_rename_the_others()
+    {
+        folders.AddDownload("Film/film.mkv", 700);
+        folders.AddDownload("Film/a.hu.srt");
+        folders.AddDownload("Film/b.hu.srt");
+        var files = folders.FilesOf("Film").Select(f => f.Name == "Film/a.hu.srt" ? f with { Progress = 0.5 } : f).ToList();
+
+        Assert.Equal(".hu.2.srt", Assert.Single(TorrentContent.Read(files, null).Subtitles).Suffix);
     }
 
     [Theory]
@@ -94,5 +124,5 @@ public sealed class TorrentContentTests : IDisposable
         Assert.Equal([".hu.2.srt", ".hu.idx", ".hu.sub"], Read("Film").Subtitles.Select(s => s.Suffix).Order());
     }
 
-    private TorrentContent Read(string name) => TorrentContent.Read(Path.Combine(folders.Downloads, name));
+    private TorrentContent Read(string name) => folders.ReadTorrent(name);
 }

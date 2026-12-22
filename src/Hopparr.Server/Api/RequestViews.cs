@@ -20,6 +20,7 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, SettingsStore se
         return requests.Select(request =>
         {
             var torrent = torrents.GetValueOrDefault(request.Id);
+            var isPaused = torrent?.State == TorrentState.Stopped;
             return new RequestView(
                 request.Id,
                 request.Movie.TmdbId,
@@ -33,7 +34,10 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, SettingsStore se
                 request.CreatedAt,
                 request.IsRequestedBy(caller.UserId),
                 caller.IsAdmin || request.IsRequestedBy(caller.UserId) ? request.DenialReason : null,
-                request.BlockAt(now, denialDays));
+                request.BlockAt(now, denialDays),
+                isPaused,
+                request.IsWatchable,
+                request.IsWatchable && !isPaused && torrent?.Eta is { } eta ? (long)EarlyWatching.WaitFor(eta, request.Movie).TotalSeconds : null);
         }).ToList();
     }
 
@@ -51,7 +55,8 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, SettingsStore se
                 request.Failure,
                 request.ImportFailure,
                 request.FailureDetail,
-                request.Replaces)).ToList();
+                request.TorrentHash,
+                request.IsExtra)).ToList();
 
     /// <summary>
     /// By request. Holds only requests that are downloading, and none when qBittorrent does not answer: the requests

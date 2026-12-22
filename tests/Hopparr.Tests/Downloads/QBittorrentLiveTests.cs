@@ -29,9 +29,9 @@ public sealed class QBittorrentLiveTests(ITestOutputHelper output)
         await File.WriteAllBytesAsync(file, data);
         var torrent = SingleFileTorrent(name, data);
 
-        var hash = await client.AddAsync(torrent, SavePath, default);
+        var hash = await client.AddAsync(torrent, SavePath, inOrder: true, default);
         output.WriteLine($"added: {hash}");
-        Assert.Equal(hash, await client.AddAsync(torrent, SavePath, default));
+        Assert.Equal(hash, await client.AddAsync(torrent, SavePath, inOrder: true, default));
 
         var status = await WaitForAsync(client, hash, TorrentState.Complete);
         output.WriteLine($"complete: {status}");
@@ -43,7 +43,7 @@ public sealed class QBittorrentLiveTests(ITestOutputHelper output)
         Assert.Empty(await client.GetAsync([hash], default));
         Assert.True(File.Exists(file));
 
-        await client.AddAsync(torrent, SavePath, default);
+        await client.AddAsync(torrent, SavePath, inOrder: true, default);
         await WaitForAsync(client, hash, TorrentState.Complete);
         await client.RemoveAsync(hash, deleteFiles: true, default);
         for (var i = 0; i < 50 && File.Exists(file); i++)
@@ -52,10 +52,21 @@ public sealed class QBittorrentLiveTests(ITestOutputHelper output)
 
         await client.RemoveAsync(hash, deleteFiles: true, default); // Not there any more: no error.
 
+        await client.AddAsync(torrent, SavePath, inOrder: true, default); // Without its data, so it stays a download.
+        var download = await WaitForAsync(client, hash, TorrentState.Stalled);
+        Assert.True(download.IsInOrder);
+        Assert.Equal([new TorrentFile(name, file, data.Length, 0)], await client.GetFilesAsync(download, default));
+        await client.SetPausedAsync(hash, isPaused: true, default);
+        Assert.Equal(TorrentState.Stopped, (await client.GetAsync([hash], default)).Single().State);
+        await client.SetPausedAsync(hash, isPaused: false, default);
+        Assert.NotEqual(TorrentState.Stopped, (await client.GetAsync([hash], default)).Single().State);
+        await client.RemoveAsync(hash, deleteFiles: true, default);
+        await client.SetPausedAsync(hash, isPaused: true, default); // Not there any more: no error.
+
         var wrongKey = new QBittorrentClient(http, new QBittorrentSettings(url, "qbt_wrong"));
         var rejected = await Assert.ThrowsAsync<QBittorrentRejectedException>(() => wrongKey.GetAsync([hash], default));
         output.WriteLine($"wrong key: {rejected.Message}");
-        var invalid = await Assert.ThrowsAsync<QBittorrentRejectedException>(() => client.AddAsync([1, 2, 3], SavePath, default));
+        var invalid = await Assert.ThrowsAsync<QBittorrentRejectedException>(() => client.AddAsync([1, 2, 3], SavePath, inOrder: true, default));
         output.WriteLine($"invalid file: {invalid.Message}");
         var nobody = new QBittorrentClient(http, new QBittorrentSettings(new Uri("http://127.0.0.1:1"), "key"));
         await Assert.ThrowsAsync<QBittorrentUnreachableException>(() => nobody.GetAsync([hash], default));

@@ -6,7 +6,7 @@ using Hopparr.Server.Sites;
 
 namespace Hopparr.Server.Library;
 
-/// <summary>What an admin can do by hand with the movies that Jellyfin has: list them and delete their files.</summary>
+/// <summary>The movies that Jellyfin has: lists them and deletes their files.</summary>
 public sealed class LibraryService(
     JellyfinClient jellyfin, LibraryFolder library, QBittorrentClient qBittorrent, ITorrentSite site, ILogger<LibraryService> logger)
 {
@@ -24,11 +24,18 @@ public sealed class LibraryService(
         return new LibraryPage(page.Items.Select(Show).ToList(), page.TotalRecordCount);
     }
 
+    /// <summary>The videos that Jellyfin has of a movie. Those that were deleted a moment ago can still be among them.</summary>
+    public async Task<IReadOnlyList<(Guid ItemId, LibraryVersion Version)>> GetVersionsAsync(Movie movie, CancellationToken ct) =>
+        (await jellyfin.GetMoviesAsync((await jellyfin.GetLibraryAsync(ct)).ItemsOf(movie), ct))
+            .Select(Show)
+            .SelectMany(item => item.Versions.Select(version => (item.ItemId, version)))
+            .ToList();
+
     public async Task<LibraryMovieView> GetAsync(Guid itemId, CancellationToken ct) =>
         (await jellyfin.GetMoviesAsync([itemId], ct)).SingleOrDefault() is { } movie ? Show(movie) : throw new ApiException(ErrorCode.MovieNotFound);
 
-    /// <summary>A version whose file may be replaced or deleted.</summary>
-    public static LibraryVersion GetChangeable(LibraryMovieView movie, Guid versionId)
+    /// <summary>A version whose file may be deleted.</summary>
+    private static LibraryVersion GetChangeable(LibraryMovieView movie, Guid versionId)
     {
         var version = movie.Versions.FirstOrDefault(v => v.VersionId == versionId) ?? throw new ApiException(ErrorCode.MovieNotFound);
         return version.Kind is LibraryFileKind.Link or LibraryFileKind.BrokenLink or LibraryFileKind.RealFile
@@ -78,6 +85,21 @@ public sealed class LibraryService(
         return new DeletionResult(deleted, left);
     }
 
+    /// <summary>Takes back what an import linked. Does nothing when the video is no longer a link to that download.</summary>
+    public async Task UnlinkAsync(string videoPath, string target)
+    {
+        if (library.KindOf(videoPath) is not (LibraryFileKind.Link or LibraryFileKind.BrokenLink) || LibraryFolder.TargetOf(videoPath) != target) return;
+        try
+        {
+            library.Delete(library.WithSubtitles(videoPath).Where(f => LibraryFolder.TargetOf(f) is not null).ToList());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            logger.LogError(e, "The link '{Path}' could not be deleted", videoPath);
+        }
+        await TellJellyfinAsync(videoPath);
+    }
+
     private IReadOnlyList<string> Delete(IReadOnlyList<string> files)
     {
         try
@@ -91,7 +113,8 @@ public sealed class LibraryService(
         }
     }
 
-    private async Task TellJellyfinAsync(string path)
+    /// <summary>Has Jellyfin look at a new or deleted video, now if it answers and else at its next scan.</summary>
+    public async Task TellJellyfinAsync(string path)
     {
         try
         {
@@ -99,8 +122,7 @@ public sealed class LibraryService(
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
-            // The files are gone all the same, and Jellyfin notices at its next scan.
-            logger.LogWarning("Jellyfin was not told about a deletion: {Reason}", e.Message);
+            logger.LogWarning("Jellyfin was not told about '{Path}': {Reason}", path, e.Message);
         }
     }
 
