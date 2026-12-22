@@ -1,0 +1,36 @@
+namespace Hopparr.Server.Downloads;
+
+/// <param name="Progress">0 to 1.</param>
+/// <param name="Eta">Time until the download completes. Null while unknown and once it is complete.</param>
+/// <param name="ContentPath">The torrent's file or folder, as qBittorrent sees it.</param>
+/// <param name="Ratio">Infinity when something was uploaded without downloading anything.</param>
+public sealed record TorrentStatus(
+    string Hash,
+    TorrentState State,
+    double Progress,
+    TimeSpan? Eta,
+    long DownloadBytesPerSecond,
+    string ContentPath,
+    long DownloadedBytes,
+    TimeSpan SeedingTime,
+    double Ratio);
+
+public enum TorrentState
+{
+    Downloading,
+
+    /// <summary>Downloading, but no peer is sending data.</summary>
+    Stalled,
+
+    /// <summary>Someone stopped it in qBittorrent before it finished.</summary>
+    Stopped,
+
+    /// <summary>qBittorrent is verifying or moving the files, so they must not be used yet.</summary>
+    Checking,
+
+    /// <summary>All data is there and in its final place, whether or not it is seeding now.</summary>
+    Complete,
+
+    MissingFiles,
+    Error,
+}

@@ -1,0 +1,16 @@
+# Private: live nCore session and raw pages. Never commit.
+/downloads_page_req.sh
+/.private/
+*.torrent
+.env
+*.env
+!example.env
+
+# Build output
+bin/
+obj/
+node_modules/
+/artifacts/
+*.db
+*.db-shm
+*.db-wal
