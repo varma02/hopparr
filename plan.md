@@ -18,6 +18,7 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 2. On Request, limits are checked. Within the limit, the nCore search starts at once and the user sees a spinner.
 3. Within 5 seconds they see "Downloading" with an ETA, or "Logged, this may take longer". After 5 seconds it shows "Requested" and the search continues in the background.
 4. If nothing fits, you get one Discord alert and Hopparr keeps rechecking on an adjustable schedule.
+   - Everything that needs you is sent to Discord once: approvals, movies not found, failures, a new nCore login, and problems with a service or folder.
 5. You open the admin panel, run a manual search, see every release with the reason it was rejected, and pick one.
 6. When the download finishes, Hopparr symlinks it into the library, asks Jellyfin to scan that folder and tells the user inside Jellyfin.
    - `/downloads` and `/media` are mounted at the same paths in qBittorrent, Jellyfin and Hopparr, so the links work in all of them. Movies go to `/media/movies`.
@@ -26,7 +27,7 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 - The ETA comes from qBittorrent, so it shows "calculating" until the download has a stable speed.
 
 ## Choosing a release
-- **Matching:** the IMDb ID is the main identifier wherever one exists: nCore search, the Jellyfin library, the Radarr import and folder names (`[imdbid-tt...]`). TMDB ID or title plus year is used only when there is none.
+- **Matching:** the IMDb ID is the main identifier wherever one exists: nCore search, the Jellyfin library and folder names (`[imdbid-tt...]`). TMDB ID or title plus year is used only when there is none.
 - **Language order (adjustable):** Hungarian + the movie's original language, Hungarian audio, other audio with full Hungarian subtitles, otherwise not found.
 - **Quality profiles like Radarr:** allowed qualities in order, size limits, minimum seeders, preferred and blocked words.
 - **Default profile (adjustable):** BluRay 720p, WEB 1080p, WEB 720p, BluRay 1080p, Remux 1080p, then HDTV 1080p and 720p, each at most 10 GB. Up to 12 GB is a last resort when nothing smaller fits. SD is not picked automatically.
@@ -41,7 +42,9 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 ## Limits and existing movies
 - A global default limit (X movies per Y days), a per-user override, and a per-user block.
 - A request over the limit waits for your approval in the admin panel, and the user sees "Waiting for approval". The nCore search starts once you approve it.
-- A one-time import from Radarr lists your existing movies as unmonitored. You can search, replace or delete them manually; Hopparr never acts on them by itself.
+- Jellyfin administrators are exempt from limits and blocks.
+- When a movie is already requested, others can join with "Kérem én is". It then appears in their "My requests" too, and they are told when it is ready. Joining doesn't count towards their limit.
+- Existing movies are listed from Jellyfin, so no Radarr import is needed. You can search, replace or delete them manually; Hopparr never acts on them by itself.
 
 ## Coding standards
 Based on your `andrej-skill.md` and `tncr-skill.md`:
@@ -57,7 +60,7 @@ Based on your `andrej-skill.md` and `tncr-skill.md`:
 2. **Core:** nCore module, matching and profiles, tested against those saved pages. *Check: known movies get the release you would pick.*
 3. **Download and import:** qBittorrent by API key, ETA, symlinks, and a startup check that symlinks work. *Check: one real movie reaches the library and keeps seeding.*
 4. **Plugin:** search results, request button with spinner, "My requests", limits. *Check: the full flow works in a browser and the phone app.*
-5. **Admin panel:** manual search, approvals, profiles, users, 2FA entry, Discord, Radarr import. *Check: a request with no match is alerted once and finished by manual search.*
+5. **Admin panel:** manual search, approvals, profiles, users, 2FA entry, Discord, managing existing movies. *Check: a request with no match is alerted once and finished by manual search.*
 6. **Trial beside Radarr**, then switch Radarr off. *Check: you are happy with its picks.*
 7. **Series:** season packs, episodes, airing shows and Sonarr import. Then Sonarr, Prowlarr, Seerr and Jellyfin Enhanced go.
 - Until step 7, series requests stay in Seerr. I'd turn off Jellyfin Enhanced's search results at step 6 so movies don't appear twice.
