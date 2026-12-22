@@ -53,6 +53,22 @@ public sealed class VersionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_version_that_is_still_downloading_does_not_make_the_movie_ready()
+    {
+        server.Site.AddGoodRelease(ImdbId);
+        var main = await server.Requests.CreateAsync(MovieId, User, default);
+        var extra = await DownloadAsync(Other);
+        await server.Requests.StopAsync(main.Id);
+        server.AddFile(server.Services.Torrents.Single(), "movie.mkv", progress: 0.5);
+        await server.PassAsync(CheckInterval);
+        server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Vasrét", ImdbId, null, Find(extra).VideoPath!));
+        await server.PassAsync(CheckInterval);
+        Assert.True(Find(extra).IsWatchable);
+
+        Assert.Equal(RequestStatus.Downloading, (await server.Requests.ApproveAsync(main.Id, default)).Status);
+    }
+
+    [Fact]
     public async Task A_release_for_a_movie_of_the_library_joins_the_folder_that_it_has()
     {
         var old = server.Folders.AddToLibrary("Vasrét (2020)/Vasrét (2020).mkv", 90);

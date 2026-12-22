@@ -159,8 +159,14 @@ public sealed class RequestWorkflow(
     private async Task<Step> SearchAsync(MovieRequest request, CancellationToken ct)
     {
         // It may have been added in another way since the request was made.
-        if (!request.IsExtra && (await library.GetVersionsAsync(request.Movie, ct)).Any(v => v.Version.Kind is not (LibraryFileKind.Missing or LibraryFileKind.BrokenLink)))
-            return Ready(request);
+        if (!request.IsExtra)
+        {
+            // A version that can be watched early may still fail or be stopped.
+            var unfinished = requests.GetActive().Where(r => r.Status == RequestStatus.Downloading).Select(r => r.VideoPath).ToHashSet();
+            var versions = await library.GetVersionsAsync(request.Movie, ct);
+            if (versions.Any(v => v.Version.Kind is not (LibraryFileKind.Missing or LibraryFileKind.BrokenLink) && !unfinished.Contains(v.Version.Path)))
+                return Ready(request);
+        }
 
         var ranking = await search.FindBestAsync(request.Movie, ct);
         if (ranking.Accepted.FirstOrDefault()?.Torrent is { } torrent)
