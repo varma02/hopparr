@@ -36,6 +36,7 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 
 ## nCore and other sites
 - Each site is a module behind one interface: log in, search, details, download torrent, seeding rule.
+- The nCore user name and password and the Discord webhook are set in the admin panel and take effect without a restart. The panel never shows a saved password or webhook address again.
 - The login session is saved. When it expires, Discord alerts you, you enter a 2FA code in the admin panel, and waiting requests resume. Failed logins are never retried automatically, because they can trigger nCore's captcha.
 - Torrents seed forever. Deleting a movie asks separately about its torrent and warns if the seeding requirement isn't met (48 hours plus 0.4 hours per GB, reduced by the ratio reached).
 
@@ -61,9 +62,10 @@ Based on your `andrej-skill.md` and `tncr-skill.md`:
 3. **Download and import:** qBittorrent by API key, ETA, symlinks, and a startup check that symlinks work. *Check: one real movie reaches the library and keeps seeding.*
 4. **Plugin:** search results, request button with spinner, "My requests", limits. *Check: the full flow works in a browser and the phone app.*
 5. **Admin panel:** manual search, approvals, profiles, users, 2FA entry, Discord, managing existing movies. *Check: a request with no match is alerted once and finished by manual search.*
-6. **Trial beside Radarr**, then switch Radarr off. *Check: you are happy with its picks.*
-7. **Series:** season packs, episodes, airing shows and Sonarr import. Then Sonarr, Prowlarr, Seerr and Jellyfin Enhanced go.
-- Until step 7, series requests stay in Seerr. I'd turn off Jellyfin Enhanced's search results at step 6 so movies don't appear twice.
+6. **Demo on this machine:** Jellyfin with the same web plugins, qBittorrent and Hopparr, in the browser only, with the real nCore.
+7. **Trial beside Radarr**, then switch Radarr off. *Check: you are happy with its picks.*
+8. **Series:** season packs, episodes, airing shows and Sonarr import. Then Sonarr, Prowlarr, Seerr and Jellyfin Enhanced go.
+- Until step 8, series requests stay in Seerr. I'd turn off Jellyfin Enhanced's search results at step 7 so movies don't appear twice.
 
 ## Risks
 - nCore has no official API, so a site redesign can break the module; Hopparr then alerts you instead of reporting "not found". nCore's general rules don't mention automated access; they do forbid sharing the passkey or `.torrent` files, so Hopparr never sends either anywhere except your own qBittorrent.
