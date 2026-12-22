@@ -12,9 +12,6 @@ public enum ErrorCode
     MovieNotFound,
     RequestNotFound,
 
-    /// <summary>Jellyfin knows neither an IMDb nor a TMDB ID for the movie. The admin has to identify it in Jellyfin first.</summary>
-    MovieNotIdentified,
-
     /// <summary>The request's current status does not allow this action.</summary>
     WrongStatus,
     SiteLoginRequired,
@@ -28,7 +25,7 @@ public enum ErrorCode
 
     DiscordWebhookMissing,
 
-    /// <summary>The <see cref="LibraryFileKind"/> of this file does not allow it to be replaced or deleted.</summary>
+    /// <summary>The <see cref="LibraryFileKind"/> of this file does not allow it to be deleted.</summary>
     LibraryFileUntouchable,
 
     /// <summary>Nothing was deleted, because something is not as the preview said. Show a new preview.</summary>

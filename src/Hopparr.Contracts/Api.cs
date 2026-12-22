@@ -46,12 +46,18 @@ public enum RefusalReason
     Denied,
 }
 
-/// <summary>GET /api/requests?lang=hu returns the requests the calling user made or joined, newest first; GET /api/requests/{id} returns any one.</summary>
+/// <summary>GET /api/requests?lang=hu returns the requests the calling user made or joined, newest first; GET /api/requests/{id} returns any one. GET /api/downloads?lang=hu returns everybody's requests that are watchable while they still download.</summary>
 /// <param name="Progress">0 to 1 while downloading.</param>
 /// <param name="EtaSeconds">Null while the download has no stable speed yet.</param>
 /// <param name="IsMine">Whether the calling user made or joined it. Who else did is only shown to admins.</param>
 /// <param name="DenialReason">What the admin wrote when denying it, if anything. Only for its requesters and admins.</param>
 /// <param name="Block">Set while the movie can't be requested because this request was denied.</param>
+/// <param name="IsPaused">The download was paused, in the admin panel or in qBittorrent.</param>
+/// <param name="IsWatchable">Only while downloading: Jellyfin has the movie already, and its beginning can be played.</param>
+/// <param name="WaitSeconds">
+/// Only when it is watchable: how much longer to wait, so that playing it now would not catch up with the download. 0 when the
+/// download is fast enough; null when nobody can tell, because it is paused or has no speed.
+/// </param>
 public sealed record RequestView(
     Guid Id,
     int TmdbId,
@@ -65,7 +71,10 @@ public sealed record RequestView(
     DateTimeOffset CreatedAt,
     bool IsMine,
     string? DenialReason,
-    RequestBlock? Block);
+    RequestBlock? Block,
+    bool IsPaused,
+    bool IsWatchable,
+    long? WaitSeconds);
 
 /// <param name="Until">Null means forever.</param>
 public sealed record RequestBlock(DateTimeOffset? Until);

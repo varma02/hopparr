@@ -13,5 +13,7 @@ public enum RequestStatus
     Importing,
     Ready,
     Failed,
+    /// <summary>An admin stopped the download. Like a failed request, it waits for an admin.</summary>
+    Stopped,
     Denied,
 }

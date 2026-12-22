@@ -4,14 +4,25 @@ namespace Hopparr.Contracts;
 
 /// <summary>GET /api/admin/requests?lang=hu returns all requests, newest first.</summary>
 /// <remarks>
-/// POST /api/admin/requests/{id}/approve starts the search; POST /api/admin/requests/{id}/deny closes a request that is
-/// waiting for approval, not found or failed, and takes a <see cref="DenyRequest"/> or no body. Both answer with this type.
+/// All of these answer with this type. They are WrongStatus when the request's status does not allow them.
+/// <list type="bullet">
+/// <item>POST /api/admin/requests/{id}/approve starts the automatic search of a request that is waiting for approval, stopped or
+/// failed.</item>
+/// <item>POST /api/admin/requests/{id}/deny closes a request that is waiting for approval, not found, stopped or failed. It takes
+/// a <see cref="DenyRequest"/> or no body.</item>
+/// <item>POST /api/admin/requests/{id}/allow lets a denied movie be requested again before its time is over. The request stays
+/// denied, without its <see cref="RequestView.Block"/>.</item>
+/// <item>POST /api/admin/requests/{id}/pause and /resume are for a download.</item>
+/// <item>POST /api/admin/requests/{id}/stop ends a download: the torrent and what it has downloaded are deleted, and the request
+/// becomes Stopped.</item>
+/// </list>
 /// </remarks>
 /// <param name="Requesters">Who made the request, and then who joined it.</param>
 /// <param name="Failure">Set exactly when the status is Failed.</param>
 /// <param name="ImportFailure">Why the import failed; set exactly when the failure is ImportFailed.</param>
 /// <param name="FailureDetail">Technical text for the admin, not translated.</param>
-/// <param name="Replaces">The library file that this release takes the place of; null for a movie that is new.</param>
+/// <param name="TorrentHash">Set once qBittorrent has the torrent, for <see cref="DownloadedVideo"/>.</param>
+/// <param name="IsExtra">Another version of a movie that is in the library or downloading already, picked by an admin.</param>
 public sealed record AdminRequestView(
     RequestView Request,
     IReadOnlyList<Requester> Requesters,
@@ -19,7 +30,8 @@ public sealed record AdminRequestView(
     FailureReason? Failure,
     ImportFailure? ImportFailure,
     string? FailureDetail,
-    string? Replaces);
+    string? TorrentHash,
+    bool IsExtra);
 
 public sealed record Requester(Guid UserId, string UserName);
 
@@ -57,9 +69,6 @@ public enum ImportFailure
     DiscFolder,
     DiscImage,
 
-    /// <summary>The library already has other files for this movie. Only a replace may touch them.</summary>
-    AlreadyInLibrary,
-
     /// <summary>The movie's library folder is itself a symlink, so changing files in it would change what it points to.</summary>
     LinkedFolder,
 
@@ -68,12 +77,15 @@ public enum ImportFailure
 }
 
 /// <summary>
-/// GET /api/admin/movies/{tmdbId}/releases searches the site for any movie, requested or not. Acceptable releases come
-/// first, best first.
+/// GET /api/admin/movies/{tmdbId}/releases searches the site for any movie, whether or not it is requested or in the library.
+/// Acceptable releases come first, best first. With ?q=... the site is searched for that text instead of for the movie, for a
+/// release that is not named or marked as expected.
 /// </summary>
 /// <param name="Rejections">Empty when Hopparr could pick this release by itself.</param>
 /// <param name="DetailsUrl">The torrent's page on the site.</param>
-/// <param name="IsInLibrary">Only when searching for a movie of the library: this is the release that it has already.</param>
+/// <param name="IsAudioGuessed">The release has no readable tech info, so the audio languages are only a guess from its name.</param>
+/// <param name="Copy">The library's version that was downloaded from this release; null when there is none.</param>
+/// <param name="IsDownloading">A request is downloading this release for this movie now.</param>
 public sealed record ReleaseView(
     string TorrentId,
     string Name,
@@ -85,11 +97,39 @@ public sealed record ReleaseView(
     IReadOnlyList<RejectionReason> Rejections,
     Uri DetailsUrl,
     DateTimeOffset UploadedAt,
-    bool IsInLibrary);
+    bool IsAudioGuessed,
+    LibraryCopy? Copy,
+    bool IsDownloading);
+
+/// <summary>Identifies a version for the deletion endpoints below.</summary>
+public sealed record LibraryCopy(Guid ItemId, Guid VersionId);
+
+/// <summary>
+/// GET /api/admin/movies?q=...&amp;lang=hu finds movies by title, or by an IMDb ID or address: also those that are not released or
+/// are in the library.
+/// </summary>
+public sealed record AdminMovie(
+    int TmdbId, string? ImdbId, string Title, string OriginalTitle, int Year, string? PosterUrl, bool IsInLibrary);
+
+/// <summary>GET /api/admin/downloads returns every torrent in qBittorrent, newest first, whoever added it.</summary>
+public sealed record DownloadView(string Hash, string Name, long SizeBytes, double Progress);
+
+/// <summary>GET /api/admin/downloads/{hash}/videos returns the torrent's videos, largest first.</summary>
+/// <param name="Path">In the torrent.</param>
+public sealed record DownloadedVideo(string Path, long SizeBytes);
+
+/// <summary>
+/// POST /api/admin/movies/{tmdbId}/import?lang=hu puts this file of a torrent in qBittorrent into the library as this movie, once
+/// it is complete. It is used for the movie's request like a <see cref="DownloadRelease"/>. Answers with an
+/// <see cref="AdminRequestView"/>.
+/// </summary>
+/// <param name="Path">One of the <see cref="DownloadedVideo"/>s.</param>
+public sealed record ImportVideo(string Hash, string Path);
 
 /// <summary>
 /// POST /api/admin/movies/{tmdbId}/download?lang=hu downloads this release for the movie's active request, or for a new
-/// request of the admin when there is none. Answers with an <see cref="AdminRequestView"/>.
+/// request of the admin when there is none. When that request is downloading already, or the movie is in the library, the release
+/// becomes another version of the movie. Answers with an <see cref="AdminRequestView"/>.
 /// </summary>
 public sealed record DownloadRelease(string TorrentId, string Name);
 
@@ -101,8 +141,16 @@ public sealed record DownloadRelease(string TorrentId, string Name);
 /// For how long nobody can request a movie after a request for it was denied; null means forever. It also applies to earlier
 /// denials. An admin can still download the movie.
 /// </param>
+/// <param name="WatchablePercent">
+/// From how much of the file on a movie can be watched while it still downloads, 1 to 99; null means only when it is complete.
+/// </param>
 public sealed record ServerSettings(
-    QualityProfile Profile, RequestLimit? GlobalLimit, int RetryHours, string AlertLanguage = "hu", int? DenialDays = 90)
+    QualityProfile Profile,
+    RequestLimit? GlobalLimit,
+    int RetryHours,
+    string AlertLanguage = "hu",
+    int? DenialDays = 90,
+    int? WatchablePercent = 30)
 {
     public static ServerSettings Default { get; } = new(QualityProfile.Default, GlobalLimit: null, RetryHours: 6);
 }
@@ -150,12 +198,6 @@ public sealed record DiscordSettings(string? WebhookUrl);
 /// GET /api/admin/library/movies?q=...&amp;sort=Title&amp;start=0 returns up to 50 of the movies that Jellyfin has, starting with
 /// this position. Without q these are all movies; an IMDb ID or address finds that movie.
 /// </summary>
-/// <remarks>
-/// GET /api/admin/library/movies/{itemId}/releases searches the site for one of them and returns <see cref="ReleaseView"/>s.
-/// POST /api/admin/library/movies/{itemId}/versions/{versionId}/replace?lang=hu takes a <see cref="DownloadRelease"/> and
-/// answers with an <see cref="AdminRequestView"/>: the release is downloaded like any request, and then takes the place of this
-/// version, which can be played until then. Both fail with MovieNotIdentified when Jellyfin has no ID for the movie.
-/// </remarks>
 /// <param name="Total">On all pages.</param>
 public sealed record LibraryPage(IReadOnlyList<LibraryMovieView> Movies, int Total);
 
@@ -183,7 +225,7 @@ public sealed record LibraryVersion(
     IReadOnlyList<string> AudioLanguages,
     IReadOnlyList<string> SubtitleLanguages);
 
-/// <summary>What Hopparr finds at the path of a library video. Only a link, a broken link or a real file can be replaced or deleted.</summary>
+/// <summary>What Hopparr finds at the path of a library video. Only a link, a broken link or a real file can be deleted.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<LibraryFileKind>))]
 public enum LibraryFileKind
 {
