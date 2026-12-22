@@ -54,6 +54,74 @@ public class TechInfoParserTests
     }
 
     [Fact]
+    public void Arrows_after_labels() => AssertTracks("en fr hu", "en hu", null, null, """
+        AUDiO-------------->  ENGLiSH DTS-HD MA 5.1, FRENCH DTS 5.1,
+                              HUNGARiAN DD 2.0, GERMAN DD 2.0 COMMENTARY
+        SUBTiTLE----------->  ENGLiSH, HUNGARiAN
+        EXTRA-------------->  https://example.com  - Az extrakhoz NINCS magyar felirat!!
+        """);
+
+    [Fact]
+    public void Two_columns_of_tracks() => AssertTracks("en hu", "hu", null, null, """
+        │ AUDIO1 INFORMATION ░▒▓█■─────────┐ AUDIO2 INFORMATION ░▒▓█■─────────┐ │
+        │ Format.........: 2.0 /AC3/       │ Format.........: 5.1 /DTS/       │ │
+        │ Language.......: magyar/regi sz./│ Language.......: magyar /uj sz./ │ │
+        │ AUDIO3 INFORMATION ░▒▓█■─────────┐ AUDIO4 INFORMATION ░▒▓█■─────────┐ │
+        │ Language.......: angol           │ Language.......: nemet kommentar │ │
+        │ SUBTITLES......: magyar                                               │
+        """);
+
+    [Fact]
+    public void Numbered_tracks_that_say_whether_they_are_in_the_file() => AssertTracks("en hu", "en hu", null, null, """
+        AUDiO iNFORMATiON
+
+        AUDiO: #1(int)Eng DDPlus         5.1               1024kb/s *
+               #2(int)Hun DD             5.1                640kb/s
+
+        SUBS........: (ext) Hun full+forced, (ext) Eng full
+        """);
+
+    [Fact]
+    public void Format_before_the_language() => AssertTracks("en hu ja", "hu ja", null, null, """
+        Audios........: DTS-HD Master Audio     angol 3693 kbps 5.1
+                        Dolby Digital           magyar 640 kbps 5.1 /default/
+                        DDP-Atmos               jap  768 kbps
+        Subtitles.....: magyar, magyar forced /.srt/, jap
+        """);
+
+    [Fact]
+    public void Forum_formatting() => AssertTracks("en", "en es", null, null, """
+        [color=#3774F6][b]Audio Info[/b][/color]
+        Codec................: DTS
+        Language.............: English
+        [color=#3774F6][b]Subtitle Info[/b][/color]
+        English (SDH) | Spanish (Castilian)
+        """);
+
+    [Fact]
+    public void Tables_with_tick_boxes()
+    {
+        AssertTracks("en hu", "hu sl", null, null, """
+            Audio iNfo
+                                    DTS            5.1            2.0
+                 [■] Hungarian        [ ]      kbps  [■] 384 kbps   [ ]      kbps
+                 [ ] Polish           [ ]      kbps  [ ]     kbps   [ ]
+                 [■] English          [ ]      kbps  [■] 448 kbps   [ ]
+
+            Subtitles iNfo
+                 [ ] Greek     [■] Hungarian
+                 [ ] Swedish   [ ] Norwegian
+                 [ ] Slovak    [■] Slovenian
+            """);
+        AssertTracks("", "hu", null, null, """
+            ┌Feliratok:───────────────────────────┐
+            │  Magyar.....................:   [█] │
+            │  Angol......................:   [ ] │
+            │  Nemet Forced...............:   [█] │
+            """);
+    }
+
+    [Fact]
     public void Hungarian_media_info_names_a_track_by_title_when_it_has_no_language()
     {
         AssertTracks("en", "hu", 720, 304, """

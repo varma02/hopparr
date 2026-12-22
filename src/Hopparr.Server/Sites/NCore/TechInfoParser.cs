@@ -52,7 +52,7 @@ internal static partial class TechInfoParser
         ("id", "indonesian indonez"),
         ("ms", "malay malaj"),
         ("vi", "vietnamese vietnami vie"),
-        ("ja", "japanese japan jpn"),
+        ("ja", "japanese japan jap jpn"),
         ("ko", "korean koreai kor"),
         ("zh", "chinese kinai chi zho"),
     }.SelectMany(l => l.Names.Split(' ').Select(name => (name, l.Code))).ToDictionary(l => l.name, l => l.Code);
@@ -66,7 +66,7 @@ internal static partial class TechInfoParser
     /// </summary>
     private static readonly Regex TrackStart = new(
         @$"(?:^|[,/|&+;:]|\s{{2,}}|(?=\[)|\b(?:and|es)\b|(?<=\b(?:{LanguageNames}) )(?=[a-z]))"
-        + @"(?>(?:\[x\]|\[(?=\w)|\d+x(?=[a-z])|\b\w*\d\w*\b|\b(?:ddp?|dts|hd|ma|truehd|atmos|aac|flac|l?pcm|opus|[km]bps|khz|ch|srt|sup|pgs)\b|[^\w\[,/|&+;:])*)"
+        + @"(?>(?:\[x\]|\[(?=\w)|\d+x(?=[a-z])|\b\w*\d\w*\b|\b(?:ddp?|dts|hd|ma|truehd|atmos|aac|flac|l?pcm|opus|[km]bps|khz|ch|srt|sup|pgs|int|ext)\b|[^\w\[,/|&+;:])*)"
         + @$"(?<track>(?:(?:traditional|simplified|brazilian|full|teljes|forced)[ :]+)?(?<language>{LanguageNames})(?![a-z]))");
 
     public static TechInfo Parse(string text)
@@ -127,6 +127,9 @@ internal static partial class TechInfoParser
                     case "forced" when value is "yes" or "igen":
                         type = "forced";
                         break;
+                    // "Magyar.......: [x]", a table of all languages.
+                    case var _ when section is not null && value.StartsWith("[x]") && AddLanguages(section, label):
+                        break;
                     // After "Subtitles: English", a "Language" label is about something else, such as the movie.
                     case var _ when !headingHasLanguages && (label.StartsWith("language") || label.StartsWith("nyelv")):
                         if (language != "")
@@ -146,7 +149,7 @@ internal static partial class TechInfoParser
 
                 if (section is not null && list != TrackList.Closed && AddLanguages(section, line))
                     list = TrackList.Started;
-                else if (!line.Contains("language")) // BDInfo's column headings stand between "AUDIO:" and the tracks.
+                else if (!IsPartOfTable(line))
                     EndSection();
             }
         }
@@ -188,12 +191,19 @@ internal static partial class TechInfoParser
     }
 
     /// <summary>
+    /// Whether a line without a language can stand among the tracks: BDInfo's column headings, those of a table with tick
+    /// boxes ("DTS  5.1  2.0"), or a row of such a table in which nothing is ticked.
+    /// </summary>
+    private static bool IsPartOfTable(string line) =>
+        line.Contains("language") || TechnicalPattern().IsMatch(line) || EmptyBoxPattern().IsMatch(line);
+
+    /// <summary>
     /// Lower case, no accents, no box drawing, columns two spaces apart, "kbps" for "kb/s", starting at the first
     /// meaningful character.
     /// </summary>
     private static string Clean(string line)
     {
-        line = TickedBoxPattern().Replace(line, "[x]");
+        line = TickedBoxPattern().Replace(FormattingPattern().Replace(line, ""), "[x]");
         line = ColumnPattern().Replace(DrawingPattern().Replace(line, "  "), "  ");
         return LeadingDecorationPattern().Replace(line, "").TrimEnd().Fold().Replace("b/s", "bps");
     }
@@ -231,6 +241,13 @@ internal static partial class TechInfoParser
     [GeneratedRegex(@"\[\s*[^\s\-\]]\s*\]")]
     private static partial Regex TickedBoxPattern();
 
+    /// <summary>The tags of a forum post: "[color=#3774F6][b]Audio Info[/b][/color]".</summary>
+    [GeneratedRegex(@"\[/?(?:b|i|u|color|size|font|center|quote|url|img)(?:=[^\]]*)?\]", RegexOptions.IgnoreCase)]
+    private static partial Regex FormattingPattern();
+
+    [GeneratedRegex(@"^(?:[\W\d_]|\b(?:dts|e?ac3|ddp?|aac|flac|hd|ma|truehd|atmos|[km]bps|khz)\b)+$")]
+    private static partial Regex TechnicalPattern();
+
     /// <summary>An empty box with the word it belongs to.</summary>
     [GeneratedRegex(@"\[[ \-]*\]\s*\w*")]
     private static partial Regex EmptyBoxPattern();
@@ -245,19 +262,19 @@ internal static partial class TechInfoParser
     [GeneratedRegex(@"(?<!read\W?)\bnfo:$")]
     private static partial Regex QuotedNfoPattern();
 
-    /// <summary>"label....: value", "label.....value", "label : value", "label > value" and "label_______".</summary>
-    [GeneratedRegex(@"^(?<label>.{1,40}?)(?:\s*(?:[._]{3,}|:)|\s+[<>]\s)[\s._:]*(?<value>.*)$")]
+    /// <summary>"label....: value", "label.....value", "label----> value", "label : value", "label > value" and "label_______".</summary>
+    [GeneratedRegex(@"^(?<label>.{1,40}?)(?:\s*(?:[._]{3,}|-{3,}>?|:)|\s+[<>]\s)[\s._:]*(?<value>.*)$")]
     private static partial Regex LabelPattern();
 
-    [GeneratedRegex(@"^(?:#\d+\s*)?(?:(?<audio>audio|hang(?:ok|sav(?:ok)?)?)|sub(?:s|titles?)?|felirat(?:ok)?|text|szoveg)\d*\b(?<qualifier>.*)$")]
+    [GeneratedRegex(@"^(?:#\d+\s*)?(?:(?<audio>audios?|hang(?:ok|sav(?:ok)?)?)|sub(?:s|titles?)?|felirat(?:ok)?|text|szoveg)\d*\b(?<qualifier>.*)$")]
     private static partial Regex HeadingPattern();
 
     /// <summary>"Audio source: Hungarian BD" is not about tracks.</summary>
     [GeneratedRegex("source|forras")]
     private static partial Regex SourcePattern();
 
-    /// <summary>An unlabelled heading has nothing more than "info" or numbers: "AUDIO 1    AUDIO 2".</summary>
-    [GeneratedRegex(@"(?!info\b|audio\b)\b\p{L}+")]
+    /// <summary>An unlabelled heading has nothing more than "information" or numbers: "AUDIO 1    AUDIO 2".</summary>
+    [GeneratedRegex(@"(?!info(?:rmation|rmacio)?\b|audio\d*\b)\b\p{L}+")]
     private static partial Regex ProsePattern();
 
     [GeneratedRegex(@"\s{2,}")]
