@@ -104,8 +104,8 @@ public sealed partial class QBittorrentClient(HttpClient http, QBittorrentSettin
 
     /// <summary>
     /// Has a torrent download exactly these files, and starts it. More files can be added at any time: a complete torrent then
-    /// goes back to downloading, and is not reported as complete any more once this returns. Files that are no longer wanted
-    /// stay on disk as far as they are there.
+    /// goes back to downloading, and is not reported as complete any more once this returns. It can take minutes until it finds
+    /// peers again. Files that are no longer wanted stay on disk as far as they are there.
     /// </summary>
     /// <param name="wanted">Names in the torrent.</param>
     /// <exception cref="ArgumentException">The torrent does not have one of them, or none is wanted. Nothing was changed.</exception>
