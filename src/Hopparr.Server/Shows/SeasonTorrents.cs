@@ -73,7 +73,21 @@ public sealed class SeasonTorrents(
             await qBittorrent.SetWantedFilesAsync(hash, priorities, ct);
         else
             await qBittorrent.SetPrioritiesAsync(hash, priorities, ct);
+        if (torrent.State == TorrentState.Complete && files.Any(f => f.Progress < 1 && wanted.Contains(f.Name)) && settings.Get().AddsUnreachablePeer)
+            await WakeSeedsAsync(hash, ct);
         return request;
+    }
+
+    private async Task WakeSeedsAsync(string hash, CancellationToken ct)
+    {
+        try
+        {
+            await qBittorrent.AddUnreachablePeerAsync(hash, ct);
+        }
+        catch (Exception e) when (e is QBittorrentUnreachableException or QBittorrentRejectedException)
+        {
+            logger.LogWarning("Torrent {Hash} got no unreachable peer, so it may wait for its seeds: {Reason}", hash, e.Message);
+        }
     }
 
     private async Task<string> AddAsync(SeasonTorrent download, CancellationToken ct)

@@ -141,6 +141,36 @@ public sealed class SeasonWorkflowTests : SeasonScenario
             ["S03/the.show.s03e01.mkv 7", "S03/the.show.s03e02.mkv 6", "S03/the.show.s03e03.mkv 1", "S03/the.show.s03e04.mkv 1"], Priorities("three", 3));
     }
 
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(true, HttpStatusCode.Forbidden)] // The download goes on without it.
+    [InlineData(false, HttpStatusCode.OK)]
+    public async Task Only_a_complete_torrent_that_gets_more_files_gets_an_unreachable_peer_if_that_is_turned_on(bool isOn, HttpStatusCode answer)
+    {
+        Server.Settings.Save(ServerSettings.Default with { AddsUnreachablePeer = isOn });
+        Server.Services.PeersAnswer = answer;
+        AddPack("three", 1, 3);
+
+        await RequestAsync(1);
+        await RequestAsync(2); // It is not complete yet, so it is connected to its seeds.
+        Complete("three");
+        await PassAsync();
+        Assert.Empty(Torrent("three").AddedPeers);
+
+        var request = await RequestAsync(3);
+        await PassAsync();
+        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Complete("three");
+        await PassAsync();
+        Assert.Equal((SeasonStatus.Airing, 7), (Find(request).Status, Links().Length)); // One has aired.
+
+        // An admin wants it again, but nothing of it is missing.
+        await Server.Seasons.DownloadAsync(Id, new DownloadSeriesRelease(1, "three", "The.Show.S01-S03"), Admin, default);
+        await PassAsync();
+        Assert.Equal(isOn ? ["127.0.0.1:9 downloading"] : [], Torrent("three").AddedPeers);
+        Assert.Empty(await Server.AlertsAsync());
+    }
+
     [Fact]
     public async Task A_single_video_is_downloaded_from_its_beginning_on()
     {

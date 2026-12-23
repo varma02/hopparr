@@ -68,6 +68,9 @@ public sealed partial class FakeServices : HttpMessageHandler
     /// <summary>qBittorrent does not take a new torrent before this is done.</summary>
     public Task AddDelay { get; set; } = Task.CompletedTask;
 
+    /// <summary>qBittorrent's answer to a new peer.</summary>
+    public HttpStatusCode PeersAnswer { get; set; } = HttpStatusCode.OK;
+
     /// <summary>The hash of a release of the <see cref="FakeSite"/>.</summary>
     public static string HashOf(string torrentId) => Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(torrentId)));
 
@@ -237,6 +240,10 @@ public sealed partial class FakeServices : HttpMessageHandler
                 var changed = Torrents.Single(t => t.Hash == form["hash"]);
                 foreach (var index in form["id"]!.Split('|')) changed.Priorities[changed.Files[int.Parse(index)].Name] = int.Parse(form["priority"]!);
                 return new HttpResponseMessage(HttpStatusCode.OK);
+            case "addPeers":
+                var peers = System.Web.HttpUtility.ParseQueryString(body);
+                Torrents.Single(t => t.Hash == peers["hashes"]).AddPeer(peers["peers"]!);
+                return new HttpResponseMessage(PeersAnswer);
             case "trackers":
                 var message = Torrents.Single(t => uri.Query == $"?hash={t.Hash}").TrackerError;
                 return Json(new object[] { new { tier = -1, status = 0, msg = "" }, new { tier = 0, status = message is null ? 2 : 5, msg = message ?? "" } });
@@ -361,6 +368,11 @@ public sealed class FakeTorrent(string hash, string savePath)
 
     /// <summary>What its tracker refuses it with; null when all is well.</summary>
     public string? TrackerError { get; set; }
+
+    /// <summary>Those that were added by hand, with the state that the torrent had then.</summary>
+    public List<string> AddedPeers { get; } = [];
+
+    public void AddPeer(string address) => AddedPeers.Add($"{address} {State}");
 
     /// <summary>How often it was stopped.</summary>
     public int Stops { get; private set; }

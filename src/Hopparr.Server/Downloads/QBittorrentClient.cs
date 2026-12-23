@@ -141,6 +141,10 @@ public sealed partial class QBittorrentClient(HttpClient http, QBittorrentSettin
             await PostAsync("torrents/filePrio", ct, ("hash", hash), ("id", string.Join('|', indexes)), ("priority", $"{(int)indexes.Key}"));
     }
 
+    /// <summary>See <see cref="Contracts.ServerSettings.AddsUnreachablePeer"/>. The address is the discard port of qBittorrent's own machine.</summary>
+    public Task AddUnreachablePeerAsync(string hash, CancellationToken ct) =>
+        PostAsync("torrents/addPeers", ct, ("hashes", hash), ("peers", "127.0.0.1:9"));
+
     /// <summary>
     /// Whether the site has deleted the torrent, as its tracker says. False while the tracker has not answered or does not
     /// answer, and when it refuses for another reason.
