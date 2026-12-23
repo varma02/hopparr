@@ -45,7 +45,7 @@ public static class ErrorAnswers
     private static HttpStatusCode StatusOf(ErrorCode code) => code switch
     {
         ErrorCode.InvalidInput => HttpStatusCode.BadRequest,
-        ErrorCode.MovieNotFound or ErrorCode.RequestNotFound => HttpStatusCode.NotFound,
+        ErrorCode.MovieNotFound or ErrorCode.RequestNotFound or ErrorCode.ReportNotFound => HttpStatusCode.NotFound,
         ErrorCode.WrongStatus or ErrorCode.SiteCredentialsMissing or ErrorCode.DiscordWebhookMissing
             or ErrorCode.LibraryFileUntouchable or ErrorCode.LibraryChanged => HttpStatusCode.Conflict,
         ErrorCode.SiteLoginRejected => HttpStatusCode.UnprocessableEntity,

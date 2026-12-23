@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Hopparr.Contracts;
 using Jellyfin.Data;
 using Jellyfin.Data.Enums;
@@ -7,12 +8,15 @@ using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Common.Api;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using static MediaBrowser.Model.Entities.ProviderIdsExtensions;
 using Provider = MediaBrowser.Model.Entities.MetadataProvider;
 
 namespace Hopparr.Plugin;
@@ -23,6 +27,9 @@ public enum ConnectionTest
     WrongSecret,
     Unreachable,
 }
+
+/// <param name="Message">See <see cref="CreateReport"/>.</param>
+public sealed record ReportRequest(Guid ItemId, ReportProblem Problem, string? Message);
 
 /// <summary>Forwards the web client's calls to the container, on behalf of the logged-in user.</summary>
 [ApiController]
@@ -54,6 +61,27 @@ public sealed class HopparrController(
 
     [HttpGet("Downloads")]
     public Task<IActionResult> Downloads() => Forward("downloads");
+
+    [HttpGet("Reports")]
+    public Task<IActionResult> Reports() => Forward("reports");
+
+    /// <summary>Only for what is in the library and this user may see.</summary>
+    [HttpPost("Reports")]
+    public async Task<IActionResult> Report(ReportRequest report) =>
+        libraryManager.GetItemById<BaseItem>(report.ItemId, await GetCaller()) is { IsVirtualItem: false } item && Describe(item) is { } reported
+            ? await Forward("reports", JsonContent.Create(new CreateReport(reported, report.Problem, report.Message)))
+            : NotFound();
+
+    private static ReportedItem? Describe(BaseItem item) => item switch
+    {
+        Movie => new(item.Id, ReportedKind.Movie, item.Name, item.ProductionYear, null, null, null, item.Id,
+            int.TryParse(item.GetProviderId(Provider.Tmdb), out var tmdbId) ? tmdbId : null, item.GetProviderId(Provider.Imdb)),
+        Series => new(item.Id, ReportedKind.Series, item.Name, item.ProductionYear, null, null, null, item.Id, null, null),
+        Season season => new(item.Id, ReportedKind.Season, season.SeriesName, null, item.IndexNumber, null, null, season.SeriesId, null, null),
+        Episode episode => new(item.Id, ReportedKind.Episode, episode.SeriesName, null, item.ParentIndexNumber, item.IndexNumber, item.Name,
+            episode.SeriesId, null, null),
+        _ => null,
+    };
 
     [HttpGet("Movies/{tmdbId:int}")]
     public Task<IActionResult> GetMovie(int tmdbId) => Forward($"movies/{tmdbId}");
@@ -98,11 +126,11 @@ public sealed class HopparrController(
     }
 
     /// <summary>Passes the call and its answer through unchanged. Bodies are never logged: they can contain passwords.</summary>
-    private async Task<IActionResult> Forward(string path)
+    /// <param name="content">Instead of the call's own body.</param>
+    private async Task<IActionResult> Forward(string path, HttpContent? content = null)
     {
-        var content = Request.HasJsonContentType()
-            ? new StreamContent(Request.Body) { Headers = { ContentType = new("application/json") } }
-            : null;
+        if (content is null && Request.HasJsonContentType())
+            content = new StreamContent(Request.Body) { Headers = { ContentType = new("application/json") } };
         try
         {
             using var response = await Send(

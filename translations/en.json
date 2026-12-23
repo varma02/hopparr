@@ -35,11 +35,27 @@
     "UserBlocked": "You can't request movies",
     "searching": "Looking for more movies…",
     "blockedUntil": "Can be requested again from {date}",
-    "blockedForever": "Can't be requested again"
+    "blockedForever": "Can't be requested again",
+    "cancel": "Cancel",
+    "reportProblem": "Report a problem",
+    "whatIsWrong": "What is wrong?",
+    "problemVideo": "Picture",
+    "problemAudio": "Sound",
+    "problemSubtitles": "Subtitles",
+    "problemOther": "Something else",
+    "reportMessage": "Details",
+    "sendReport": "Send",
+    "reportSent": "Thank you! The admin will look at it.",
+    "myReports": "My reports",
+    "reportOpen": "Waiting for the admin",
+    "reportResolved": "Resolved",
+    "reportIgnored": "Closed without a change",
+    "reportedItemGone": "This isn't in the library any more."
   },
   "panel": {
     "tabs": {
       "requests": "Requests",
+      "reports": "Problems",
       "search": "Manual search",
       "library": "Movies",
       "profile": "Quality",
@@ -52,7 +68,8 @@
       "InvalidInput": "Something you entered isn't valid.",
       "MovieNotFound": "TMDB doesn't know this movie.",
       "RequestNotFound": "This request no longer exists.",
-      "WrongStatus": "The request has moved on, so this isn't possible now.",
+      "ReportNotFound": "This report no longer exists.",
+      "WrongStatus": "This has changed in the meantime, so it isn't possible now.",
       "SiteLoginRequired": "nCore needs a new login first. You can do that under Settings.",
       "SiteCredentialsMissing": "Enter the nCore user name and password first.",
       "SiteLoginRejected": "nCore refused the login: wrong user name, password or 2FA code.",
@@ -295,7 +312,23 @@
     "watchablePercentHelp": "How much of a movie must be downloaded before users can start watching it. Leave it empty to wait for the whole movie.",
     "readsAhead": "Jellyfin's \"Throttle Transcodes\" and \"Delete segments\" options are not both on. Without them, Jellyfin converts a movie far ahead of the viewer, into the part that isn't downloaded yet, and the picture breaks up or stops.",
     "turnOnInJellyfin": "Turn them on in Jellyfin",
-    "turnedOnInJellyfin": "Both options are on in Jellyfin."
+    "turnedOnInJellyfin": "Both options are on in Jellyfin.",
+    "openReports": "Open",
+    "closedReports": "Closed",
+    "noReports": "Nobody has reported a problem.",
+    "reportedBy": "Reported by:",
+    "problems": {
+      "Video": "Picture",
+      "Audio": "Sound",
+      "Subtitles": "Subtitles",
+      "Other": "Something else"
+    },
+    "reportStatuses": {
+      "Resolved": "Resolved",
+      "Ignored": "Ignored"
+    },
+    "resolve": "Resolve",
+    "ignore": "Ignore"
   },
   "discord": {
     "test": "✅ Hopparr's messages work.",
@@ -312,6 +345,11 @@
     "layoutChanged": "⚠️ {site}: the site answered unexpectedly, so it has probably changed. Until this is solved, Hopparr can't search there.",
     "libraryBroken": "📁 Downloads can't be added to the library: {detail}. Check the mounted folders; finished downloads wait until then.",
     "credentialsRefused": "🔒 {service}: refused Hopparr's API key. Check its setting; requests wait until then.",
-    "unreachable": "🔌 {service}: unreachable for at least half an hour. Requests wait until it is back."
+    "unreachable": "🔌 {service}: unreachable for at least half an hour. Requests wait until it is back.",
+    "reported": "🚩 **{title}**: {name} reported a problem ({problem}).{message}",
+    "problemVideo": "video",
+    "problemAudio": "audio",
+    "problemSubtitles": "subtitles",
+    "problemOther": "other"
   }
 }

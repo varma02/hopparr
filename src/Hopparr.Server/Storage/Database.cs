@@ -67,6 +67,18 @@ public sealed class Database
         DROP INDEX one_active_request;
         CREATE UNIQUE INDEX one_active_request ON requests (tmdb_id) WHERE status NOT IN ('Ready', 'Denied') AND is_extra = 0;
         """,
+        """
+        CREATE TABLE reports (
+            id TEXT PRIMARY KEY,
+            item TEXT NOT NULL,
+            problem TEXT NOT NULL,
+            message TEXT,
+            user_id TEXT NOT NULL,
+            user_name TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            status TEXT NOT NULL
+        ) STRICT
+        """,
     ];
 
     private readonly string connectionString;

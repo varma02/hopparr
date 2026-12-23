@@ -4,7 +4,7 @@ import { blockText, downloadTimes } from '../requestStatus';
 import { language, percent } from '../texts';
 import { type AdminRequests, type AdminRequestView, explain, get, post } from './api';
 import { titleOf } from './deletion';
-import { actionButton, checkbox, field, type Section, textarea } from './forms';
+import { actionButton, checkbox, field, type Section, textarea, whileShown } from './forms';
 import { chooseFile } from './importFile';
 import { keptRows, listEnd, place } from './longList';
 import type { MovieToFind, View } from './navigation';
@@ -12,7 +12,6 @@ import { fact, size } from './releases';
 import { texts } from './texts';
 import { badge, button, type Color, emptyState, harmlessButton, list, modal, poster, problemAlert, progressBar } from './ui';
 
-const POLL = 5_000;
 /** How many more finished requests are loaded each time the admin comes near the end. */
 const STEP = 50;
 const NEEDS_ADMIN: RequestStatus[] = ['WaitingForApproval', 'Failed', 'NotFound', 'Stopped'];
@@ -41,7 +40,6 @@ export function requestsSection(go: (view: View) => void, showCount: (needAdmin:
         return load();
     });
     let latest = 0;
-    let timer: number | undefined;
 
     const load = async () => {
         const mine = ++latest;
@@ -113,18 +111,7 @@ export function requestsSection(go: (view: View) => void, showCount: (needAdmin:
         return buttons;
     };
 
-    return {
-        root,
-        open: () => {
-            void refresh();
-            clearInterval(timer);
-            timer = window.setInterval(() => {
-                if (!root.isConnected) clearInterval(timer);
-                // Without a layout box, another tab or page is shown.
-                else if (!document.hidden && root.offsetParent) void refresh();
-            }, POLL);
-        },
-    };
+    return { root, open: whileShown(root, refresh) };
 }
 
 /** The admin may tell the requesters why. */

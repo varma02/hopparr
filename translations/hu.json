@@ -35,11 +35,27 @@
     "UserBlocked": "Nem kérhetsz filmeket",
     "searching": "További filmek keresése…",
     "blockedUntil": "Újra kérhető ettől a naptól: {date}",
-    "blockedForever": "Többé nem kérhető"
+    "blockedForever": "Többé nem kérhető",
+    "cancel": "Mégse",
+    "reportProblem": "Hiba jelentése",
+    "whatIsWrong": "Mivel van baj?",
+    "problemVideo": "Kép",
+    "problemAudio": "Hang",
+    "problemSubtitles": "Felirat",
+    "problemOther": "Valami más",
+    "reportMessage": "Részletek",
+    "sendReport": "Küldés",
+    "reportSent": "Köszönjük! Az admin meg fogja nézni.",
+    "myReports": "Hibajelentéseim",
+    "reportOpen": "Az adminra vár",
+    "reportResolved": "Megoldva",
+    "reportIgnored": "Változtatás nélkül lezárva",
+    "reportedItemGone": "Ez már nincs meg a könyvtárban."
   },
   "panel": {
     "tabs": {
       "requests": "Kérések",
+      "reports": "Hibák",
       "search": "Kézi keresés",
       "library": "Filmek",
       "profile": "Minőség",
@@ -52,7 +68,8 @@
       "InvalidInput": "Valamelyik megadott érték nem érvényes.",
       "MovieNotFound": "A TMDB nem ismeri ezt a filmet.",
       "RequestNotFound": "Ez a kérés már nem létezik.",
-      "WrongStatus": "A kérés közben továbblépett, ezért ez most nem lehetséges.",
+      "ReportNotFound": "Ez a hibajelentés már nem létezik.",
+      "WrongStatus": "Ez időközben megváltozott, ezért most nem lehetséges.",
       "SiteLoginRequired": "Előbb újra be kell jelentkezni az nCore-ra. Ezt a Beállításoknál teheted meg.",
       "SiteCredentialsMissing": "Előbb add meg az nCore felhasználónevet és jelszót.",
       "SiteLoginRejected": "Az nCore elutasította a belépést: hibás a felhasználónév, a jelszó vagy a 2FA kód.",
@@ -295,7 +312,23 @@
     "watchablePercentHelp": "A film ekkora részének kell letöltődnie, hogy el lehessen kezdeni nézni. Ha üresen hagyod, csak a teljes film nézhető.",
     "readsAhead": "A Jellyfin „Átkódolás visszafogása” és „Szegmensek törlése” beállítása közül legalább az egyik ki van kapcsolva. Nélkülük a Jellyfin messze a néző előtt jár az átalakítással, a még le nem töltött részben, ezért a film szétesik vagy megáll.",
     "turnOnInJellyfin": "Bekapcsolom a Jellyfinben",
-    "turnedOnInJellyfin": "Mindkét beállítás be van kapcsolva a Jellyfinben."
+    "turnedOnInJellyfin": "Mindkét beállítás be van kapcsolva a Jellyfinben.",
+    "openReports": "Nyitott",
+    "closedReports": "Lezárt",
+    "noReports": "Senki sem jelentett hibát.",
+    "reportedBy": "Jelentette:",
+    "problems": {
+      "Video": "Kép",
+      "Audio": "Hang",
+      "Subtitles": "Felirat",
+      "Other": "Valami más"
+    },
+    "reportStatuses": {
+      "Resolved": "Megoldva",
+      "Ignored": "Figyelmen kívül hagyva"
+    },
+    "resolve": "Megoldva",
+    "ignore": "Figyelmen kívül hagyás"
   },
   "discord": {
     "test": "✅ A Hopparr értesítései működnek.",
@@ -312,6 +345,11 @@
     "layoutChanged": "⚠️ {site}: az oldal váratlan választ adott, valószínűleg megváltozott. Amíg ez így van, nem tudok rajta keresni.",
     "libraryBroken": "📁 A letöltéseket nem tudom betenni a könyvtárba: {detail}. Ellenőrizd a csatolt mappákat; addig a kész letöltések várnak.",
     "credentialsRefused": "🔒 {service}: elutasította a Hopparr API kulcsát. Ellenőrizd a beállítását; addig a kérések várnak.",
-    "unreachable": "🔌 {service}: legalább fél órája nem érhető el. Addig a kérések várnak."
+    "unreachable": "🔌 {service}: legalább fél órája nem érhető el. Addig a kérések várnak.",
+    "reported": "🚩 **{title}**: {name} hibát jelentett ({problem}).{message}",
+    "problemVideo": "kép",
+    "problemAudio": "hang",
+    "problemSubtitles": "felirat",
+    "problemOther": "egyéb"
   }
 }

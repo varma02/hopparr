@@ -6,6 +6,7 @@ import { manualSearchSection } from './panel/manualSearch';
 import { navigation, type View } from './panel/navigation';
 import panelCss from './panel/panel.css' with { type: 'text' };
 import { profileSection } from './panel/profile';
+import { reportsSection } from './panel/reports';
 import { requestsSection } from './panel/requests';
 import { settingsSection } from './panel/settings';
 import { type Tab, texts } from './panel/texts';
@@ -13,20 +14,17 @@ import { icon, problemAlert, toasts } from './panel/ui';
 import { usersSection } from './panel/users';
 
 const ICONS: Record<Tab, string> = {
-    requests: 'inbox', search: 'search', library: 'movie', profile: 'high_quality', users: 'group', settings: 'settings',
+    requests: 'inbox', reports: 'flag', search: 'search', library: 'movie', profile: 'high_quality', users: 'group', settings: 'settings',
 };
 
 /** Jellyfin calls this with the panel's page each time it is opened. */
 export default function (page: HTMLElement) {
     const attention = attentionList(() => go({ tab: 'settings' }));
-    // The headings on the tab say the same in words.
-    const count = element('span', 'hp-badge hp-warning hopparrCount hide');
-    count.ariaHidden = 'true';
+    const requestCount = tabCount();
+    const reportCount = tabCount();
     const sections: Record<Tab, Section> = {
-        requests: requestsSection(view => go(view), needAdmin => {
-            count.textContent = `${needAdmin}`;
-            count.classList.toggle('hide', needAdmin === 0);
-        }),
+        requests: requestsSection(view => go(view), requestCount.show),
+        reports: reportsSection(view => go(view), reportCount.show),
         search: manualSearchSection(view => go(view)),
         library: librarySection(view => go(view)),
         profile: profileSection(),
@@ -35,9 +33,10 @@ export default function (page: HTMLElement) {
     };
 
     const tabs = Object.keys(sections) as Tab[];
+    const counts: Partial<Record<Tab, HTMLElement>> = { requests: requestCount.root, reports: reportCount.root };
     let lastSearch: View = { tab: 'search' };
     const buttons = tabs.map(tab => {
-        const created = element('button', 'hp-tab', icon(ICONS[tab]), texts().tabs[tab], ...tab === 'requests' ? [count] : []);
+        const created = element('button', 'hp-tab', icon(ICONS[tab]), texts().tabs[tab], ...counts[tab] ? [counts[tab]] : []);
         created.type = 'button';
         created.addEventListener('click', () => go(tab === 'search' ? lastSearch : { tab }));
         return created;
@@ -64,4 +63,18 @@ export default function (page: HTMLElement) {
         element('nav', 'hp-tabs hopparrTabs', ...buttons),
         ...tabs.map(tab => sections[tab].root),
         toasts);
+}
+
+/** On a tab: how much in it waits for the admin. */
+function tabCount() {
+    const root = element('span', 'hp-badge hp-warning hopparrCount hide');
+    // The headings on the tab say the same in words.
+    root.ariaHidden = 'true';
+    return {
+        root,
+        show: (count: number) => {
+            root.textContent = `${count}`;
+            root.classList.toggle('hide', count === 0);
+        },
+    };
 }

@@ -57,3 +57,13 @@
 @media (max-width: 899px) {
     body:has(.hopparrPage) .MuiToolbar-root > .MuiStack-root > :not(:first-child) { display: none; }
 }
+
+.hopparrReportsTitle { margin: 1.5em 0 0.5em; }
+.hopparrReportForm { padding: 1.5em; }
+.hopparrReportForm h2 { margin-top: 0; padding-inline-end: 1.5em; }
+.hopparrReportForm label { display: block; margin-bottom: 1.2em; }
+.hopparrReportForm label > *, .hopparrSelect > select { display: block; width: 100%; }
+.hopparrReportForm label > * { margin-top: 0.4em; }
+.hopparrSelect { position: relative; }
+.hopparrSelect > .material-icons { position: absolute; top: 50%; inset-inline-end: 0.3em; transform: translateY(-50%); pointer-events: none; }
+.hopparrReportForm textarea { resize: vertical; font: inherit; }

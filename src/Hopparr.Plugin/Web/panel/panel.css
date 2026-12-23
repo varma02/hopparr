@@ -270,3 +270,6 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
     .hopparrLimit > .hopparrLimitNumbers { flex-basis: 100%; margin-top: 0 !important; }
     .hopparrLimit > .hp-avatar ~ .hp-fieldset > select { width: 11rem; }
 }
+
+.hopparrMessage { white-space: pre-line; }
+.hopparrUi .hopparrRowTitle > a { color: inherit; }

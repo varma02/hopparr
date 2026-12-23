@@ -31,6 +31,7 @@ public static class ServerApp
             .AddSingleton(clock)
             .AddSingleton(database)
             .AddSingleton<RequestStore>()
+            .AddSingleton<ReportStore>()
             .AddSingleton(settings)
             .AddSingleton(alertText)
             .AddSingleton<AccountStore>()

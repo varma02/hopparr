@@ -45,6 +45,33 @@ export interface MovieResult {
     refusal?: RefusalReason;
 }
 
+export type ReportProblem = 'Video' | 'Audio' | 'Subtitles' | 'Other';
+export type ReportStatus = 'Open' | 'Resolved' | 'Ignored';
+
+/** As it was when it was reported. */
+export interface ReportedItem {
+    itemId: string;
+    /** Of the movie or the series. */
+    title: string;
+    year: number | null;
+    season: number | null;
+    episode: number | null;
+    episodeTitle: string | null;
+    posterItemId: string;
+    /** Only for a movie, like imdbId. */
+    tmdbId: number | null;
+    imdbId: string | null;
+}
+
+export interface ReportView {
+    id: string;
+    item: ReportedItem;
+    problem: ReportProblem;
+    message: string | null;
+    status: ReportStatus;
+    createdAt: string;
+}
+
 export const searchMovies = (q: string, lang: string) =>
     ApiClient.fetch<MovieResult[]>({ type: 'GET', url: ApiClient.getUrl('Hopparr/Search', { q, lang }), dataType: 'json' });
 
@@ -52,7 +79,7 @@ export const getMovie = (tmdbId: number, lang: string) =>
     ApiClient.fetch<MovieResult>({ type: 'GET', url: ApiClient.getUrl(`Hopparr/Movies/${tmdbId}`, { lang }), dataType: 'json' });
 
 /** The library's items for a movie. */
-export const findInLibrary = ({ tmdbId, imdbId }: RequestView) =>
+export const findInLibrary = ({ tmdbId, imdbId }: Pick<RequestView, 'tmdbId' | 'imdbId'>) =>
     ApiClient.fetch<string[]>({ type: 'GET', url: ApiClient.getUrl(`Hopparr/Library/${tmdbId}`, imdbId ? { imdbId } : {}), dataType: 'json' });
 
 export const getRequests = (lang: string) =>
@@ -76,4 +103,16 @@ export const createRequest = (tmdbId: number, lang: string) =>
         // ApiClient rejects with the response itself.
         if (error instanceof Response && error.status === 409) return error.json() as Promise<RequestRefusal>;
         throw error;
+    });
+
+export const getReports = () =>
+    ApiClient.fetch<ReportView[]>({ type: 'GET', url: ApiClient.getUrl('Hopparr/Reports'), dataType: 'json' });
+
+export const createReport = (itemId: string, problem: ReportProblem, message: string) =>
+    ApiClient.fetch<ReportView>({
+        type: 'POST',
+        url: ApiClient.getUrl('Hopparr/Reports'),
+        dataType: 'json',
+        contentType: 'application/json',
+        data: JSON.stringify({ itemId, problem, message }),
     });

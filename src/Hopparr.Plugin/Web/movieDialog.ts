@@ -1,5 +1,5 @@
 import { findInLibrary, type MovieResult, type RequestView } from './api';
-import { element, poster } from './dom';
+import { closeButton, element, poster } from './dom';
 import { playableAction, requestAction } from './requestStatus';
 import { text } from './texts';
 
@@ -11,11 +11,6 @@ export function openMovieDialog(movie: MovieResult) {
     const { createDialog, open, close } = Dashboard.dialogHelper;
     const dialog = createDialog({ removeOnClose: true, scrollY: true });
     dialog.classList.add('hopparrDialog');
-    const closeButton = element('button', 'hopparrDialogClose', element('span', 'material-icons close'));
-    closeButton.type = 'button';
-    closeButton.setAttribute('is', 'paper-icon-button-light');
-    closeButton.title = closeButton.ariaLabel = text('close');
-    closeButton.addEventListener('click', () => close(dialog));
 
     const goToMovie = async (request: RequestView) => {
         const [itemId] = await findInLibrary(request).catch(() => []);
@@ -29,7 +24,7 @@ export function openMovieDialog(movie: MovieResult) {
         showItem(itemId);
     };
     const { status, choice } = requestAction(movie);
-    dialog.append(closeButton, element('div', 'hopparrDialogContent',
+    dialog.append(closeButton(() => close(dialog)), element('div', 'hopparrDialogContent',
         element('div', 'hopparrDialogPoster', poster(movie.posterUrl)),
         element('div', 'hopparrDialogText',
             element('h2', '', movie.title),

@@ -517,6 +517,105 @@ async function languageSetting() {
     await shot(page, 'desktop-topbar-hu');
 }
 
-const scenarios = { watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
+/** What is wrong with something in the library, from its page to the list of one's own reports. */
+async function reporting() {
+    const page = await login('anna', 'en-US', DESKTOP);
+    const flag = page.locator('#itemDetailPage:not(.hide) .hopparrReport');
+    const report = async (problem, message) => {
+        await flag.click();
+        await dialog(page).getByLabel('What is wrong?').selectOption({ label: problem });
+        if (message) await dialog(page).getByLabel('Details').fill(message);
+        await dialog(page).getByRole('button', { name: 'Send' }).click();
+    };
+    const ids = await page.evaluate(async () => {
+        const { Items } = await ApiClient.getItems(ApiClient.getCurrentUserId(), { Recursive: true, IncludeItemTypes: 'Movie,Series,Season,Episode' });
+        return Object.fromEntries(Items.map(item => [item.Type === 'Movie' ? item.Name.split(' (')[0] : item.Type, item.Id]));
+    });
+
+    await openRequests(page);
+    await page.waitForTimeout(1500);
+    check('no empty list of reports', await page.getByText('My reports').count() === 0);
+    await openItem(page, ids['Winter Sun']);
+    await appears('button on a movie', flag);
+    check('with a name', await flag.getAttribute('title') === 'Report a problem');
+    await shot(page, 'desktop-report-button-en');
+    await flag.click();
+    await dialog(page).getByRole('button', { name: 'Send' }).waitFor();
+    await shot(page, 'desktop-report-dialog-en');
+    await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+    await dialog(page).waitFor({ state: 'detached' });
+
+    await report('Something else');
+    await page.waitForTimeout(500);
+    check('something else needs details', await dialog(page).count() === 1 && await dialog(page).locator('textarea:invalid').count() === 1);
+    await dialog(page).getByLabel('Details').fill('<img src=x onerror="document.title=\'hacked\'"> It ends early');
+    await dialog(page).getByRole('button', { name: 'Send' }).click();
+    await page.waitForFunction(() => window.toasts.some(toast => toast.includes('The admin will look at it'))).then(() => check('a toast says it was sent', true), () => check('a toast says it was sent', false));
+    await dialog(page).waitFor({ state: 'detached' });
+    check('still on the movie', page.url().includes(ids['Winter Sun']), page.url());
+
+    for (const type of ['Series', 'Season', 'Episode']) {
+        await openItem(page, ids[type]);
+        await appears(`button on a ${type}`, flag);
+        check('only one', await flag.count() === 1);
+        await report('Sound');
+        await dialog(page).waitFor({ state: 'detached' });
+    }
+
+    await openRequests(page);
+    await appears('my reports', page.locator('.hopparrReportsTitle').getByText('My reports'));
+    const titles = await page.locator('.hopparrReportsTitle ~ div .hopparrRowTitle').allInnerTexts();
+    check('newest first, with their numbers', /^Long Night · S01E02 · Episode 2\|Long Night · S01\|Long Night( \(\d+\))?\|Winter Sun .*\(2017\)$/.test(titles.join('|')), titles.join('|'));
+    await appears('status', row(page, 'Winter Sun').getByText('Waiting for the admin'));
+    await appears('the message as text', row(page, 'Winter Sun').getByText('It ends early'));
+    check('nothing in it ran', !(await page.title()).includes('hacked') && await row(page, 'Winter Sun').locator('img[src="x"]').count() === 0);
+    await page.waitForTimeout(1000);
+    await shot(page, 'desktop-reports-en');
+
+    const headers = { 'X-Hopparr-Secret': 'stub-secret', 'X-Hopparr-Admin': 'true', 'X-Hopparr-User': ids.Series };
+    const { reports } = await (await page.request.get('http://127.0.0.1:8080/api/admin/reports?closed=0', { headers })).json();
+    const close = (kind, action) => page.request.post(`http://127.0.0.1:8080/api/admin/reports/${reports.find(r => r.report.item.kind === kind).report.id}/${action}`, { headers });
+    const movie = reports.find(r => r.report.item.kind === 'Movie').report.item;
+    check('the plugin fills in the movie', movie.title.startsWith('Winter Sun') && movie.year === 2017 && movie.tmdbId === 1, JSON.stringify(movie));
+    await close('Movie', 'resolve');
+    await close('Series', 'ignore');
+    await openItem(page, ids['Winter Sun']);
+    await openRequests(page);
+    await appears('resolved', row(page, 'Winter Sun').getByText('Resolved'));
+    await appears('ignored', page.locator('.hopparrRow').getByText('Closed without a change'));
+    await row(page, 'Winter Sun').click();
+    await page.waitForURL(url => url.href.replaceAll('-', '').includes(ids['Winter Sun'])).then(() => check('a report leads to its movie', true));
+
+    // What the plugin itself refuses.
+    const refused = await page.evaluate(async itemId => {
+        const headers = { 'Content-Type': 'application/json' };
+        ApiClient.setRequestHeaders(headers);
+        const send = async body => (await fetch(ApiClient.getUrl('Hopparr/Reports'), { method: 'POST', headers, body: JSON.stringify(body) })).status;
+        const { Items } = await ApiClient.getUserViews({}, ApiClient.getCurrentUserId());
+        return [await send({ itemId: '00000000-0000-0000-0000-000000000001', problem: 'Audio' }), await send({ itemId: Items[0].Id, problem: 'Audio' }), await send({ itemId, problem: 'Other' })].join();
+    }, ids['Winter Sun']);
+    check('refuses unknown items, folders and an empty message', refused === '404,404,400', refused);
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+async function reportingPhone() {
+    const page = await login('anna', 'hu-HU', PHONE);
+    await openItem(page, (await itemIds(page))['Winter Sun']);
+    await page.locator('#itemDetailPage:not(.hide) .hopparrReport').tap();
+    await dialog(page).getByLabel('Mivel van baj?').selectOption({ label: 'Felirat' });
+    await dialog(page).getByLabel('Részletek').fill('Két másodperccel késik.');
+    await shot(page, 'phone-report-dialog-hu');
+    await dialog(page).getByRole('button', { name: 'Küldés' }).tap();
+    await dialog(page).waitFor({ state: 'detached' });
+    await shot(page, 'phone-report-button-hu');
+    await openRequests(page);
+    await appears('hu: my reports', row(page, 'Winter Sun').getByText('Felirat · Két másodperccel késik.'));
+    await appears('hu: status', row(page, 'Winter Sun').getByText('Az adminra vár'));
+    check('fits the screen', await page.evaluate(() => document.documentElement.scrollWidth) <= 390);
+    await shot(page, 'phone-reports-hu');
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+const scenarios = { reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
 await scenarios[process.argv[2]]();
 await finish();

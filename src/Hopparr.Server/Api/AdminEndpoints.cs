@@ -51,6 +51,13 @@ public static class AdminEndpoints
             Guid id, StopDownload body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
             await views.ShowToAdminAsync(await service.StopAsync(id, body.DeleteFiles), lang, caller, ct));
 
+        admin.MapGet("/reports", (int closed, ReportStore reports) =>
+            closed < 0 ? throw new ApiException(ErrorCode.InvalidInput) : reports.GetNewest(closed));
+
+        admin.MapPost("/reports/{id:guid}/resolve", (Guid id, ReportStore reports) => Close(id, ReportStatus.Resolved, reports));
+
+        admin.MapPost("/reports/{id:guid}/ignore", (Guid id, ReportStore reports) => Close(id, ReportStatus.Ignored, reports));
+
         admin.MapGet("/movies", async (string q, Language lang, RequestService service, CancellationToken ct) =>
             string.IsNullOrWhiteSpace(q)
                 ? throw new ApiException(ErrorCode.InvalidInput)
@@ -142,6 +149,13 @@ public static class AdminEndpoints
         movies.MapPost("/{itemId:guid}/versions/{versionId:guid}/deletion", (
             Guid itemId, Guid versionId, DeleteLibraryFile body, LibraryService library, CancellationToken ct) =>
             library.DeleteAsync(itemId, versionId, body, ct));
+    }
+
+    private static AdminReportView Close(Guid id, ReportStatus status, ReportStore reports)
+    {
+        var isClosed = reports.TryClose(id, status);
+        var report = reports.Find(id) ?? throw new ApiException(ErrorCode.ReportNotFound);
+        return isClosed ? report : throw new ApiException(ErrorCode.WrongStatus);
     }
 
     private static ReleaseView Show(FoundRelease found, ITorrentSite site)

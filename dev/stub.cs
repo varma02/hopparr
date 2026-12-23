@@ -83,6 +83,7 @@ Seed(20, "kata", 2, request => request.DenialReason = "Not for children");
 Seed(22, "bence", 0, request => request.TorrentName = "The.Long.Reel.2011.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H265.HUN.ENG-EXAMPLE");
 
 var settings = ServerSettings.Default;
+var reports = new List<(ReportView Report, string User)>();
 var limits = new ConcurrentDictionary<Guid, UserLimit>();
 var site = new SiteView("ncore", SiteStatus.LoginRequired, null);
 var discord = new DiscordView(false);
@@ -186,6 +187,15 @@ app.MapGet("/api/downloads", (string lang, HttpContext context) =>
 app.MapGet("/api/requests/{id:guid}", (Guid id, string lang, HttpContext context) =>
     requests.TryGetValue(id, out var request) ? Results.Ok(View(request, lang, User(context))) : Results.NotFound());
 
+app.MapGet("/api/reports", (HttpContext context) => reports.Where(r => r.User == User(context)).Select(r => r.Report).Reverse());
+app.MapPost("/api/reports", (CreateReport body, HttpContext context) =>
+{
+    if (body.Problem == ReportProblem.Other && string.IsNullOrWhiteSpace(body.Message)) return Error(400, ErrorCode.InvalidInput);
+    var report = new ReportView(Guid.NewGuid(), body.Item, body.Problem, string.IsNullOrWhiteSpace(body.Message) ? null : body.Message, ReportStatus.Open, DateTimeOffset.UtcNow);
+    reports.Add((report, User(context)));
+    return Results.Ok(report);
+});
+
 var admin = app.MapGroup("/api/admin").AddEndpointFilter(async (context, next) =>
     context.HttpContext.Request.Headers[HopparrHeaders.IsAdmin] == "true" ? await next(context) : Results.StatusCode(403));
 admin.MapGet("/requests", (string lang, int finished) =>
@@ -225,6 +235,24 @@ admin.MapPost("/requests/{id:guid}/{action:regex(^(approve|deny|allow|pause|resu
     }
     return Results.Ok(AdminView(request, lang));
 });
+AdminReportView ShowReport((ReportView Report, string User) r) => new(r.Report, new Requester(Guid.Parse(r.User), "anna"));
+admin.MapGet("/reports", (int closed) =>
+{
+    var others = reports.Where(r => r.Report.Status != ReportStatus.Open).Reverse().ToList();
+    return new AdminReports([.. reports.Where(r => r.Report.Status == ReportStatus.Open).Concat(others.Take(closed)).OrderByDescending(r => r.Report.CreatedAt).Select(ShowReport)], others.Count > closed);
+});
+admin.MapPost("/reports/{id:guid}/{action:regex(^(resolve|ignore)$)}", (Guid id, string action) =>
+{
+    var i = reports.FindIndex(r => r.Report.Id == id);
+    if (i < 0) return Error(404, ErrorCode.ReportNotFound);
+    if (reports[i].Report.Status != ReportStatus.Open) return Error(409, ErrorCode.WrongStatus);
+    reports[i] = (reports[i].Report with { Status = action == "resolve" ? ReportStatus.Resolved : ReportStatus.Ignored }, reports[i].User);
+    return Results.Ok(ShowReport(reports[i]));
+});
+// Closed ones, of a movie that is no longer there.
+app.MapPost("/stub/reports/{count:int}", (int count) => reports.InsertRange(0, Enumerable.Range(1, count).Select(n => (new ReportView(Guid.NewGuid(),
+    new ReportedItem(Guid.NewGuid(), ReportedKind.Movie, $"Old Movie {n:000}", 1900 + n, null, null, null, Guid.NewGuid(), null, null), ReportProblem.Audio, null,
+    ReportStatus.Resolved, DateTimeOffset.UtcNow.AddDays(n - count - 1)), Guid.Empty.ToString()))));
 admin.MapGet("/movies", (string q, string lang) => movies
     .Concat(libraryMovies.Where(movie => movie.TmdbId is { } id && movies.All(known => known.TmdbId != id)).Select(movie => Find(movie.TmdbId!.Value)!))
     .Where(movie => movie.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || movie.OriginalTitle.Contains(q, StringComparison.OrdinalIgnoreCase) || movie.ImdbId == q)

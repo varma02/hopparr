@@ -262,9 +262,22 @@ expect 'the other version is still there' "$(versions 'Fifth Road')" "[[720,\"$f
 sleep 2
 expect 'the files of the torrent are gone' "$(on_disk 'ls -d /downloads/Old.Pack 2> /dev/null || true')" ''
 
+say '== q. report a problem'
+item="$(in_jellyfin 3 | jq -r .Id)"
+report() { curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: $anna" -H 'Content-Type: application/json' -d "$1" "$server/Hopparr/Reports"; }
+expect 'it is sent' "$(report "{\"itemId\":\"$item\",\"problem\":\"Audio\",\"message\":\"Csak *angol*\"}")" 200
+expect 'not for something unknown' "$(report '{"itemId":"7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11","problem":"Audio"}')" 404
+expect 'the admin sees who reported what' "$(admin GET 'reports?closed=50' | jq -c '.reports[] | [.report.item.imdbId, .report.problem, .report.message, .report.status, .reporter.userName]')" '["tt0000003","Audio","Csak *angol*","Open","anna"]'
+sleep 7
+expect 'Discord says so' "$(discord | grep -c 'anna hibát jelentett (hang)')" 1
+id="$(admin GET 'reports?closed=50' | jq -r '.reports[0].report.id')"
+expect 'resolved' "$(admin POST "reports/$id/resolve" | jq -r .report.status)" Resolved
+expect 'the user sees that' "$(get "$anna" Hopparr/Reports | jq -c '[.[].status]')" '["Resolved"]'
+expect 'and nobody else' "$(get "$bela" Hopparr/Reports)" '[]'
+
 say '== Discord got'
 discord
-expect 'only the three messages that needed the admin' "$(discord | wc -l)" 3
+expect 'only the four messages that needed the admin' "$(podman logs hopparr-e2e-hopparr 2>&1 | grep -c '^DISCORD ')" 4
 say '== Jellyfin has'
 get "$anna" 'Items?recursive=true&includeItemTypes=Movie&fields=ProviderIds,DateCreated' | jq -c '.Items[] | [.Name, .ProviderIds.Imdb]'
 say 'All passed'

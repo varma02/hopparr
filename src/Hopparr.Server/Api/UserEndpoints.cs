@@ -1,3 +1,4 @@
+using Hopparr.Server.Jellyfin;
 using Hopparr.Server.Movies;
 using Hopparr.Server.Requests;
 using Hopparr.Server.Storage;
@@ -6,6 +7,8 @@ namespace Hopparr.Server.Api;
 
 public static class UserEndpoints
 {
+    private const int MaxMessageLength = 1000;
+
     public static void MapUserEndpoints(this IEndpointRouteBuilder api)
     {
         api.MapGet("/search", async (
@@ -40,6 +43,18 @@ public static class UserEndpoints
         api.MapGet("/requests/{id:guid}", async (
             Guid id, Language lang, Caller caller, RequestStore requests, RequestViews views, CancellationToken ct) =>
             await views.ShowAsync(requests.Find(id) ?? throw new ApiException(ErrorCode.RequestNotFound), lang, caller, ct));
+
+        api.MapPost("/reports", async (
+            CreateReport body, Caller caller, ReportStore reports, JellyfinClient jellyfin, TimeProvider clock, CancellationToken ct) =>
+        {
+            var message = string.IsNullOrWhiteSpace(body.Message) ? null : body.Message.Trim();
+            if (message is null ? body.Problem == ReportProblem.Other : message.Length > MaxMessageLength) throw new ApiException(ErrorCode.InvalidInput);
+            var report = new ReportView(Guid.NewGuid(), body.Item, body.Problem, message, ReportStatus.Open, clock.GetUtcNow());
+            reports.Add(new AdminReportView(report, new Requester(caller.UserId, await jellyfin.GetUserNameAsync(caller.UserId, ct))));
+            return report;
+        });
+
+        api.MapGet("/reports", (Caller caller, ReportStore reports) => reports.GetByUser(caller.UserId));
     }
 
     private static MovieResult Show(MovieHit hit, Movie movie, RequestView? request) =>

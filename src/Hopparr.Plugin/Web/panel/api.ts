@@ -1,4 +1,4 @@
-import type { RefusalReason, RequestView } from '../api';
+import type { RefusalReason, ReportView, RequestView } from '../api';
 import { language } from '../texts';
 import { texts } from './texts';
 
@@ -29,6 +29,18 @@ export interface AdminRequestView {
     sizeBytes: number | null;
     /** Another version of a movie that is in the library or downloading already. */
     isExtra: boolean;
+}
+
+/** Newest first: all that are open, and as many closed ones as were asked for. */
+export interface AdminReports {
+    reports: AdminReportView[];
+    /** Whether there are more closed ones. */
+    hasMore: boolean;
+}
+
+export interface AdminReportView {
+    report: ReportView;
+    reporter: { userName: string };
 }
 
 export type RejectionReason =
@@ -214,7 +226,7 @@ export interface DeletionResult {
 }
 
 export type ErrorCode =
-    'InvalidInput' | 'MovieNotFound' | 'RequestNotFound' | 'WrongStatus' | 'SiteLoginRequired' | 'SiteCredentialsMissing'
+    'InvalidInput' | 'MovieNotFound' | 'RequestNotFound' | 'ReportNotFound' | 'WrongStatus' | 'SiteLoginRequired' | 'SiteCredentialsMissing'
     | 'SiteLoginRejected' | 'SiteLayoutChanged' | 'DiscordWebhookMissing' | 'LibraryFileUntouchable' | 'LibraryChanged'
     | 'LibraryNotWritable' | 'ServiceUnavailable';
 

@@ -1,6 +1,7 @@
 import { findInLibrary, getMovie, type RequestView } from './api';
 import { element, poster, progressBar } from './dom';
 import { openMovieDialog, showItem } from './movieDialog';
+import { reportsSection } from './reports';
 import { keepUpdated, own, refreshRequests } from './requests';
 import { isPlayable, requestStatus } from './requestStatus';
 import { language, text } from './texts';
@@ -12,9 +13,11 @@ export function showRequestsPage(fallbackPage: HTMLElement) {
     fallbackPage.dataset.title = text('myRequests');
     fallbackPage.classList.add('hopparrPage');
     const list = element('div', 'itemsContainer vertical-list');
+    const reports = element('div', '');
     fallbackPage.append(element('div', 'hopparrRequests padded-left padded-right padded-bottom-page',
         element('h1', '', text('myRequests')),
-        list));
+        list,
+        reports));
 
     // Rows stay while the list is the same, so that posters don't reload and clicks are not swallowed.
     const rows = new Map<string, HTMLElement>();
@@ -34,6 +37,8 @@ export function showRequestsPage(fallbackPage: HTMLElement) {
     };
     // Drawn only after the first answer: until then the list may belong to whoever was logged in before.
     void refreshRequests().then(() => keepUpdated(list, draw));
+    // Without an answer, the list above says that Hopparr isn't available.
+    void reportsSection().then(section => reports.replaceChildren(...section), () => {});
 }
 
 function requestRow(first: RequestView) {

@@ -11,8 +11,9 @@ public enum ErrorCode
     InvalidInput,
     MovieNotFound,
     RequestNotFound,
+    ReportNotFound,
 
-    /// <summary>The request's current status does not allow this action.</summary>
+    /// <summary>The current status of the request or report does not allow this action.</summary>
     WrongStatus,
     SiteLoginRequired,
 

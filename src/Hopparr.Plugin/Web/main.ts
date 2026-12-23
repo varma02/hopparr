@@ -1,6 +1,7 @@
 import css from './hopparr.css' with { type: 'text' };
 import { showDownloadNotice } from './downloadNotice';
 import { keepMenuEntry } from './menu';
+import { showReportButton } from './reports';
 import { startPolling } from './requests';
 import { REQUESTS_ROUTE, showRequestsPage } from './requestsPage';
 import { searchIfChanged, showSearchSection } from './search';
@@ -17,7 +18,9 @@ document.addEventListener('viewbeforeshow', event => {
 });
 document.addEventListener('viewshow', event => {
     const page = event.target as HTMLElement;
-    if (page.id === 'itemDetailPage') void showDownloadNotice(page);
+    if (page.id !== 'itemDetailPage') return;
+    void showDownloadNotice(page);
+    void showReportButton(page);
 });
 document.addEventListener('input', searchIfChanged);
 window.addEventListener('popstate', searchIfChanged);

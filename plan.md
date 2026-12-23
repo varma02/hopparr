@@ -19,7 +19,7 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 2. On Request, limits are checked. Within the limit, the nCore search starts at once and the user sees a spinner.
 3. Within 5 seconds they see "Downloading" with an ETA, or "Logged, this may take longer". After 5 seconds it shows "Requested" and the search continues in the background.
 4. If nothing fits, you get one Discord alert and Hopparr keeps rechecking on an adjustable schedule.
-   - Everything that needs you is sent to Discord once: approvals, movies not found, failures, a new nCore login, and problems with a service or folder.
+   - Everything that needs you is sent to Discord once: approvals, movies not found, failures, reported problems, a new nCore login, and problems with a service or folder.
 5. You open the admin panel, run a manual search, see every release with the reason it was rejected, and pick one.
 6. When the download finishes, Hopparr symlinks it into the library, asks Jellyfin to scan that folder and tells the user inside Jellyfin.
    - `/downloads` and `/media` are mounted at the same paths in qBittorrent, Jellyfin and Hopparr, so the links work in all of them. Movies go to `/media/movies`.
@@ -51,6 +51,7 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 - When a release cannot be found by IMDb ID or title, the admin can search nCore with other words, or assign any video in qBittorrent to the movie.
 - Search leaves out what TMDB marks as adult, and obscure films with its keyword "softcore" (fewer than 50 votes). Wider keywords would hide films such as Taxi Driver. An IMDb ID finds every movie.
 - When a movie is already requested, others can join with "Kérem én is". It then appears in their "My requests" too, and they are told when it is ready. Joining doesn't count towards their limit.
+- Users can report a problem (picture, sound, subtitles or something else) from the page of any movie, series, season or episode in the library. The admin resolves or ignores the report in the panel, and the user sees the outcome under "My requests".
 - Existing movies are listed from Jellyfin, so no Radarr import is needed. You can search for other releases of them, remove a version or delete them manually; Hopparr never acts on them by itself.
 
 ## Coding standards

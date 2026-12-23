@@ -11,6 +11,22 @@ export interface Section {
     open(view: View): void;
 }
 
+const POLL = 5_000;
+
+/** @returns What opens the section: it refreshes now, and again and again for as long as the section is on screen. */
+export function whileShown(root: HTMLElement, refresh: () => Promise<void>) {
+    let timer: number | undefined;
+    return () => {
+        void refresh();
+        clearInterval(timer);
+        timer = window.setInterval(() => {
+            if (!root.isConnected) clearInterval(timer);
+            // Without a layout box, another tab or page is shown.
+            else if (!document.hidden && root.offsetParent) void refresh();
+        }, POLL);
+    };
+}
+
 /** A section that is loaded once and then kept, with whatever was typed into it. If loading fails, opening it tries again. */
 export function loadedSection(load: () => Promise<Node[]>) {
     const root = element('div', 'hopparrStack');

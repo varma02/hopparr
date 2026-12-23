@@ -47,6 +47,9 @@ Users can start watching a movie when 30% of it is downloaded. You can change th
 
 For this, Jellyfin's options "Throttle Transcodes" and "Delete segments" (Dashboard > Playback > Transcoding) should be on. Both are off in a new Jellyfin. The same card in the panel tells you when they are off, and can turn them on.
 
+## Problem reports
+The flag button on the page of a movie, series, season or episode reports a problem with it. The report goes to Discord and to the panel's Problems tab, where an admin resolves or ignores it. The user sees the outcome under "My requests".
+
 ## Build and test
 Nothing needs the .NET SDK on your machine; it runs in a container.
 
