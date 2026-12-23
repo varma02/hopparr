@@ -3,7 +3,7 @@ import { card } from './card';
 import { element } from './dom';
 import { openMovieDialog, subtitle } from './movieDialog';
 import { refreshRequests } from './requests';
-import { requestAction, spinner } from './requestStatus';
+import { briefStatus, requestAction, spinner } from './requestStatus';
 import { language, text } from './texts';
 
 /** The same delay as Jellyfin's own search. */
@@ -64,7 +64,7 @@ function results(movies: MovieResult[]) {
 
 function movieCard(movie: MovieResult) {
     const onOpen = () => openMovieDialog(movie);
-    const { status, choice } = requestAction(movie, onOpen);
+    const { status, choice } = requestAction(movie, briefStatus, onOpen);
     status.classList.add('cardText', 'cardTextCentered');
     return card({ title: movie.title, subtitle: subtitle(movie), posterUrl: movie.posterUrl, onOpen, overlay: choice, status });
 }

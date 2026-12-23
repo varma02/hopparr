@@ -24,6 +24,8 @@ function merge<T>(english: T, translation: unknown): T {
 /** Puts values in the places marked {name}. */
 export const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (_, name: string) => values[name]!);
 
+export const percent = (share: number) => new Intl.NumberFormat(language(), { style: 'percent' }).format(share);
+
 const userTexts = translated(readTranslations('user'));
 
 export const text = (key: keyof ReturnType<typeof userTexts>) => userTexts()[key];

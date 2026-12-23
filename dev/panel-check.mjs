@@ -1,8 +1,8 @@
 // Checks the admin panel against the test server from dev/test-server.sh, like browser-check.mjs. Run one scenario at a time:
 //   podman run --rm --pod hopparr-plugin-test --security-opt label=disable -v "$PWD/dev/.run/node:/n" -v "$PWD/dev:/d" \
 //     mcr.microsoft.com/playwright:v1.66.1-noble node /d/panel-check.mjs desktopEnglish
-// desktopEnglish, phoneHungarian, requests, manualImport, backAndForward, movies and moviesPhone each need a freshly started stub; containerDown
-// needs it stopped.
+// desktopEnglish, phoneHungarian, requests, longRequests, movieHeader, manualImport, backAndForward, movies, longMovies and moviesPhone each need a
+// freshly started stub; containerDown needs it stopped.
 import { api, appears, BASE, check, DESKTOP, finish, login, PHONE, recordToasts, shot } from './browser.mjs';
 
 const STUB = 'http://127.0.0.1:8080/stub';
@@ -19,10 +19,12 @@ const banner = (page, text) => page.locator('#hopparrPanel .hopparrAttention').f
 const modal = page => page.locator('.hp-modal.opened');
 const openTab = (page, name) => page.locator('.hopparrTabs').getByRole('button', { name, exact: true }).click();
 
-/** The first of the tab's search forms: a movie's releases have a second one. */
+/** From a movie in the manual search. */
+const toMovieSearch = (page, label = 'Back to the movie search') => button(visible(page, '.hopparrMovieHeader'), label).click();
+
 async function find(page, title, label = 'Movie title or IMDb ID', submit = 'Search') {
     await field(page, label).fill(title);
-    await button(visible(page, '.hopparrSearchForm').first(), submit).click();
+    await button(visible(page, '.hopparrSearchForm'), submit).click();
 }
 
 async function openPanel(page) {
@@ -49,7 +51,7 @@ async function desktopEnglish() {
     check('those that need the admin come first', order.join() === 'Needs you,In progress,Denied movies,Finished', order.join());
     check('the tab counts them', await visible(page, '.hopparrCount').innerText() === '5');
     await appears('failure in plain words', row(page, 'Last Tram Home').getByText('not mounted at the same path'));
-    await appears('ETA', row(page, 'Nine Bridges').getByText(/Time left: .*minutes?/));
+    await appears('when it can be watched', row(page, 'Nine Bridges').getByText(/^Can be watched in about .*(minutes?|hours?)$/));
     await shot(page, 'panel-requests-en');
 
     await page.request.post(`${STUB}/site/LayoutChanged`);
@@ -62,22 +64,45 @@ async function desktopEnglish() {
     await button(row(page, 'The Silent Quay'), 'Search manually').click();
     await appears('manual search without a login says so', visible(page, 'p').getByText('nCore needs a new login first'));
     await banner(page, 'user name').click();
-    await appears('attention opens the settings', formOf(page, 'nCore login'));
-    await button(formOf(page, 'nCore login'), 'Log in').click();
-    await toast(page, 'login before credentials', 'Save the nCore user name and password first');
-    await field(page, 'User name').fill('tester');
-    await field(page, 'Password').fill(PASSWORD);
-    await button(formOf(page, 'nCore'), 'Save').click();
-    await toast(page, 'credentials saved', 'Saved.');
-    check('password field is emptied', await field(page, 'Password').inputValue() === '');
-    check('password is never returned', !(await api(page, 'Hopparr/Admin/site')).body.includes(PASSWORD));
+    await appears('attention opens the settings', formOf(page, 'nCore'));
+    const site = formOf(page, 'nCore');
+    const [userName, password, code] = ['User name', 'Password', '2FA code (optional)'].map(label => field(page, label));
+    const calls = [];
+    page.on('request', request => { if (request.method() !== 'GET' && request.url().includes('/site/')) calls.push(`${request.url().match(/site\/\w+/)[0]} ${request.postData()}`); });
+    const logIn = async (name, expected) => {
+        calls.length = 0;
+        await button(site, 'Log in').click();
+        await toast(page, name, expected);
+    };
+    check('one card with one button', await visible(page, 'h2').getByText('nCore').count() === 1 && await site.getByRole('button').count() === 1);
+    const usesSaved = site.getByText('log in with the saved password').and(page.locator(':visible'));
+    check('the first time a password is needed', await password.evaluate(node => node.required) && await usesSaved.count() === 0);
+    await userName.fill('tester');
+    await button(site, 'Log in').click();
+    await page.waitForTimeout(500);
+    check('nothing is sent without it', calls.length === 0, calls.join());
+    await password.fill(PASSWORD);
+    await code.fill('111111');
+    await logIn('wrong code', 'nCore refused the login');
+    check('saved, then logged in', calls.join() === `site/credentials {"userName":"tester","password":"${PASSWORD}"},site/login {"twoFactorCode":"111111"}`, calls.join());
+    check('what was typed stays, except for the code', await userName.inputValue() === 'tester' && await password.inputValue() === PASSWORD && await code.inputValue() === '');
+    await appears('the status is up to date', site.getByText('nCore needs a new login'));
     await appears('attention: login needed', banner(page, 'nCore needs a new login'));
-    await field(page, '2FA code').fill('111111');
-    await button(formOf(page, 'nCore login'), 'Log in').click();
-    await toast(page, 'wrong code', 'nCore refused the login');
-    await field(page, '2FA code').fill('123456');
-    await button(formOf(page, 'nCore login'), 'Log in').click();
-    await toast(page, 'logged in', 'Logged in to nCore');
+    check('password is never returned', !(await api(page, 'Hopparr/Admin/site')).body.includes(PASSWORD));
+    await password.fill('');
+    check('now the saved password will do', await usesSaved.count() === 1);
+    await shot(page, 'panel-settings-ncore-en');
+    await userName.fill('somebody');
+    check('but not for another user', await password.evaluate(node => node.required) && await usesSaved.count() === 0);
+    await userName.fill('tester');
+    await logIn('without the code', 'nCore refused the login');
+    check('no code is sent as none', calls.join() === 'site/login {"twoFactorCode":null}', calls.join());
+    await code.fill('123456');
+    await logIn('logged in with the saved password', 'Logged in to nCore');
+    check('which is not sent again', calls.join() === 'site/login {"twoFactorCode":"123456"}', calls.join());
+    await password.fill('without-2fa');
+    await logIn('an account without 2FA', 'Logged in to nCore');
+    check('password field is emptied', await password.inputValue() === '');
     await banner(page, 'nCore').waitFor({ state: 'detached' }).then(() => check('attention is gone', true));
     check('no test message without a webhook', await button(formOf(page, 'Discord'), 'Send a test message').isDisabled());
     await field(page, 'Webhook address').fill('https://example.com/hook');
@@ -88,13 +113,16 @@ async function desktopEnglish() {
     await toast(page, 'webhook saved', 'Saved.');
     await button(formOf(page, 'Discord'), 'Send a test message').click();
     await toast(page, 'test message', 'Test message sent');
+    const language = field(page, 'Language of the messages');
+    const alertLanguage = async () => JSON.parse((await api(page, 'Hopparr/Admin/settings')).body).alertLanguage;
+    check('messages are Hungarian at first', await language.inputValue() === 'hu');
+    await language.selectOption('en');
+    await page.waitForTimeout(1000);
+    check('nothing is saved without the button', await alertLanguage() === 'hu' && await page.evaluate(() => window.toasts.length) === 0);
     await button(formOf(page, 'Discord'), 'Save').click();
-    check('an empty webhook is not sent', JSON.parse((await api(page, 'Hopparr/Admin/discord')).body).isWebhookSet);
-    check('messages are Hungarian at first', await field(page, 'Language of the messages').inputValue() === 'hu');
-    await page.evaluate(() => { window.toasts.length = 0; });
-    await field(page, 'Language of the messages').selectOption('en');
-    await toast(page, 'message language saved at once', 'Saved.');
-    check('and stored', JSON.parse((await api(page, 'Hopparr/Admin/settings')).body).alertLanguage === 'en');
+    await toast(page, 'message language saved without a webhook', 'Saved.');
+    check('and stored', await alertLanguage() === 'en');
+    check('the webhook stays', JSON.parse((await api(page, 'Hopparr/Admin/discord')).body).isWebhookSet);
     await field(page, 'Search again after this many hours').fill('12');
     await button(formOf(page, 'Automatic search'), 'Save').click();
     await toast(page, 'retry interval saved', 'Saved.');
@@ -227,6 +255,7 @@ async function desktopEnglish() {
     await release(page, 'REMUX').waitFor();
     await appears('the downloading release says so', release(page, 'REMUX').getByText('Downloading', { exact: true }));
     check('and can\'t be downloaded again', await button(release(page, 'REMUX'), 'Download').isDisabled());
+    await toMovieSearch(page);
     await find(page, 'nothing like it');
     await appears('no such movie', visible(page, 'p').getByText('No movie has this title'));
     await find(page, 'tt0000002');
@@ -246,7 +275,7 @@ async function desktopEnglish() {
     check('nothing typed yet, the title as an example', await words.inputValue() === '' && await words.getAttribute('placeholder') === 'Winterland');
     const searchWords = async typed => {
         await words.fill(typed);
-        await button(visible(page, '.hopparrSearchForm').last(), 'Search').click();
+        await button(visible(page, '.hopparrSearchForm'), 'Search').click();
     };
     await searchWords('nothing');
     await appears('nothing with these words', visible(page, 'p').getByText('no release with these words'));
@@ -257,8 +286,10 @@ async function desktopEnglish() {
 
     // A slow answer for one movie must not replace what was looked for since.
     await openTab(page, 'Manual search');
+    await toMovieSearch(page);
     await find(page, 'harbor');
     await found(page, 'Winter Harbor').click();
+    await toMovieSearch(page);
     await find(page, 'queen');
     await found(page, 'Queen of Winter').waitFor();
     await page.waitForTimeout(2500);
@@ -347,6 +378,7 @@ async function phoneHungarian() {
     await appears('upload date', visible(page, '.hopparrRelease').first().getByText('Feltöltve: 2024. márc. 5.', { exact: true }));
     await release(page, 'CAM').scrollIntoViewIfNeeded();
     await fits('releases-rejected');
+    await toMovieSearch(page, 'Vissza a filmkereséshez');
     await find(page, 'nyár', 'Film címe vagy IMDb-azonosítója', 'Keresés');
     await found(page, 'Régi nyár').waitFor();
     await fits('cards');
@@ -380,15 +412,29 @@ async function requests() {
 
     const bridges = row(page, 'Nine Bridges');
     await bridges.waitFor();
-    check('what a download offers', await names('Nine Bridges') === 'Pause,Search manually,Stop', await names('Nine Bridges'));
+    const reel = row(page, 'The Long Reel');
+    check('size as a badge', (await reel.locator('.hp-badge').allInnerTexts()).join() === 'Downloading,17.4 GiB', (await reel.locator('.hp-badge').allInnerTexts()).join());
+    await appears('when it can be watched, and the whole download', reel.getByText('Can be watched in about 26 minutes · Download time left: 1 hour 30 minutes', { exact: true }));
+    await appears('one that can be watched', row(page, 'Slow River').getByText(/^Can be watched already · Download time left: /));
+    const [bar, percent] = [await reel.locator('.hp-progress').boundingBox(), await reel.getByText('12%', { exact: true }).boundingBox()];
+    check('percentage at the end of the bar', percent.x > bar.x + bar.width && Math.abs(percent.y + percent.height / 2 - bar.y - bar.height / 2) < 3, JSON.stringify([bar, percent]));
+    const [manually, pause, stop] = await Promise.all(['Search manually', 'Pause', 'Stop'].map(name => button(reel, name).boundingBox()));
+    check('pause and stop below the search, in one column', pause.y >= manually.y + manually.height && pause.y === stop.y && Math.abs(pause.x - manually.x) < 1
+        && Math.abs(stop.x + stop.width - manually.x - manually.width) < 1 && Math.abs(pause.width - stop.width) < 1, JSON.stringify([manually, pause, stop]));
+    await reel.scrollIntoViewIfNeeded();
+    await shot(page, 'panel-in-progress-en');
+    check('what a download offers', await names('Nine Bridges') === 'Search manually,Pause,Stop', await names('Nine Bridges'));
     await button(bridges, 'Pause').click();
     await appears('paused has its own badge', bridges.getByText('Paused', { exact: true }));
-    check('in place of the other, without time left', await bridges.getByText(/Downloading|Time left/).count() === 0);
-    check('and can be resumed', await names('Nine Bridges') === 'Resume,Search manually,Stop');
+    check('in place of the other, without time left', await bridges.getByText(/Downloading|time left|Can be watched in/).count() === 0);
+    check('and can be resumed', await names('Nine Bridges') === 'Search manually,Resume,Stop');
     await button(bridges, 'Resume').click();
     await appears('resumed', bridges.getByText('Downloading', { exact: true }));
     await button(bridges, 'Stop').click();
-    await appears('stopping says what is lost', modal(page).getByText('What was downloaded so far is deleted. The request then waits for you'));
+    await appears('stopping says what happens', modal(page).getByText('The torrent is removed from qBittorrent. The request then waits for you'));
+    const deleteFiles = modal(page).getByLabel('Also delete torrent files');
+    check('the files go too by default', await deleteFiles.isChecked());
+    await appears('and what keeping them is good for', modal(page).getByText('If you keep them, the same release later continues'));
     await shot(page, 'panel-stop-en');
     await button(modal(page), 'Cancel').click();
     await modal(page).waitFor({ state: 'detached' });
@@ -396,7 +442,14 @@ async function requests() {
     await button(bridges, 'Stop').click();
     await button(modal(page), 'Stop').click();
     await appears('stopped', bridges.getByText('Stopped', { exact: true }));
-    check('it needs the admin', await group('Nine Bridges') === 'Needs you' && await visible(page, '.hopparrCount').innerText() === '6');
+    await button(reel, 'Stop').click();
+    await modal(page).getByText('Also delete torrent files').click();
+    await shot(page, 'panel-stop-keep-en');
+    await button(modal(page), 'Stop').click();
+    await reel.getByText('Stopped', { exact: true }).waitFor();
+    const stops = JSON.stringify(await (await page.request.get(`${STUB}/stops`)).json());
+    check('the files were deleted once and kept once', stops === '[{"deleteFiles":true},{"deleteFiles":false}]', stops);
+    check('it needs the admin', await group('Nine Bridges') === 'Needs you' && await visible(page, '.hopparrCount').innerText() === '7');
     check('who can do three things', await names('Nine Bridges') === 'Search again,Search manually,Deny', await names('Nine Bridges'));
     await button(bridges, 'Search again').click();
     await appears('searching again', bridges.getByText(/^(Searching|Downloading)$/));
@@ -561,8 +614,11 @@ async function movies() {
     await page.request.post(`${STUB}/site/Ok`);
     await openTab(page, 'Movies');
     await appears('list', movie(page, 'A Plain Link (2019)'));
-    check('50 on the first page', await visible(page, '.hopparrLibraryMovie').count() === 50);
-    await appears('position in the list', visible(page, '.hopparrPager').getByText('1–50 / 133'));
+    const resolution = title => movie(page, title).locator('.hp-badge').first().innerText();
+    check('resolution as releases are named', await resolution('Locked Door') === '720p' && await resolution('Home Recording') === 'SD');
+    const middles = await movie(page, 'A Plain Link').locator('.hopparrRowTitle, .hp-badge').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(box => box.y + box.height / 2));
+    check('badges on the line of the title', middles.length === 3 && Math.max(...middles) - Math.min(...middles) < 3, middles.join());
+    check('several versions have their own', await movie(page, 'Two Cuts').locator('.hopparrVersion .hp-badge').count() === 4 && await movie(page, 'Two Cuts').locator('.hopparrTitleRow .hp-badge').count() === 0);
     for (const fact of ['1080p', '9 GiB', 'Audio: Hungarian, English', 'Subtitles: Hungarian', 'Link to a download'])
         await appears(`fact: ${fact}`, movie(page, 'A Plain Link').getByText(fact, { exact: true }));
     await appears('path', movie(page, 'A Plain Link').getByText('/media/movies/A Plain Link (2019)/A Plain Link (2019).mkv'));
@@ -575,14 +631,7 @@ async function movies() {
     check('hostile title and path stay text', await page.title() !== 'hacked' && await visible(page, '.hopparrLibraryMovie').locator('img[src="x"], b, i').count() === 0
         && await movie(page, '<b>bold</b>').getByText('<i>x</i>').count() === 1);
     await shot(page, 'panel-movies-en');
-    await button(visible(page, '.hopparrPager'), 'Next').click();
-    await appears('next page', visible(page, '.hopparrPager').getByText('51–100 / 133'));
-    await button(visible(page, '.hopparrPager'), 'Next').click();
-    await appears('last page', visible(page, '.hopparrPager').getByText('101–133 / 133'));
-    check('no page after the last', await button(visible(page, '.hopparrPager'), 'Next').isDisabled());
-    await find(page, '');
     const first = () => visible(page, '.hopparrLibraryMovie').first().innerText();
-    await visible(page, '.hopparrPager').getByText('1–50 / 133').waitFor();
     const byTitle = await first();
     await field(page, 'Sort by').selectOption('TitleDescending');
     await page.waitForTimeout(1000);
@@ -725,6 +774,277 @@ async function movies() {
     check('no script errors', page.errors.length === 0, page.errors.join('; '));
 }
 
+/** How far the first row that is on the screen is from its top, and which one it is. */
+const place = (page, selector) => visible(page, selector).evaluateAll(rows => {
+    const row = rows.find(row => row.getBoundingClientRect().top > 60);
+    return `${row.querySelector('.hopparrRowTitle').innerText} ${Math.round(row.getBoundingClientRect().top)}`;
+});
+const scrollToEnd = page => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+const spinner = page => visible(page, '.hopparrListEnd .hp-loading');
+
+/** The movies are loaded while scrolling. */
+async function longMovies() {
+    const page = await login('admin', 'en-US', DESKTOP);
+    await openPanel(page);
+    await openTab(page, 'Movies');
+    const rows = visible(page, '.hopparrLibraryMovie');
+    const starts = [];
+    page.on('request', request => { if (/library\/movies\?/i.test(request.url())) starts.push(Number(new URL(request.url()).searchParams.get('start'))); });
+    const loaded = async (name, count) => {
+        await page.waitForFunction(count => document.querySelectorAll('.hopparrLibraryMovie').length === count, count, { timeout: 8000 }).catch(() => {});
+        check(name, await rows.count() === count, await rows.count());
+    };
+    await loaded('50 at first', 50);
+    await page.waitForTimeout(1000);
+    check('no more while the end is far away', await rows.count() === 50);
+
+    // The next page is slow, then fails, then works.
+    let answer = route => new Promise(resolve => setTimeout(resolve, 1500)).then(() => route.fulfill({ status: 502, body: '' }));
+    await page.route(/library\/movies\?.*start=50/i, route => answer(route));
+    await scrollToEnd(page);
+    await appears('a spinner while loading', spinner(page), 1000);
+    await appears('a failure is shown at the end', visible(page, '.hopparrListEnd').getByText('can\'t be reached'));
+    check('the loaded ones stay', await rows.count() === 50);
+    await shot(page, 'panel-movies-failed-en');
+    answer = route => route.continue();
+    const before = await place(page, '.hopparrLibraryMovie');
+    await button(visible(page, '.hopparrListEnd'), 'Try again').click();
+    await loaded('trying again loads the next ones', 100);
+    check('without a jump', await place(page, '.hopparrLibraryMovie') === before, `${before} -> ${await place(page, '.hopparrLibraryMovie')}`);
+    check('only that page was loaded again', starts.join() === '50,50', starts.join());
+    await scrollToEnd(page);
+    await loaded('to the last one', 133);
+    await scrollToEnd(page);
+    await page.waitForTimeout(1000);
+    check('and then no more', starts.at(-1) === 100 && await visible(page, '.hopparrListEnd').count() === 0, starts.join());
+    const titles = await rows.locator('.hopparrRowTitle').allInnerTexts();
+    check('each once', new Set(titles).size === 133);
+
+    // Deleting one in the middle.
+    const doomed = movie(page, 'Shelf Filler 060');
+    await doomed.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 400));
+    const [atTop, kept] = [await place(page, '.hopparrLibraryMovie'), await movie(page, 'Shelf Filler 059').elementHandle()];
+    await button(doomed, 'Delete').click();
+    await button(modal(page), 'Delete').click();
+    await button(modal(page), 'Close').click();
+    await modal(page).waitFor({ state: 'detached' });
+    await loaded('one less after a deletion', 132);
+    check('the list has not moved', await place(page, '.hopparrLibraryMovie') === atTop && await kept.evaluate(node => node.isConnected), `${atTop} -> ${await place(page, '.hopparrLibraryMovie')}`);
+    await shot(page, 'panel-movies-scrolled-en');
+
+    // A new search or order starts at the top.
+    await field(page, 'Sort by').selectOption('TitleDescending');
+    await loaded('a new order starts with the first ones', 50);
+    const top = await rows.first().evaluate(row => row.getBoundingClientRect().top);
+    check('at the top', (await rows.first().innerText()).includes('Shelf Filler 120') && top > 0, `${top} ${await rows.first().innerText()}`);
+
+    // A hidden tab loads nothing.
+    await scrollToEnd(page);
+    await loaded('scrolled on', 100);
+    await openTab(page, 'Users');
+    const count = starts.length;
+    await scrollToEnd(page);
+    await page.waitForTimeout(1000);
+    check('nothing is loaded from another tab', starts.length === count);
+
+    // A screen that is higher than a page of movies.
+    await page.setViewportSize({ width: 1360, height: 9000 });
+    await openTab(page, 'Movies');
+    await find(page, '');
+    await loaded('a tall screen is filled without scrolling', 100);
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+/** Finished requests are loaded while scrolling, and polling keeps them. */
+async function longRequests() {
+    const page = await login('admin', 'en-US', DESKTOP);
+    await page.request.post(`${STUB}/finished/120`);
+    const asked = [];
+    page.on('request', request => { if (/Admin\/requests\?/.test(request.url())) asked.push(Number(new URL(request.url()).searchParams.get('finished'))); });
+    await openPanel(page);
+    const old = visible(page, '.hopparrRequest').filter({ hasText: 'Old Request' });
+    const loaded = async (name, count) => {
+        await page.waitForFunction(count => [...document.querySelectorAll('.hopparrRequest')].filter(row => row.innerText.includes('Old Request')).length === count, count, { timeout: 8000 }).catch(() => {});
+        check(name, await old.count() === count, await old.count());
+    };
+    // One of the 50 is not an old one.
+    await loaded('50 finished ones at first', 49);
+    await page.waitForTimeout(6000);
+    check('no more while the end is far away', asked.length > 1 && asked.every(finished => finished === 50), asked.join());
+    await scrollToEnd(page);
+    await loaded('50 more at the end', 99);
+    const [before, kept] = [await place(page, '.hopparrRequest'), await old.nth(60).elementHandle()];
+    await page.waitForTimeout(11000);
+    check('polling keeps them all', asked.at(-1) === 100 && await old.count() === 99, asked.join());
+    check('and the place', await place(page, '.hopparrRequest') === before && await kept.evaluate(node => node.isConnected), `${before} -> ${await place(page, '.hopparrRequest')}`);
+    await shot(page, 'panel-requests-scrolled-en');
+
+    await page.route(/Admin\/requests\?/, route => route.fulfill({ status: 502, body: '' }));
+    await scrollToEnd(page);
+    await appears('a failure is shown at the end', visible(page, '.hopparrListEnd').getByText('can\'t be reached'));
+    await page.unroute(/Admin\/requests\?/);
+    await loaded('until the next answer', 120);
+    await page.waitForTimeout(1000);
+    check('and then no more', await visible(page, '.hopparrListEnd').count() === 0);
+    await openTab(page, 'Users');
+    const count = asked.length;
+    await page.waitForTimeout(6000);
+    check('a hidden tab does not ask', asked.length === count);
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+/** What stands above a movie's releases, on both screens. */
+async function movieHeader() {
+    for (const [device, locale, title, back, words, search, sortBy, file] of [
+        [DESKTOP, 'en-US', 'The Silent Quay', 'Back to the movie search', 'Search nCore with other words for this movie', 'Search', 'Sort by', 'Use a file from qBittorrent'],
+        [PHONE, 'hu-HU', 'A néma kikötő', 'Vissza a filmkereséshez', 'Keresés az nCore-on más szavakkal ehhez a filmhez', 'Keresés', 'Rendezés', 'Fájl a qBittorrentből'],
+    ]) {
+        const page = await login('admin', locale, device);
+        const isPhone = device === PHONE;
+        await page.request.post(`${STUB}/site/Ok`);
+        await openPanel(page);
+        await openTab(page, isPhone ? 'Kézi keresés' : 'Manual search');
+        await find(page, isPhone ? 'kikötő' : 'quay', isPhone ? 'Film címe vagy IMDb-azonosítója' : undefined, search);
+        await found(page, title).click();
+        const header = visible(page, '.hopparrMovieHeader');
+        await header.waitFor();
+        const sort = field(page, sortBy);
+        check('there from the start, without an order to choose', await sort.isDisabled() && await visible(page, '.hopparrRelease').count() === 0);
+        await shot(page, `panel-header-loading-${isPhone ? 'phone-hu' : 'en'}`);
+        await visible(page, '.hopparrRelease').first().waitFor();
+        check('sorting works once there are releases', await sort.isEnabled());
+        check('with the poster', await header.locator('.hopparrThumb > img').evaluate(image => image.naturalWidth > 0));
+        check('only one search field', await visible(page, 'input[type=search]').count() === 1);
+        const boxes = await Promise.all([header.locator('.hopparrThumb'), header.locator('h2'), field(page, words), button(header, file), sort].map(part => part.boundingBox()));
+        const [poster, , input] = boxes;
+        check('title, search, file and order below each other', boxes.slice(1).every((box, i, all) => i === 0 || box.y >= all[i - 1].y + all[i - 1].height), JSON.stringify(boxes));
+        check('the poster is on the left', boxes[1].x > poster.x + poster.width);
+        check(isPhone ? 'but takes no width from the fields' : 'of all of them', isPhone ? input.x === poster.x && input.width > 200 : boxes.slice(1).every(box => box.x > poster.x + poster.width), JSON.stringify(boxes));
+        check('the search has no card', await header.locator('.hp-card').count() === 0);
+        const width = await page.evaluate(() => document.documentElement.scrollWidth);
+        check('fits the screen', width <= device.viewport.width, width);
+        await shot(page, `panel-header-${isPhone ? 'phone-hu' : 'en'}`);
+
+        const same = await header.elementHandle();
+        await sort.selectOption('Smallest');
+        await field(page, words).fill('other words');
+        await button(header, search).click();
+        check('it stays while other words are searched', await same.evaluate(node => node.isConnected) && await sort.isDisabled());
+        await release(page, 'other.words').waitFor();
+        const sizes = (await visible(page, '.hopparrRelease').allInnerTexts()).map(text => parseFloat(text.match(/([\d.,]+) GiB/)[1].replace(',', '.')));
+        check('the chosen order is kept', await sort.inputValue() === 'Smallest' && sizes.length === 2 && sizes[0] <= sizes[1], sizes.join());
+        await page.goBack();
+        await found(page, title).waitFor();
+        await page.goForward();
+        await header.waitFor();
+        await button(header, back).click();
+        await appears('back at what was found', found(page, title));
+        check('with the last words', await visible(page, 'input[type=search]').inputValue() === (isPhone ? 'kikötő' : 'quay'));
+        await page.goBack();
+        await header.waitFor().then(() => check('which was a step forward', true));
+
+        // From the other tabs.
+        await openTab(page, isPhone ? 'Kérések' : 'Requests');
+        await button(row(page, title), isPhone ? 'Kézi keresés' : 'Search manually').click();
+        await header.waitFor();
+        check('from the requests with the poster too', await header.locator('.hopparrThumb > img').count() === 1);
+        await openTab(page, isPhone ? 'Filmek' : 'Movies');
+        const asked = page.waitForRequest(/Items\/[\w-]+\/Images\/Primary\?maxHeight=480/);
+        await button(movie(page, 'Two Cuts'), search).click();
+        await asked.then(() => check('from the library with Jellyfin\'s image', true));
+        check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    }
+}
+
+/** The texts on the screen that can't be read well: their contrast, as WCAG computes it, is below 4.5. */
+const faintTexts = (page, scope) => page.evaluate(scope => {
+    const context = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    const paint = color => {
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+    };
+    const luminance = () => {
+        const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = element => {
+        const layers = [];
+        for (let node = element; node; node = node.parentElement) layers.unshift(getComputedStyle(node).backgroundColor);
+        paint(getComputedStyle(document.documentElement).getPropertyValue('--jf-palette-background-default'));
+        layers.forEach(paint);
+        const background = luminance();
+        paint(getComputedStyle(element).color);
+        const [dark, light] = [background, luminance()].sort((a, b) => a - b);
+        return (light + 0.05) / (dark + 0.05);
+    };
+    return [...document.querySelectorAll(`${scope} *`)]
+        .filter(node => node.checkVisibility() && !node.closest(':disabled, .hopparrOwned, option, style') && [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && child.textContent.trim()))
+        .map(node => ({ text: node.textContent.trim().slice(0, 30), className: node.className, contrast: Math.round(contrast(node) * 100) / 100 }))
+        .filter(({ contrast }) => contrast < 4.5);
+}, scope);
+
+/** The panel in each of Jellyfin's themes. */
+async function themes() {
+    const page = await login('admin', 'en-US', DESKTOP);
+    await openPanel(page);
+    await page.request.post(`${STUB}/site/Ok`);
+    for (const theme of ['dark', 'light', 'appletv', 'blueradiance', 'purplehaze', 'wmc']) {
+        // As Jellyfin does it when the dashboard's theme is changed in the display settings.
+        await page.evaluate(theme => new Promise(resolve => {
+            const old = document.querySelector('link[href*="themes/"]');
+            const link = old.cloneNode();
+            link.href = old.href.replace(/themes\/\w+/, `themes/${theme}`);
+            link.onload = resolve;
+            old.replaceWith(link);
+            document.documentElement.dataset.theme = theme;
+        }), theme);
+        const readable = async (part, scope = '#hopparrPanel') => {
+            await page.waitForTimeout(400); // Colors change gradually.
+            let faint = await faintTexts(page, scope);
+            // Jellyfin's own white on blue.
+            if (theme === 'appletv') faint = faint.filter(({ className }) => !/hp-btn-primary|playlist_add_check/.test(className));
+            check(`${theme}: ${part}`, faint.length === 0, JSON.stringify(faint));
+        };
+        await openTab(page, 'Requests');
+        await row(page, 'The Long Reel').waitFor();
+        const surface = await row(page, 'The Long Reel').evaluate(node => [getComputedStyle(node.parentElement).backgroundColor, getComputedStyle(node.querySelector('.hp-progress > div')).backgroundColor].join());
+        const own = await page.evaluate(() => {
+            const probe = document.body.appendChild(document.createElement('i'));
+            const colors = ['background-paper', 'primary-main'].map(name => {
+                probe.style.backgroundColor = `var(--jf-palette-${name})`;
+                return getComputedStyle(probe).backgroundColor;
+            });
+            probe.remove();
+            return colors.join();
+        });
+        check(`${theme}: Jellyfin's colors`, surface === own, `${surface} ${own}`);
+        await readable('requests');
+        await shot(page, `panel-theme-${theme}-requests`);
+        await button(row(page, 'The Long Reel'), 'Stop').click();
+        await modal(page).waitFor();
+        await readable('dialog', '.hp-modal');
+        await shot(page, `panel-theme-${theme}-dialog`);
+        await button(modal(page), 'Cancel').click();
+        await modal(page).waitFor({ state: 'detached' });
+        await button(row(page, 'The Silent Quay'), 'Search manually').click();
+        await visible(page, '.hopparrRelease').first().waitFor();
+        await readable('releases');
+        await shot(page, `panel-theme-${theme}-releases`);
+        for (const [tab, content] of [['Movies', '.hopparrLibraryMovie'], ['Quality', '.hopparrQuality'], ['Users', '.hopparrLimit'], ['Settings', '.hp-status']]) {
+            await openTab(page, tab);
+            await visible(page, content).first().waitFor();
+            await readable(tab.toLowerCase());
+            await shot(page, `panel-theme-${theme}-${tab.toLowerCase()}`);
+        }
+        await button(formOf(page, 'Automatic search'), 'Save').click();
+        await visible(page, '.hp-toast .hp-alert').waitFor();
+        await readable('toast', '.hp-toast');
+        await shot(page, `panel-theme-${theme}-toast`);
+        await visible(page, '.hp-toast .hp-alert').waitFor({ state: 'detached' });
+    }
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
 async function moviesPhone() {
     const page = await login('admin', 'hu-HU', PHONE);
     await openPanel(page);
@@ -739,6 +1059,8 @@ async function moviesPhone() {
     await fits('movies');
     await movie(page, '<b>bold</b>').scrollIntoViewIfNeeded();
     await fits('movies2');
+    const [title, badge] = [await movie(page, 'onerror').locator('.hopparrRowTitle').boundingBox(), await movie(page, 'onerror').locator('.hp-badge').first().boundingBox()];
+    check('badges wrap below a title that is too long', badge.y >= title.y + title.height, JSON.stringify([title, badge]));
     await button(movie(page, 'Double Feature One'), 'Törlés').tap();
     await appears('seeding time', modal(page).getByText('még ennyit kell seedelni: 2 nap 3 óra'));
     await fits('delete');
@@ -852,6 +1174,6 @@ async function transformationMissing() {
     await shot(page, 'panel-script-missing-hu');
 }
 
-const scenarios = { desktopEnglish, phoneHungarian, requests, manualImport, backAndForward, movies, moviesPhone, errors, forbidden, containerDown, connection, transformationMissing };
+const scenarios = { desktopEnglish, phoneHungarian, requests, longRequests, movieHeader, manualImport, backAndForward, movies, longMovies, moviesPhone, themes, errors, forbidden, containerDown, connection, transformationMissing };
 await scenarios[process.argv[2]]();
 await finish();

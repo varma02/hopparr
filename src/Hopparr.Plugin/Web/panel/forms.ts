@@ -33,12 +33,20 @@ export function loadedSection(load: () => Promise<Node[]>) {
 /** Content that is loaded again and again. Only the latest answer is shown: an earlier one may arrive after it. */
 export function latestContent() {
     const root = element('div', 'hopparrStack');
-    let latest = 0;
-    const show = async (waitingFor: string, load: () => Promise<Node[]>) => {
-        const mine = ++latest;
+    let latest = new AbortController();
+    /** The signal tells the loading that something newer is shown. Answers whether it could be loaded. */
+    const show = async (waitingFor: string, load: (signal: AbortSignal) => Promise<Node[]>) => {
+        latest.abort();
+        latest = new AbortController();
+        const { signal } = latest;
         root.replaceChildren(waiting(waitingFor));
-        const content = await load().catch(async error => [problemAlert(await explain(error))]);
-        if (mine === latest) root.replaceChildren(...content);
+        let isLoaded = true;
+        const content = await load(signal).catch(async error => {
+            isLoaded = false;
+            return [problemAlert(await explain(error))];
+        });
+        if (!signal.aborted) root.replaceChildren(...content);
+        return isLoaded;
     };
     return { root, show };
 }
@@ -89,7 +97,7 @@ export function longForm(submit: () => Promise<void>, ...cards: Node[]) {
 /** @param options Fields beside the search field. */
 export function searchForm(label: string, search: (typed: string) => void, ...options: Node[]) {
     const typed = input('search');
-    const root = element('form', 'hp-card hopparrSearchForm',
+    const root = element('form', 'hopparrSearchForm',
         field(label, typed), ...options, submitButton(texts().find, 'search'));
     root.addEventListener('submit', event => {
         event.preventDefault();
@@ -127,17 +135,23 @@ export function select(options: [value: string, label: string][], value?: string
 }
 
 /** A choice of how a list is sorted. */
-export function sortSelect<S extends string>(names: Record<S, string>, onChange: () => void) {
+export function sortSelect<S extends string>(names: Record<S, string>) {
     const created = select(Object.entries(names) as [S, string][]);
-    created.addEventListener('change', onChange);
-    return { root: field(texts().sortBy, created), value: () => created.value as S };
+    return { root: field(texts().sortBy, created), select: created, value: () => created.value as S };
 }
 
 /** One of several with the same name, of which only one can be chosen. */
 export function choice(name: string, label: string, ...details: Node[]) {
-    const created = element('input', 'hp-radio');
-    created.type = 'radio';
-    created.name = name;
+    const created = option('radio', label, details);
+    created.input.name = name;
+    return created;
+}
+
+export const checkbox = (label: string, help: string) => option('checkbox', label, [element('span', 'hopparrHelp', help)]);
+
+function option(type: 'radio' | 'checkbox', label: string, details: Node[]) {
+    const created = element('input', `hp-${type}`);
+    created.type = type;
     return { input: created, root: element('label', 'hopparrChoice', created, element('span', 'hopparrRowBody', label, ...details)) };
 }
 

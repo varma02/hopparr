@@ -1,5 +1,5 @@
 import { element } from '../dom';
-import { language } from '../texts';
+import { percent } from '../texts';
 import { type DownloadedVideo, type DownloadView, explain, get, post } from './api';
 import { titleOf } from './deletion';
 import { actionButton, choice, field, input } from './forms';
@@ -44,10 +44,9 @@ export async function chooseFile(movie: MovieToFind, hash?: string) {
     });
 
     const torrentRow = (torrent: DownloadView) => {
-        const progress = new Intl.NumberFormat(language(), { style: 'percent' }).format(torrent.progress);
         const created = element('button', 'hopparrChoice', element('span', 'hopparrRowBody',
             element('span', '', torrent.name),
-            element('span', 'hopparrBadges', badge(size(torrent.sizeBytes)), badge(progress, torrent.progress === 1 ? 'success' : 'info'))));
+            element('span', 'hopparrBadges', badge(size(torrent.sizeBytes)), badge(percent(torrent.progress), torrent.progress === 1 ? 'success' : 'info'))));
         created.type = 'button';
         created.addEventListener('click', () => void showVideos(torrent.hash));
         return created;

@@ -1,96 +1,74 @@
-/* The admin panel has its own look instead of Jellyfin's. The tokens and the hp- classes follow daisyUI 5 (MIT, daisyui.com):
-   its "dark" and "light" themes and the shapes of its components. The library itself is not used: Jellyfin's own styles would
-   win over its layers, and both have a "card". Sizes are a little larger than daisyUI's because Jellyfin's rem is smaller. */
+/* The admin panel has its own components instead of Jellyfin's, in the colors of the theme that Jellyfin shows its dashboard in.
+   The hp- classes and their shapes follow daisyUI 5 (MIT, daisyui.com). The library itself is not used: Jellyfin's own styles
+   would win over its layers, and both have a "card". Sizes are a little larger than daisyUI's because Jellyfin's rem is smaller. */
 
 .hopparrUi {
-    --base-100: oklch(25.33% 0.016 252.42);
-    --base-200: oklch(23.26% 0.014 253.1);
-    --base-300: oklch(21.15% 0.012 254.09);
-    --base-content: oklch(97.807% 0.029 256.847);
-    --primary: oklch(58% 0.233 277.117);
-    --primary-content: oklch(96% 0.018 272.314);
-    --info: oklch(74% 0.16 232.661);
-    --success: oklch(76% 0.177 163.223);
-    --warning: oklch(82% 0.189 84.429);
-    --error: oklch(71% 0.194 13.428);
-    --error-content: oklch(27% 0.105 12.094);
-    /* Colored text on the surfaces above. */
-    --primary-text: oklch(78% 0.12 277.117);
-    --muted: color-mix(in oklab, var(--base-content) 65%, transparent);
-    --line: color-mix(in oklab, var(--base-content) 10%, transparent);
+    --surface: var(--jf-palette-background-paper);
+    --content: var(--jf-palette-text-primary);
+    --muted: var(--jf-palette-text-secondary);
+    --line: var(--jf-palette-divider);
+    /* A step into the surface. */
+    --inset: color-mix(in oklab, var(--content) 6%, transparent);
+    --primary: var(--jf-palette-primary-main);
+    /* The themes' colors are made for backgrounds. Nearer to the text's color they can be read as text in all of them. */
+    --primary-text: color-mix(in oklab, var(--primary), var(--content) 40%);
     --radius-selector: 0.5rem;
     --radius-field: 0.375rem;
     --radius-box: 0.75rem;
     --size: 2.7rem;
-    color: var(--base-content);
+    color: var(--content);
     color-scheme: dark;
     line-height: 1.5;
 }
 /* Jellyfin's two light themes. */
-[data-theme="light"] .hopparrUi, [data-theme="appletv"] .hopparrUi {
-    --base-100: oklch(100% 0 0);
-    --base-200: oklch(98% 0 0);
-    --base-300: oklch(95% 0 0);
-    --base-content: oklch(21% 0.006 285.885);
-    --primary: oklch(45% 0.24 277.023);
-    --primary-content: oklch(93% 0.034 272.788);
-    --primary-text: var(--primary);
-    /* Darker than daisyUI's, which are made for backgrounds: here they also color text. */
-    --info: oklch(50% 0.13 240);
-    --success: oklch(48% 0.12 163);
-    --warning: oklch(52% 0.12 65);
-    --error: oklch(52% 0.2 18);
-    --error-content: oklch(97% 0.01 12);
-    color-scheme: light;
-}
+:is([data-theme="light"], [data-theme="appletv"]) .hopparrUi { color-scheme: light; }
 .hopparrUi *, .hopparrUi *::before { box-sizing: border-box; }
 .hopparrUi :is(h1, h2, h3, p, ul) { margin: 0; }
 
 /* A color for a badge, an alert, a status or a quiet button. */
 .hp-primary { --color: var(--primary-text); }
-.hp-info { --color: var(--info); }
-.hp-success { --color: var(--success); }
-.hp-warning { --color: var(--warning); }
-.hp-error { --color: var(--error); }
-.hp-neutral { --color: var(--base-content); }
+.hp-info { --color: color-mix(in oklab, var(--jf-palette-info-main), var(--content) 40%); }
+.hp-success { --color: color-mix(in oklab, var(--jf-palette-success-main), var(--content) 40%); }
+.hp-warning, .hopparrProblem { --color: color-mix(in oklab, var(--jf-palette-warning-main), var(--content) 40%); }
+.hp-error { --color: color-mix(in oklab, var(--jf-palette-error-light), var(--content) 40%); }
+.hp-neutral { --color: var(--content); }
 
 .hp-icon { position: relative; top: 0.06em; flex-shrink: 0; font-size: 1.25em; line-height: 1; }
 
 .hp-btn {
-    --btn: color-mix(in oklab, var(--base-100), var(--base-content) 10%);
+    --btn: var(--jf-palette-Button-inheritContainedBg);
     display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; flex-shrink: 0;
     min-height: var(--size); margin: 0; padding: 0.25rem 1rem;
-    border: 1px solid color-mix(in oklab, var(--btn), #000 5%); border-radius: var(--radius-field);
-    background: var(--btn); color: var(--base-content);
-    box-shadow: 0 0.5px 0 0.5px oklch(100% 0 0 / 6%) inset, 0 3px 2px -2px color-mix(in oklab, var(--btn) 30%, transparent), 0 4px 3px -2px color-mix(in oklab, var(--btn) 30%, transparent);
+    border: 1px solid var(--line); border-radius: var(--radius-field);
+    background: var(--btn); color: var(--color, var(--content));
     font: inherit; font-size: 0.95rem; font-weight: 600; line-height: 1.2; cursor: pointer; user-select: none;
-    transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
+    transition: background-color 0.2s, border-color 0.2s;
 }
-.hp-btn-primary { --btn: var(--primary); color: var(--primary-content); }
-.hp-btn-error { --btn: var(--error); color: var(--error-content); }
-.hp-btn-ghost { background: none; border-color: transparent; box-shadow: none; color: var(--color, inherit); }
+.hp-btn-primary { --btn: var(--primary); color: var(--jf-palette-primary-contrastText); }
+.hp-btn-error { --btn: var(--jf-palette-error-main); color: var(--jf-palette-error-contrastText); }
+.hp-btn-ghost { background: none; border-color: transparent; color: var(--color, inherit); }
 .hp-btn-square { width: var(--size); padding: 0; }
 .hp-btn:active { translate: 0 0.5px; }
-.hp-btn:disabled { background: color-mix(in oklab, var(--base-content) 10%, transparent); border-color: transparent; box-shadow: none; color: color-mix(in oklab, var(--base-content) 35%, transparent); cursor: not-allowed; }
+.hp-btn:disabled { background: var(--jf-palette-action-disabledBackground); border-color: transparent; color: var(--jf-palette-text-disabled); cursor: not-allowed; }
 .hp-btn-ghost:disabled { background: none; }
 @media (hover: hover) {
-    .hp-btn:not(:disabled):hover { background: color-mix(in oklab, var(--btn), #000 12%); }
-    .hp-btn-ghost:not(:disabled):hover { background: color-mix(in oklab, var(--color, var(--base-content)) 12%, transparent); }
+    .hp-btn:not(:disabled):hover { background: color-mix(in oklab, var(--btn), var(--content) 12%); }
+    .hp-btn-ghost:not(:disabled):hover { background: color-mix(in oklab, var(--color, var(--content)) 12%, transparent); }
 }
-.hopparrUi :is(.hp-btn, .hp-tab, .hp-alert, .hp-radio, .hopparrMovie, .hopparrChoice, a):focus-visible { outline: 2px solid var(--base-content); outline-offset: 2px; }
+.hopparrUi :is(.hp-btn, .hp-tab, .hp-alert, .hp-radio, .hp-checkbox, .hopparrMovie, .hopparrChoice, a):focus-visible { outline: 2px solid var(--primary-text); outline-offset: 2px; }
 
-.hp-tabs { display: flex; gap: 0.25rem; padding: 0.3rem; border-radius: var(--radius-box); background: var(--base-300); overflow-x: auto; scrollbar-width: none; }
+.hp-tabs { display: flex; gap: 0.25rem; padding: 0.3rem; border: 1px solid var(--line); border-radius: var(--radius-box); background: var(--surface); overflow-x: auto; scrollbar-width: none; }
 .hp-tab {
     display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; flex: 1 0 auto;
     height: var(--size); padding: 0 0.9rem; border: 0; border-radius: var(--radius-field); background: none; color: var(--muted);
     font: inherit; font-size: 0.95rem; font-weight: 500; white-space: nowrap; cursor: pointer; transition: color 0.2s, background-color 0.2s;
 }
-.hp-tab:hover { color: var(--base-content); }
-.hp-tab[aria-current="true"] { background: var(--base-100); color: var(--base-content); box-shadow: 0 1px 3px oklch(0% 0 0 / 25%), 0 1px oklch(100% 0 0 / 6%) inset; }
+.hp-tab:hover { color: var(--content); }
+.hp-tab[aria-current="true"] { background: color-mix(in oklab, var(--primary) 20%, transparent); color: var(--content); }
 .hp-tab[aria-current="true"] > .hp-icon { color: var(--primary-text); }
 .hopparrUi .hp-tab:focus-visible { outline-offset: -3px; }
 
-.hp-card { display: flex; flex-direction: column; gap: 1rem; padding: 1.5rem; border: 1px solid var(--line); border-radius: var(--radius-box); background: var(--base-100); box-shadow: 0 1px 3px oklch(0% 0 0 / 15%); }
+.hp-card { display: flex; flex-direction: column; gap: 1rem; padding: 1.5rem; border: 1px solid var(--line); border-radius: var(--radius-box); background: var(--surface); box-shadow: 0 1px 3px oklch(0% 0 0 / 15%); }
 .hopparrUi .hp-card-title { display: flex; align-items: center; gap: 0.5rem; font-size: 1.2rem; font-weight: 600; overflow-wrap: anywhere; }
 .hp-card-title > .hp-icon { color: var(--primary-text); }
 .hp-card-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; }
@@ -101,40 +79,44 @@
 
 .hp-badge {
     display: inline-flex; align-items: center; gap: 0.35rem; width: fit-content; min-height: 1.6rem; padding: 0.1rem 0.65rem;
-    border: 1px solid color-mix(in oklab, var(--color) 18%, var(--base-100)); border-radius: var(--radius-selector);
-    background: color-mix(in oklab, var(--color) 12%, var(--base-100)); color: var(--color); font-size: 0.85rem; line-height: 1.3;
+    border: 1px solid color-mix(in oklab, var(--color) 18%, var(--surface)); border-radius: var(--radius-selector);
+    background: color-mix(in oklab, var(--color) 12%, var(--surface)); color: var(--color); font-size: 0.85rem; line-height: 1.3;
 }
 
 .hp-alert {
     display: flex; align-items: center; gap: 0.75rem; width: 100%; padding: 0.75rem 1rem;
-    border: 1px solid color-mix(in oklab, var(--color) 22%, var(--base-100)); border-radius: var(--radius-box);
-    background: color-mix(in oklab, var(--color) 12%, var(--base-100)); color: var(--color);
+    border: 1px solid color-mix(in oklab, var(--color) 22%, var(--surface)); border-radius: var(--radius-box);
+    background: color-mix(in oklab, var(--color) 12%, var(--surface)); color: var(--color);
     font: inherit; font-size: 0.95rem; text-align: start; overflow-wrap: anywhere;
 }
-.hp-alert > :nth-child(2) { flex: 1; min-width: 0; color: var(--base-content); }
+.hp-alert > :nth-child(2) { flex: 1; min-width: 0; color: var(--content); }
 
 .hp-fieldset { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
 .hopparrUi .hp-label { font-size: 0.9rem; font-weight: 600; }
 .hp-input {
-    width: 100%; height: var(--size); margin: 0; padding: 0 0.75rem; border: 1px solid color-mix(in oklab, var(--base-content) 20%, transparent);
-    border-radius: var(--radius-field); background-color: var(--base-100); color: inherit; font: inherit; font-size: 1rem;
+    width: 100%; height: var(--size); margin: 0; padding: 0 0.75rem; border: 1px solid color-mix(in oklab, var(--content) 25%, transparent);
+    border-radius: var(--radius-field); background-color: var(--jf-palette-FilledInput-bg); color: inherit; font: inherit; font-size: 1rem;
 }
 textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resize: vertical; }
-.hp-input:focus { border-color: var(--base-content); outline: 2px solid var(--base-content); outline-offset: 2px; }
+.hp-input:focus { border-color: var(--primary-text); outline: 1px solid var(--primary-text); }
 .hp-select {
     appearance: none; padding-inline-end: 2rem; text-overflow: ellipsis; cursor: pointer;
     background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
     background-position: calc(100% - 20px) calc(1px + 50%), calc(100% - 16.1px) calc(1px + 50%); background-size: 4px 4px; background-repeat: no-repeat;
 }
-.hp-select > option { background: var(--base-100); color: var(--base-content); }
-.hp-radio { appearance: none; flex-shrink: 0; width: 1.5rem; height: 1.5rem; margin: 0; padding: 0.25rem; border: 1px solid color-mix(in oklab, var(--base-content) 30%, transparent); border-radius: 50%; }
+.hp-select > option { background: var(--surface); color: var(--content); }
+.hp-radio, .hp-checkbox { appearance: none; flex-shrink: 0; width: 1.5rem; height: 1.5rem; margin: 0; padding: 0.25rem; border: 1px solid color-mix(in oklab, var(--content) 45%, transparent); border-radius: 50%; }
 .hp-radio:checked { border-color: var(--primary-text); background: var(--primary-text) content-box; }
+.hp-checkbox { border-radius: var(--radius-field); }
+.hp-checkbox::before { content: ""; display: block; height: 100%; }
+.hp-checkbox:checked { border-color: var(--primary); background: var(--primary); }
+.hp-checkbox:checked::before { background: var(--jf-palette-primary-contrastText); clip-path: polygon(14% 44%, 0 60%, 40% 96%, 100% 22%, 85% 8%, 38% 66%); }
 
-.hp-progress { height: 0.5rem; border-radius: var(--radius-box); background: color-mix(in oklab, var(--info) 20%, transparent); overflow: hidden; }
-.hp-progress > div { height: 100%; border-radius: inherit; background: var(--info); transition: width 0.5s; }
+.hp-progress { height: 0.5rem; border-radius: var(--radius-box); background: color-mix(in oklab, var(--primary) 25%, transparent); overflow: hidden; }
+.hp-progress > div { height: 100%; border-radius: inherit; background: var(--primary); transition: width 0.5s; }
 .hp-loading { width: 1.5rem; height: 1.5rem; border: 0.2rem solid; border-inline-end-color: transparent; border-radius: 50%; animation: hp-loading 0.8s linear infinite; }
 @keyframes hp-loading { to { transform: rotate(360deg); } }
-.hp-avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: color-mix(in oklab, var(--primary) 25%, var(--base-100)); color: var(--primary-text); font-weight: 600; }
+.hp-avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: color-mix(in oklab, var(--primary) 25%, var(--surface)); color: var(--primary-text); font-weight: 600; }
 .hp-status { display: flex; gap: 0.6rem; font-size: 0.95rem; }
 .hp-status:empty { display: none; }
 .hp-status::before { content: ""; flex-shrink: 0; width: 0.6rem; height: 0.6rem; margin-top: 0.45rem; border-radius: 50%; background: var(--color); box-shadow: 0 0 0 0.2rem color-mix(in oklab, var(--color) 20%, transparent); }
@@ -143,19 +125,19 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hp-toast > .hp-alert { box-shadow: 0 10px 20px oklch(0% 0 0 / 35%); animation: hp-appear 0.25s ease-out; }
 @keyframes hp-appear { from { opacity: 0; transform: scale(0.95); } }
 
-.hopparrUi.hp-modal { width: 36rem; max-width: calc(100vw - 2rem); border: 1px solid var(--line); border-radius: var(--radius-box); background: var(--base-100); box-shadow: 0 25px 50px -12px oklch(0% 0 0 / 50%); }
+.hopparrUi.hp-modal { width: 36rem; max-width: calc(100vw - 2rem); border: 1px solid var(--line); border-radius: var(--radius-box); background: var(--surface); box-shadow: 0 25px 50px -12px oklch(0% 0 0 / 50%); }
 .hopparrModalContent { display: flex; flex-direction: column; gap: 0.75rem; padding: 1.5rem; overflow-wrap: anywhere; }
 .hp-modal-action { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem; }
 
 /* What is only in this panel. */
 
 /* Jellyfin ends its pages at the bottom of the screen, whatever sticks out of them. */
-#hopparrPanel { bottom: auto; height: max-content; min-height: 100vh; contain: style !important; background: var(--base-200); }
+#hopparrPanel { bottom: auto; height: max-content; min-height: 100vh; contain: style !important; }
 .hopparrPanelContent { display: flex; flex-direction: column; gap: 1.25rem; max-width: 80rem; margin: 0 auto; padding: 1.5rem 1.5rem 4rem; }
 .hopparrUi .hide { display: none !important; }
 .hopparrBrand { display: flex; align-items: center; gap: 0.75rem; }
 .hopparrBrand > h1 { font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
-.hopparrBrand > .hp-icon { padding: 0.45rem; border-radius: var(--radius-field); background: var(--primary); color: var(--primary-content); font-size: 1.6rem; }
+.hopparrBrand > .hp-icon { padding: 0.45rem; border-radius: var(--radius-field); background: var(--primary); color: var(--jf-palette-primary-contrastText); font-size: 1.6rem; }
 .hopparrAlerts { display: flex; flex-direction: column; gap: 0.5rem; }
 .hopparrAlerts:empty { display: none; }
 .hopparrAttention { cursor: pointer; }
@@ -169,23 +151,30 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrEmpty { align-items: center; padding: 3rem 1.5rem; color: var(--muted); text-align: center; }
 .hopparrEmpty > .hp-icon { font-size: 3rem; opacity: 0.5; }
 
-.hopparrThumb { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 4.5rem; height: 6.75rem; border-radius: var(--radius-field); background: var(--base-300); color: var(--muted); font-size: 1.6rem; overflow: hidden; }
+.hopparrThumb { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 4.5rem; height: 6.75rem; border-radius: var(--radius-field); background: var(--inset); color: var(--muted); font-size: 1.6rem; overflow: hidden; }
 .hopparrThumb > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .hopparrRowBody { display: flex; flex-direction: column; gap: 0.5rem; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .hopparrRowTitle { font-size: 1.1rem; font-weight: 600; line-height: 1.3; }
 .hopparrTitleRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
 .hopparrButtons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; }
 .hp-list-row > .hopparrButtons { max-width: 45%; align-self: center; }
+.hopparrRequest > .hopparrButtons:has(> .hopparrPair) { flex-direction: column; align-items: stretch; width: 17rem; }
+.hopparrPair { display: flex; gap: 0.5rem; }
+.hopparrPair > .hp-btn { flex: 1; }
+.hopparrProgress { display: flex; align-items: center; gap: 0.75rem; font-size: 0.9rem; font-weight: 600; }
+.hopparrProgress > .hp-progress { flex: 1; }
+.hopparrTitleBadges { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; flex: 1; min-width: 0; }
+.hopparrTitleBadges > .hopparrRowTitle { margin-inline-end: 0.4rem; }
 .hopparrBadges { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .hopparrFacts { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
 .hopparrFact { display: flex; align-items: flex-start; gap: 0.4rem; min-width: 0; color: var(--muted); font-size: 0.9rem; }
 .hopparrFact > .hp-icon { margin-top: 0.1em; }
-.hopparrFact.hopparrProblem { color: var(--warning); }
+.hopparrFact.hopparrProblem { color: var(--color); }
 .hopparrPath:empty { display: none; }
 .hopparrPath { color: var(--muted); font-family: ui-monospace, monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
-.hopparrUi ul.hopparrPath { padding: 0.6rem 0.9rem; border-radius: var(--radius-field); background: var(--base-300); list-style: none; }
+.hopparrUi ul.hopparrPath { padding: 0.6rem 0.9rem; border-radius: var(--radius-field); background: var(--inset); list-style: none; }
 
-.hopparrSearchForm { flex-flow: row wrap; align-items: flex-end; }
+.hopparrSearchForm { display: flex; flex-flow: row wrap; align-items: flex-end; gap: 1rem; }
 .hopparrSearchForm > .hp-fieldset { flex: 1 1 14rem; }
 .hopparrSearchForm > .hp-fieldset + .hp-fieldset { flex: 0 1 14rem; }
 .hopparrMovies { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 40%), 1fr)); gap: 1rem; }
@@ -193,17 +182,20 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrMovie:hover { border-color: var(--primary-text); }
 .hopparrMovie > .hopparrThumb { width: 100%; height: auto; margin-bottom: 0.25rem; aspect-ratio: 2 / 3; font-size: 3rem; }
 .hopparrMovie > .hp-badge { margin-top: auto; }
+.hopparrMovieHeader { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: repeat(3, auto) 1fr; gap: 1rem 1.5rem; }
+.hopparrMovieHeader > .hopparrThumb { grid-row: 1 / span 4; width: 13rem; height: 19.5rem; font-size: 4rem; }
+.hopparrMovieHeader > .hp-btn { justify-self: start; }
+.hopparrMovieHeader > .hp-fieldset { width: 14rem; }
+.hopparrMovieName > .hp-btn { margin-inline-start: -0.75rem; padding-inline: 0.75rem; }
+.hopparrUi .hopparrMovieName > .hopparrHeading { margin-top: 0; font-size: 1.5rem; }
 .hopparrReleaseAction { display: flex; flex-direction: column; align-items: stretch; align-self: center; gap: 0.5rem; flex: 0 0 13rem; }
-.hopparrSort > .hp-fieldset { width: 14rem; max-width: 100%; }
 /* The button's own "disabled" look is enough for it. */
 .hopparrOwned > .hopparrRowBody { opacity: 0.55; filter: grayscale(1); }
 .hopparrReleaseName { color: inherit; font-weight: 600; text-decoration: none; }
 .hopparrReleaseName:hover { text-decoration: underline; }
 
-.hopparrLibrary { scroll-margin-top: 4rem; }
 .hopparrVersion { display: flex; gap: 1rem; }
 .hopparrVersion + .hopparrVersion { padding-top: 0.75rem; border-top: 1px dashed var(--line); }
-.hopparrPager { display: flex; align-items: center; justify-content: center; gap: 1rem; }
 .hopparrFiles { display: flex; flex-direction: column; gap: 0.5rem; max-height: 50vh; overflow-y: auto; }
 .hopparrFiles > .hopparrChoice { flex-shrink: 0; }
 .hopparrChoice { display: flex; background: none; color: inherit; font: inherit; text-align: start; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-field); cursor: pointer; }
@@ -211,7 +203,7 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 
 /* Jellyfin limits the width of forms. */
 #hopparrPanel form { width: 100%; max-width: none; margin: 0; }
-.hopparrSaveBar { position: sticky; z-index: 1; bottom: 1rem; display: flex; justify-content: flex-end; padding: 0.75rem; border: 1px solid var(--line); border-radius: var(--radius-box); background: color-mix(in oklab, var(--base-300) 85%, transparent); backdrop-filter: blur(8px); }
+.hopparrSaveBar { position: sticky; z-index: 1; bottom: 1rem; display: flex; justify-content: flex-end; padding: 0.75rem; border: 1px solid var(--line); border-radius: var(--radius-box); background: color-mix(in oklab, var(--surface) 85%, transparent); backdrop-filter: blur(8px); }
 .hopparrColumns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 1rem; }
 .hopparrUi .hopparrAdder { width: auto; max-width: 100%; align-self: flex-start; }
 
@@ -222,7 +214,7 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrRank:has(> .hopparrTier) { align-items: center; }
 .hopparrRank:has(> .hopparrTier)::before { margin-bottom: 0; }
 .hopparrRank + .hopparrRank { border-top: 1px solid var(--line); }
-.hopparrRank::before { content: counter(rank); display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 1.8rem; height: 1.8rem; margin-bottom: 0.45rem; border-radius: 50%; background: var(--base-300); color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+.hopparrRank::before { content: counter(rank); display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 1.8rem; height: 1.8rem; margin-bottom: 0.45rem; border-radius: 50%; background: var(--inset); color: var(--muted); font-size: 0.85rem; font-weight: 600; }
 .hopparrRank > :first-child { flex: 1; min-width: 0; }
 .hopparrRankButtons { display: flex; flex-shrink: 0; }
 .hopparrRank:first-child .hopparrUp, .hopparrRank:last-child .hopparrDown { visibility: hidden; }
@@ -260,7 +252,12 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
     .hp-list-row, .hopparrVersion { flex-wrap: wrap; }
     .hopparrVersion > .hopparrRowBody { flex-basis: 100%; }
     .hp-list-row > .hopparrButtons { flex-basis: 100%; max-width: none; }
+    .hopparrRequest > .hopparrButtons:has(> .hopparrPair) { width: auto; }
     .hopparrRelease > :is(.hopparrRowBody, .hopparrReleaseAction) { flex-basis: 100%; }
+    /* The poster only stands beside the title. */
+    .hopparrMovieHeader { gap: 1rem; }
+    .hopparrMovieHeader > .hopparrThumb { grid-row: auto; width: 5.5rem; height: 8.25rem; font-size: 2rem; }
+    .hopparrMovieHeader > :not(.hopparrThumb, .hopparrMovieName) { grid-column: 1 / -1; }
     .hopparrRank { align-items: flex-start; gap: 0.6rem; }
     .hopparrQuality, .hopparrLimit { flex-wrap: wrap; }
     .hopparrQuality { gap: 0.25rem; }

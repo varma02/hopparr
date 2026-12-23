@@ -18,7 +18,6 @@
 .hopparrOverlay { display: flex; align-items: flex-end; justify-content: center; padding: 0.75em; }
 .hopparrOverlay > .hopparrChoice { pointer-events: none; }
 .hopparrOverlay .raised { margin: 0; }
-.hopparrCardFooter { inset-inline: 0; }
 .hopparrStatus { white-space: normal; }
 .hopparrCard .hopparrReason { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 
@@ -46,6 +45,12 @@
 
 /* The modern menus already space their icons. */
 :is(.MuiToolbar-root, .MuiDrawer-root) .hopparrMenuEntry .navMenuOptionIcon { margin: 0; }
+
+.hopparrRow > .listItemImage { align-items: center; justify-content: center; align-self: flex-start; height: 6em; margin: 0.75em 0; }
+.hopparrRow > .listItemBody { gap: 0.2em; }
+.hopparrRowTitle { font-size: 1.1em; font-weight: 600; }
+.hopparrRow .secondary { font-size: 0.9em; }
+.hopparrRow .itemProgressBar { max-width: 30em; margin-top: 0.5em; }
 
 .hopparrPage > :not(.hopparrRequests) { display: none; }
 /* On this page Jellyfin doesn't switch to its phone header, so the library links would run into the buttons. */

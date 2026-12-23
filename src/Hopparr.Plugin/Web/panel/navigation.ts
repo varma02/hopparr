@@ -4,9 +4,10 @@ export interface MovieToFind {
     tmdbId: number;
     title: string;
     year: number | null;
+    posterUrl: string | null;
 }
 
-/** What the panel shows. In the manual search it may be the result of a movie search, or a movie's releases. */
+/** What the panel shows. In the manual search it may be the result of a movie search, or the releases of a movie found by it. */
 export interface View {
     tab: Tab;
     query?: string;

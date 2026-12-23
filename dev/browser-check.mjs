@@ -5,6 +5,8 @@
 import { api, appears, BASE, check, DESKTOP, finish, login, PHONE, shot } from './browser.mjs';
 
 const card = (page, title) => page.locator('.hopparrCard', { has: page.getByText(title, { exact: true }) });
+/** A line of "My requests". */
+const row = (page, title) => page.locator('.hopparrRow', { hasText: title });
 // Jellyfin's own results, or those KefinTweaks shows instead.
 const libraryResults = page => page.locator('.searchResults:visible, #smart-search-results:visible');
 const dialog = page => page.locator('.hopparrDialog');
@@ -75,7 +77,8 @@ async function desktopEnglish() {
     await shot(page, 'desktop-spinner-en');
     await appears('downloading with unknown ETA', dialog(page).getByText('calculating…'));
     await appears('card behind it follows', card(page, 'The Lost Winter').getByText('Downloading'));
-    await appears('ETA appears', dialog(page).getByText(/Time left: (1 hour|(1 hour )?\d+ minutes?)$/), 12000);
+    await appears('then when it can be watched', dialog(page).getByText(/^Can be watched in about (1 hour|(1 hour )?\d+ minutes?)$/), 12000);
+    check('here the whole download takes as long, which is not said twice', await dialog(page).getByText('time left').count() === 0);
     await shot(page, 'desktop-downloading-en');
     const cardBehind = await card(page, 'The Lost Winter').elementHandle();
     await page.goBack();
@@ -128,16 +131,16 @@ async function desktopEnglish() {
         look();
     });
     await openRequests(page);
-    await appears('my requests page', page.locator('.hopparrRequests .hopparrCard'));
+    await appears('my requests page', page.locator('.hopparrRow'));
     check('no flash of "page not found"', await page.evaluate(() => window.flashes) === 0, await page.evaluate(() => window.flashes));
     check('page title', await page.title() === 'My requests', await page.title());
-    await appears('titles in the display language', page.locator('.hopparrRequests .hopparrCard').getByText('The Lost Winter'));
-    check('five requests listed', await page.locator('.hopparrRequests .hopparrCard').count() === 5);
+    await appears('titles in the display language', page.locator('.hopparrRow').getByText('The Lost Winter'));
+    check('five requests listed', await page.locator('.hopparrRow').count() === 5);
     await shot(page, 'desktop-requests-en');
 
-    // Where the cards lead.
-    await appears('a denied one says why, as text', card(page, 'Winter Tales of the River').getByText('It is on another service, <b>sorry</b>.'));
-    await openDialog(page, 'Winter Tales of the River');
+    // Where the rows lead.
+    await appears('a denied one says why, as text', row(page, 'Winter Tales of the River').getByText('It is on another service, <b>sorry</b>.'));
+    await row(page, 'Winter Tales of the River').click();
     await appears('denied: the dialog says why', dialog(page).getByText('It is on another service, <b>sorry</b>.'));
     await appears('and until when it can\'t be requested', dialog(page).getByText('Can be requested again from'));
     check('without a button', await dialog(page).getByRole('button', { name: 'Request' }).count() === 0);
@@ -145,29 +148,30 @@ async function desktopEnglish() {
     await closeDialog(page);
     await page.request.post('http://127.0.0.1:8080/stub/denialDays/0');
     await page.reload(); // The page asks for finished requests only once a minute.
-    await openDialog(page, 'Winter Tales of the River');
+    await row(page, 'Winter Tales of the River').click();
     await appears('when that time is over it can be requested', dialog(page).getByRole('button', { name: 'Request' }));
     await closeDialog(page);
     await page.request.post('http://127.0.0.1:8080/stub/denialDays/90');
-    check('still on my requests', page.url().includes('#/hopparr') && await page.locator('.hopparrRequests .hopparrCard').count() === 5);
-    await openDialog(page, 'Winter Harbor');
+    check('still on my requests', page.url().includes('#/hopparr') && await page.locator('.hopparrRow').count() === 5);
+    await row(page, 'Winter Harbor').focus();
+    await page.keyboard.press('Enter');
     await appears('not found yet: the dialog with its status', dialog(page).getByText('Logged, this may take longer'));
     await appears('and its overview', dialog(page).getByText('A lighthouse keeper'));
     await closeDialog(page);
-    await openDialog(page, 'Slow Winter');
+    await row(page, 'Slow Winter').click();
     await appears('ready but deleted since: can be requested', dialog(page).getByRole('button', { name: 'Request' }));
     await closeDialog(page);
-    await openDialog(page, 'The Lost Winter');
+    await row(page, 'The Lost Winter').click();
     await page.waitForURL(/#\/details\?id=/, { timeout: 8000 }).then(() => check('ready: the movie\'s own page', true), () => check('ready: the movie\'s own page', false, page.url()));
     await appears('of the right movie', page.getByText('Winter Sun').first());
     await page.goBack();
-    await page.locator('.hopparrRequests .hopparrCard').first().waitFor();
+    await page.locator('.hopparrRow').first().waitFor();
 
     // Away and back.
     await page.goBack();
     await appears('back to search: section returns', page.locator('.hopparrCard'));
     await page.goForward();
-    await appears('forward to requests', page.locator('.hopparrRequests .hopparrCard'));
+    await appears('forward to requests', page.locator('.hopparrRow'));
     await page.evaluate(() => { location.hash = '#/home'; });
     await page.waitForTimeout(1000);
     await search(page, 'harbor');
@@ -212,7 +216,7 @@ async function phoneHungarian() {
     await shot(page, 'phone-dialog-hu');
     check('HTML in the overview is not run', await page.title() !== 'hacked' && await dialog(page).locator('img[src="x"]').count() === 0);
     await dialog(page).getByRole('button', { name: 'Kérem' }).click();
-    await appears('hu: downloading', dialog(page).getByText('Letöltés folyamatban'));
+    await appears('hu: downloading', dialog(page).getByText('Letöltődik'));
     await closeDialog(page);
     await search(page, 'nyár');
     await openDialog(page, 'Jövő nyár');
@@ -225,14 +229,14 @@ async function phoneHungarian() {
     await shot(page, 'phone-menu-hu');
     await openedFromDrawer(page);
     await appears('hu: my requests', page.getByRole('heading', { name: 'Kéréseim' }));
-    await appears('hu: ETA', page.getByText(/Hátravan: (1 óra|(1 óra )?\d+ perc)$/));
+    await appears('hu: when it can be watched', page.getByText(/^Kb\. (1 óra|(1 óra )?\d+ perc) múlva nézhető$/));
     await shot(page, 'phone-requests-hu');
     const overlaps = await page.evaluate(() => {
         const boxes = [...document.querySelectorAll('.MuiToolbar-root a, .MuiToolbar-root button')].map(e => e.getBoundingClientRect()).filter(box => box.width);
         return boxes.some((a, i) => boxes.slice(i + 1).some(b => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
     });
     check('header buttons do not overlap', !overlaps);
-    check('own requests only', await page.locator('.hopparrRequests .hopparrCard').count() === 1);
+    check('own requests only', await page.locator('.hopparrRow').count() === 1);
     check('drawer closed', await entry(page, '.MuiDrawer-root').count() === 0);
     check('no script errors', page.errors.length === 0, page.errors.join('; '));
 }
@@ -295,7 +299,7 @@ async function watching() {
     await appears('paused, found by its TMDB ID', notice(page).getByText('Still downloading: 42% · Download paused'));
     await appears('with its warning', notice(page).getByText('The download isn\'t progressing, so it may stop.'));
     const headers = { 'X-Hopparr-Secret': 'stub-secret', 'X-Hopparr-Admin': 'true' };
-    const all = await (await page.request.get('http://127.0.0.1:8080/api/admin/requests?lang=en', { headers })).json();
+    const { requests: all } = await (await page.request.get('http://127.0.0.1:8080/api/admin/requests?lang=en&finished=50', { headers })).json();
     await page.request.post(`http://127.0.0.1:8080/api/admin/requests/${all.find(view => view.request.tmdbId === 17).request.id}/resume?lang=en`, { headers });
     await appears('it follows the download', notice(page).getByText('Still downloading: 95%'));
     check('the warning goes too', await notice(page).getByText('may stop').count() === 0);
@@ -311,7 +315,7 @@ async function watching() {
     await search(page, 'river');
     const river = card(page, 'Slow River');
     await appears('search card: can be watched', river.getByText('Can be watched already'));
-    await appears('search card: the warning', river.getByText('Better wait about 45 minutes'));
+    check('search card: the rest is left to the dialog', await river.locator('.hopparrStatus > *').count() === 2);
     await openDialog(page, 'Slow River');
     await appears('dialog: the warning', dialog(page).getByText('Better wait about 45 minutes'));
     await shot(page, 'desktop-watchable-slow-en');
@@ -326,13 +330,39 @@ async function watching() {
     await search(page, 'clock');
     await appears('stopped', card(page, 'Stopped Clock').getByText('Stopped', { exact: true }));
     await join(page, 'Stopped Clock', 'Me too');
+
+    // Not enough is downloaded yet.
+    await search(page, 'reel');
+    await appears('search card: when it can be watched', card(page, 'The Long Reel').getByText('Can be watched in about 26 minutes'));
+    check('and nothing more', await card(page, 'The Long Reel').locator('.hopparrStatus > *').count() === 2);
+    await shot(page, 'desktop-waiting-card-en');
+    await openDialog(page, 'The Long Reel');
+    await dialog(page).getByRole('button', { name: 'Me too' }).click();
+    await dialog(page).getByRole('button', { name: 'Me too' }).waitFor({ state: 'detached' });
+    const lines = scope => scope.locator('.hopparrWatchable').evaluate(node => [...node.parentElement.children].map(line => line.textContent).filter(Boolean).join('|'));
+    const all22 = 'Downloading · 12%|Can be watched in about 26 minutes|Download time left: 1 hour 30 minutes';
+    check('dialog: percentage, when it can be watched, and the whole download', await lines(dialog(page)) === all22, await lines(dialog(page)));
+    await shot(page, 'desktop-waiting-en');
+    await closeDialog(page);
+
     await openRequests(page);
-    await appears('my requests: the warning', card(page, 'Slow River').getByText('Better wait about 45 minutes'));
-    await appears('my requests: stopped', card(page, 'Stopped Clock').getByText('Stopped', { exact: true }));
-    check('no warning for the fast one', await card(page, 'Early Show').getByText('may stop').count() === 0);
+    await row(page, 'The Long Reel').waitFor();
+    check('my requests: the same', await lines(row(page, 'The Long Reel')) === all22, await lines(row(page, 'The Long Reel')));
+    const bar = await row(page, 'The Long Reel').locator('.itemProgressBarForeground').evaluate(node => node.offsetWidth / node.parentElement.offsetWidth);
+    check('with a progress bar', Math.abs(bar - 0.12) < 0.01, bar);
+    check('only for downloads', await page.locator('.hopparrRow .itemProgressBar').count() === await page.locator('.hopparrRow').getByText(/^Download(ing| paused) · /).count());
+    await appears('my requests: the warning', row(page, 'Slow River').getByText('Better wait about 45 minutes'));
+    await appears('my requests: stopped', row(page, 'Stopped Clock').getByText('Stopped', { exact: true }));
+    check('no warning for the fast one', await row(page, 'Early Show').getByText('may stop').count() === 0);
+    await page.mouse.move(0, 0);
     await shot(page, 'desktop-requests-watchable-en');
-    await openDialog(page, 'Early Show');
-    await page.waitForURL(/#\/details\?id=/).then(() => check('its card opens the movie', page.url().includes(ids['Early Show']), page.url()));
+    const [reel, poster] = [await row(page, 'The Long Reel').elementHandle(), await row(page, 'The Long Reel').locator('img').elementHandle()];
+    await reel.focus();
+    await page.waitForResponse(response => response.url().includes('Hopparr/Requests'), { timeout: 8000 });
+    await page.waitForTimeout(500);
+    check('rows, posters and the focus stay while polling', await poster.evaluate(node => node.isConnected) && await reel.evaluate(node => node === document.activeElement));
+    await row(page, 'Early Show').click();
+    await page.waitForURL(/#\/details\?id=/).then(() => check('its row opens the movie', page.url().includes(ids['Early Show']), page.url()));
     await appears('which says that it still downloads', notice(page).getByText('Still downloading'));
 
     // Usually nothing is downloading.
@@ -351,20 +381,27 @@ async function watching() {
 async function watchingPhone() {
     const page = await login('anna', 'hu-HU', PHONE);
     await page.waitForTimeout(8000); // Until enough is downloaded.
-    for (const title of ['Korai vetítés', 'Lassú folyó', 'Félbehagyott dal']) await join(page, title, 'Kérem én is');
+    for (const title of ['Hosszú tekercs', 'Korai vetítés', 'Lassú folyó', 'Félbehagyott dal']) await join(page, title, 'Kérem én is');
     await page.waitForFunction(() => window.toasts.some(toast => toast.includes('Korai vetítés már nézhető, miközben'))).then(() => check('hu: toast', true));
     await openDialog(page, 'Félbehagyott dal');
     await appears('hu: paused', dialog(page).getByText('A letöltés szünetel'));
-    check('hu: without time left', await dialog(page).getByText('Hátravan').count() === 0);
+    check('hu: without time left', await dialog(page).getByText('hátravan').count() === 0);
     await appears('hu: warning', dialog(page).getByText('Most nem halad a letöltés, ezért megakadhat.'));
     await shot(page, 'phone-paused-hu');
     await closeDialog(page);
     await openRequests(page);
-    await appears('hu: watchable', card(page, 'Lassú folyó').getByText('Már nézhető'));
-    await appears('hu: how long to wait', card(page, 'Lassú folyó').getByText('Ennyit érdemes még várni: 45 perc.'));
+    await appears('hu: watchable', row(page, 'Lassú folyó').getByText('Már nézhető'));
+    await appears('hu: how long to wait', row(page, 'Lassú folyó').getByText('Ennyit érdemes még várni: 45 perc.'));
     check('no toast for those that may stop', (await page.evaluate(() => window.toasts)).filter(toast => /Lassú|Félbehagyott/.test(toast)).length === 0);
+    await appears('hu: when it can be watched', row(page, 'Hosszú tekercs').getByText('Kb. 26 perc múlva nézhető', { exact: true }));
+    await appears('hu: and the whole download', row(page, 'Hosszú tekercs').getByText('A letöltésből hátravan: 1 óra 30 perc', { exact: true }));
+    check('requests fit the screen', await page.evaluate(() => document.documentElement.scrollWidth) <= 390);
     await shot(page, 'phone-requests-watchable-hu');
-    await openDialog(page, 'Lassú folyó');
+    await row(page, 'Hosszú tekercs').tap();
+    await appears('hu: dialog', dialog(page).getByText('Kb. 26 perc múlva nézhető'));
+    await shot(page, 'phone-waiting-hu');
+    await closeDialog(page);
+    await row(page, 'Lassú folyó').tap();
     await appears('hu: notice', notice(page).getByText('Még letöltődik: 95%'));
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     check('fits the screen', width <= 390, width);
@@ -412,7 +449,7 @@ async function lightTheme() {
     await dialog(page).locator('.hopparrSpinner').waitFor({ state: 'detached' });
     await closeDialog(page);
     await openRequests(page);
-    await page.locator('.hopparrRequests .hopparrCard').first().waitFor();
+    await page.locator('.hopparrRow').first().waitFor();
     await shot(page, 'desktop-light-requests-hu');
     check('no script errors', page.errors.length === 0, page.errors.join('; '));
 }
@@ -464,8 +501,8 @@ async function twoPeople() {
     await anna.waitForFunction(() => window.toasts.some(toast => toast.includes('Slow Winter')), null, { timeout: 25000 }).then(() => check('ready toast after joining', true));
     check('no toast for a movie only the other one wanted', !(await admin.evaluate(() => window.toasts)).some(toast => toast.includes('Lost Winter')));
     await openRequests(admin);
-    await appears('joined one is in my requests', admin.locator('.hopparrRequests .hopparrCard').getByText('Winter Harbor'));
-    check('and only joined or own ones', await admin.locator('.hopparrRequests .hopparrCard').count() === 2);
+    await appears('joined one is in my requests', admin.locator('.hopparrRow').getByText('Winter Harbor'));
+    check('and only joined or own ones', await admin.locator('.hopparrRow').count() === 2);
     check('answers never name another user', !(await api(admin, 'Hopparr/Search?q=win&lang=en')).body.includes(await anna.evaluate(() => ApiClient.getCurrentUserId())));
     check('no script errors', anna.errors.concat(admin.errors).length === 0, anna.errors.concat(admin.errors).join('; '));
 }

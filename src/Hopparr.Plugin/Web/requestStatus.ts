@@ -2,7 +2,7 @@ import type { MovieResult, RequestStatus, RequestView } from './api';
 import { button, element } from './dom';
 import { duration } from './duration';
 import { keepUpdated, own, sending, sendRequest } from './requests';
-import { fill, text } from './texts';
+import { fill, percent, text } from './texts';
 
 /** Nothing left to join: the movie is there, or won't come. */
 const FINAL: RequestStatus[] = ['Ready', 'Denied'];
@@ -12,7 +12,7 @@ const currentRequest = (movie: MovieResult) => own?.find(r => r.id === movie.req
 export const isPlayable = (request: RequestView) => request.status === 'Ready' || request.isWatchable;
 
 /** What became of a movie's request, and the button to request it or to join somebody else's request. */
-export function requestAction(movie: MovieResult, onRequest: () => void = () => void sendRequest(movie)) {
+export function requestAction(movie: MovieResult, describe = requestStatus, onRequest: () => void = () => void sendRequest(movie)) {
     const status = element('div', 'hopparrStatus');
     const choice = element('div', 'hopparrChoice');
     let shownLabel: 'request' | 'meToo' | undefined;
@@ -20,7 +20,7 @@ export function requestAction(movie: MovieResult, onRequest: () => void = () => 
         const request = currentRequest(movie);
         const isSending = sending.has(movie.tmdbId);
         if (isSending) status.replaceChildren(spinner('sending'));
-        else status.replaceChildren(...request ? requestStatus(request) : [], movie.refusal ? text(movie.refusal) : '');
+        else status.replaceChildren(...request ? describe(request) : [], movie.refusal ? text(movie.refusal) : '');
 
         let label: typeof shownLabel;
         if (isSending || movie.refusal) label = undefined;
@@ -48,7 +48,7 @@ export const spinner = (label: 'sending' | 'searching') =>
     element('div', 'hopparrLoading', element('div', 'hopparrSpinner'), element('div', '', text(label)));
 
 export function requestStatus(request: RequestView) {
-    const status = element('div', '', text(request.isPaused ? 'paused' : request.status));
+    const status = statusLine(request);
     if (request.status === 'Denied') {
         return [
             status,
@@ -57,12 +57,33 @@ export function requestStatus(request: RequestView) {
         ];
     }
     if (request.status !== 'Downloading') return [status];
-    const time = request.etaSeconds === null ? text('calculating') : duration(request.etaSeconds);
+    const { watching, timeLeft } = downloadTimes(request);
     return [
         status,
-        ...request.isPaused ? [] : [element('div', 'secondary', fill(text('timeLeft'), { time }))],
-        ...request.isWatchable ? [element('div', 'hopparrWatchable', text('watchable')), ...watchWarning(request)] : [],
+        ...watching ? [element('div', 'hopparrWatchable', watching)] : [],
+        ...request.isWatchable ? watchWarning(request) : [],
+        ...timeLeft ? [element('div', 'secondary', timeLeft)] : [],
     ];
+}
+
+/** Below a poster there is little room: only what matters most about a download. The dialog says the rest. */
+export function briefStatus(request: RequestView) {
+    if (request.status !== 'Downloading') return requestStatus(request);
+    const { watching, timeLeft } = downloadTimes(request);
+    const time = watching ?? timeLeft;
+    return [statusLine(request), ...time ? [element('div', 'secondary', time)] : []];
+}
+
+const statusLine = ({ status, isPaused, progress }: RequestView) =>
+    element('div', '', `${text(isPaused ? 'paused' : status)}${status === 'Downloading' ? ` · ${percent(progress ?? 0)}` : ''}`);
+
+/** When a download can be watched, and the time left of the whole download, unless that says nothing new. */
+export function downloadTimes({ isPaused, isWatchable, waitSeconds, etaSeconds }: RequestView) {
+    const wait = waitSeconds === null ? undefined : duration(waitSeconds);
+    const eta = etaSeconds === null ? undefined : duration(etaSeconds);
+    const watching = isWatchable ? text('watchable') : wait && fill(text('watchableIn'), { time: wait });
+    const isNew = !watching || eta && (isWatchable || eta !== wait);
+    return { watching, timeLeft: isNew && !isPaused ? fill(text('timeLeft'), { time: eta ?? text('calculating') }) : undefined };
 }
 
 /** Why playing a movie that is still downloading may stop. */
