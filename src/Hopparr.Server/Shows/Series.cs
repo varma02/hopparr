@@ -34,13 +34,22 @@ public sealed record SeriesDetails(
 {
     public IEnumerable<IGrouping<int, Episode>> Seasons => Episodes.GroupBy(e => e.Season);
 
-    /// <summary>The last episode has aired: TVDB marks it as the finale, a later season has started, or the series has ended.</summary>
+    /// <summary>TVDB does not mark every finale. No season takes a longer break without a date for its next episode.</summary>
+    private static readonly TimeSpan LongestBreak = TimeSpan.FromDays(21);
+
+    /// <summary>
+    /// Every episode has aired, and no more will come: TVDB marks the last one as the finale, a later season has started, the series
+    /// has ended, or nothing has been announced for weeks.
+    /// </summary>
     public bool IsOver(int season, DateTimeOffset now)
     {
         var episodes = Episodes.Where(e => e.Season == season).ToList();
         return episodes.Count > 0
             && episodes.All(e => e.HasAired(now))
-            && (HasEnded || episodes[^1].IsFinale || Episodes.Any(e => e.Season > season && e.HasAired(now)));
+            && (HasEnded
+                || episodes[^1].IsFinale
+                || episodes.Max(e => e.AirsAt) + LongestBreak <= now
+                || Episodes.Any(e => e.Season > season && e.HasAired(now)));
     }
 }
 
