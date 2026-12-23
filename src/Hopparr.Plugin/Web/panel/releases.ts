@@ -2,7 +2,7 @@ import { element } from '../dom';
 import { language } from '../texts';
 import { get, post, QUALITIES, type ReleaseView } from './api';
 import { openDeletion, titleOf } from './deletion';
-import { actionButton, sortSelect } from './forms';
+import { actionButton, latestContent, sortSelect } from './forms';
 import { languageNames } from './languages';
 import type { MovieToFind } from './navigation';
 import { type Texts, texts } from './texts';
@@ -32,28 +32,40 @@ const ORDERS: Record<Sort, (a: ReleaseView, b: ReleaseView) => number> = {
 };
 
 /**
- * Every release of a movie, each with what can be done with it, and the choice of their order.
- * @param otherWords To search for instead of the movie, if any.
+ * Every release of a movie, each with what can be done with it. The choice of their order is for the movie's header; it works
+ * once there is something to sort.
  */
-export async function releaseList(movie: MovieToFind, otherWords: string, onDownload: () => void, onRemoved: () => void) {
-    const releases = await get<ReleaseView[]>(`movies/${movie.tmdbId}/releases`, otherWords ? { q: otherWords } : {});
-    if (releases.length === 0) return [emptyState(otherWords ? texts().noOtherReleases : texts().noReleases, 'search_off')];
-    const rows = new Map(releases.map(release => [release, releaseRow(movie, release, onDownload, onRemoved)]));
+export function releaseList(movie: MovieToFind, onDownload: () => void, onRemoved: () => void) {
+    const results = latestContent();
+    const sort = sortSelect<Sort>(texts().releaseSorts);
 
-    const group = (heading: string, members: ReleaseView[]) => members.length === 0 ? [] : [
-        element('h3', 'hopparrHeading', `${heading} (${members.length})`),
-        list(...members.map(release => rows.get(release)!)),
-    ];
-    const groups = element('div', 'hopparrStack');
-    const show = () => {
-        const sorted = releases.toSorted(ORDERS[sort.value()]);
-        groups.replaceChildren(
-            ...group(texts().acceptable, sorted.filter(release => release.rejections.length === 0)),
-            ...group(texts().rejected, sorted.filter(release => release.rejections.length > 0)));
+    /** @param otherWords To search for instead of the movie, if any. */
+    const load = (otherWords: string) => {
+        sort.select.disabled = true;
+        return results.show(texts().searchingSite, async signal => {
+            const releases = await get<ReleaseView[]>(`movies/${movie.tmdbId}/releases`, otherWords ? { q: otherWords } : {});
+            if (signal.aborted) return [];
+            if (releases.length === 0) return [emptyState(otherWords ? texts().noOtherReleases : texts().noReleases, 'search_off')];
+            const rows = new Map(releases.map(release => [release, releaseRow(movie, release, onDownload, onRemoved)]));
+
+            const group = (heading: string, members: ReleaseView[]) => members.length === 0 ? [] : [
+                element('h3', 'hopparrHeading', `${heading} (${members.length})`),
+                list(...members.map(release => rows.get(release)!)),
+            ];
+            const groups = element('div', 'hopparrStack');
+            const show = () => {
+                const sorted = releases.toSorted(ORDERS[sort.value()]);
+                groups.replaceChildren(
+                    ...group(texts().acceptable, sorted.filter(release => release.rejections.length === 0)),
+                    ...group(texts().rejected, sorted.filter(release => release.rejections.length > 0)));
+            };
+            sort.select.addEventListener('change', show, { signal });
+            sort.select.disabled = false;
+            show();
+            return [groups];
+        });
     };
-    const sort = sortSelect<Sort>(texts().releaseSorts, show);
-    show();
-    return [element('div', 'hopparrSort', sort.root), groups];
+    return { root: results.root, sort: sort.root, load };
 }
 
 function releaseRow(movie: MovieToFind, release: ReleaseView, onDownload: () => void, onRemoved: () => void) {

@@ -1,5 +1,5 @@
 import { element } from '../dom';
-import { type DiscordView, explain, get, type LibraryView, post, put, saveSettings, sendDiscordTest, type ServerSettings, type SiteView } from './api';
+import { type DiscordView, get, type LibraryView, post, put, saveSettings, sendDiscordTest, type ServerSettings, type SiteView } from './api';
 import { type Configuration, saveConfiguration, savedConfiguration, testConnection } from './connection';
 import { actionButton, field, form, input, loadedSection, numberInput, select } from './forms';
 import { languageName } from './languages';
@@ -58,58 +58,69 @@ async function containerSettings(onChange: () => void) {
     const [site, discord, settings, library, encoding] = await Promise.all([
         get<SiteView>('site'), get<DiscordView>('discord'), get<ServerSettings>('settings'), get<LibraryView>('library'), encodingOptions(),
     ]);
-    return [...siteForms(site, onChange), discordForm(discord, settings, onChange), retryForm(settings), denialForm(settings), watchingForm(settings, encoding), libraryPart(library)];
+    return [siteForm(site, onChange), discordForm(discord, settings, onChange), retryForm(settings), denialForm(settings), watchingForm(settings, encoding), libraryPart(library)];
 }
 
-function siteForms(site: SiteView, onChange: () => void) {
+function siteForm(site: SiteView, onChange: () => void) {
+    let savedName: string | null;
     const status = statusLine();
     const userName = input('text', site.userName ?? '');
     userName.autocomplete = 'off';
     userName.required = true;
     const password = input('password');
     password.autocomplete = 'new-password';
-    password.required = true;
+    const passwordField = field(texts().password, password, texts().passwordHelp);
     const code = input('text');
     code.autocomplete = 'one-time-code';
     code.inputMode = 'numeric';
 
-    const show = (changed: SiteView) => {
-        if (changed.userName === null) status.show(texts().credentialsMissing, false);
-        else status.show(texts().siteStatuses[changed.status], changed.status === 'Ok');
+    /** The saved password only fits the saved user name. */
+    const askForPassword = () => {
+        password.required = userName.value.trim() !== savedName;
+        passwordField.lastElementChild!.classList.toggle('hide', password.required);
+    };
+    userName.addEventListener('input', askForPassword);
+    const show = (current: SiteView) => {
+        savedName = current.userName;
+        askForPassword();
+        if (savedName === null) status.show(texts().credentialsMissing, false);
+        else status.show(texts().siteStatuses[current.status], current.status === 'Ok');
     };
     show(site);
 
-    return [
-        form('travel_explore', 'nCore', texts().save,
-            async () => {
-                show(await put<SiteView>('site/credentials', { userName: userName.value.trim(), password: password.value }));
-                password.value = '';
-                toast(texts().saved);
-                onChange();
-            },
-            [status.root, field(texts().userName, userName), field(texts().password, password, texts().passwordHelp)]),
-        form('vpn_key', texts().siteLogin, texts().logIn,
-            async () => {
+    return form('travel_explore', 'nCore', texts().logIn,
+        async () => {
+            try {
+                if (password.value) show(await put<SiteView>('site/credentials', { userName: userName.value.trim(), password: password.value }));
                 show(await post<SiteView>('site/login', { twoFactorCode: code.value.trim() || null }));
-                code.value = '';
+                password.value = '';
                 toast(texts().loggedIn);
+            } catch (error) {
+                // The error itself says more than one about asking for the status.
+                await get<SiteView>('site').then(show, () => {});
+                throw error;
+            } finally {
+                // It can be used only once.
+                code.value = '';
                 onChange();
-            },
-            [field(texts().twoFactorCode, code, texts().twoFactorHelp)]),
-    ];
+            }
+        },
+        [status.root, field(texts().userName, userName), passwordField, field(texts().twoFactorCode, code, texts().twoFactorHelp)]);
 }
 
 function discordForm(discord: DiscordView, settings: ServerSettings, onChange: () => void) {
     const webhook = input('url');
     webhook.autocomplete = 'off';
-    webhook.required = true;
     const state = statusLine();
     const sendTest = actionButton(texts().sendTest, async () => {
         await sendDiscordTest();
         toast(texts().testSent);
     });
     const remove = actionButton(texts().removeWebhook, async () => {
-        if (await confirmed(`${texts().removeWebhook}?`, texts().webhookMissing, texts().removeWebhook, 'error')) await save(null);
+        if (await confirmed(`${texts().removeWebhook}?`, texts().webhookMissing, texts().removeWebhook, 'error')) {
+            await saveWebhook(null);
+            toast(texts().saved);
+        }
     }, 'hp-btn-ghost hp-error');
     const show = ({ isWebhookSet }: DiscordView) => {
         state.show(isWebhookSet ? texts().webhookSet : texts().webhookMissing, isWebhookSet);
@@ -117,18 +128,19 @@ function discordForm(discord: DiscordView, settings: ServerSettings, onChange: (
         remove.classList.toggle('hide', !isWebhookSet);
     };
     show(discord);
-    const save = async (webhookUrl: string | null) => {
+    const saveWebhook = async (webhookUrl: string | null) => {
         show(await put<DiscordView>('discord', { webhookUrl }));
         webhook.value = '';
-        toast(texts().saved);
         onChange();
     };
-    // Saved at once: the form's button is about the webhook.
     const messageLanguage = select(TRANSLATIONS.map(code => [code, languageName(code)]), settings.alertLanguage);
-    messageLanguage.addEventListener('change', () => void saveSettings({ alertLanguage: messageLanguage.value })
-        .then(() => toast(texts().saved), async error => toast(await explain(error), 'error')));
     return form('notifications', 'Discord', texts().save,
-        () => save(webhook.value.trim()),
+        async () => {
+            const typed = webhook.value.trim();
+            if (typed) await saveWebhook(typed);
+            await saveSettings({ alertLanguage: messageLanguage.value });
+            toast(texts().saved);
+        },
         [state.root, field(texts().webhook, webhook), field(texts().alertLanguage, messageLanguage)],
         [sendTest, remove]);
 }

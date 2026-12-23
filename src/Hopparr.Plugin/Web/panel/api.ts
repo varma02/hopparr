@@ -4,6 +4,13 @@ import { texts } from './texts';
 
 /* Mirrors Hopparr.Contracts/AdminApi.cs, as the container writes it. */
 
+/** Newest first: all that are open or denied for now, and as many finished ones as were asked for. */
+export interface AdminRequests {
+    requests: AdminRequestView[];
+    /** Whether there are more finished ones. */
+    hasMore: boolean;
+}
+
 export type FailureReason = 'QBittorrentRefused' | 'TorrentMissing' | 'TorrentBroken' | 'ImportFailed' | 'Unexpected';
 
 export type ImportFailure =
@@ -18,6 +25,8 @@ export interface AdminRequestView {
     failureDetail: string | null;
     /** Set once qBittorrent has the torrent. */
     torrentHash: string | null;
+    /** Of the whole torrent. Only while downloading. */
+    sizeBytes: number | null;
     /** Another version of a movie that is in the library or downloading already. */
     isExtra: boolean;
 }
@@ -169,7 +178,8 @@ export interface LibraryVersion {
     path: string;
     kind: LibraryFileKind;
     sizeBytes: number | null;
-    height: number | null;
+    /** As releases are named, also for a cropped picture; 480 stands for anything lower than 720. */
+    resolution: 2160 | 1080 | 720 | 480 | null;
     audioLanguages: string[];
     subtitleLanguages: string[];
 }
