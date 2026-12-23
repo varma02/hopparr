@@ -97,8 +97,8 @@ follow "$anna" 4 Ready
 
 say '== g. the library, with movies from before Hopparr'
 until [[ "$(admin GET library/movies | jq .total)" == 7 ]]; do sleep 1; done
-admin GET library/movies | jq -c '.movies[] | [.title, .imdbId, .tmdbId, (.versions[] | .kind, .sizeBytes, .height, .path)]'
-expect 'a page holds what Jellyfin knows' "$(admin GET 'library/movies?q=fifth' | jq -c '[.total, (.movies[0] | .imdbId, .year, (.versions[0] | .kind, .height))]')" '[1,"tt0000005",2020,"Link",360]'
+admin GET library/movies | jq -c '.movies[] | [.title, .imdbId, .tmdbId, (.versions[] | .kind, .sizeBytes, .resolution, .path)]'
+expect 'a page holds what Jellyfin knows' "$(admin GET 'library/movies?q=fifth' | jq -c '[.total, (.movies[0] | .imdbId, .year, (.versions[0] | .kind, .resolution))]')" '[1,"tt0000005",2020,"Link",480]'
 expect 'the second page is empty' "$(admin GET 'library/movies?start=50' | jq -c .movies)" '[]'
 # version <title>: the endpoint of a movie's only version
 version() { admin GET library/movies | jq -r --arg title "$1" '.movies[] | select(.title | startswith($title)) | "library/movies/\(.itemId)/versions/\(.versions[0].versionId)"'; }
@@ -134,8 +134,8 @@ download() {
   local release; release="$(admin GET "movies/$1/releases" | jq -c ".[] | select(.torrentId == \"$2\") | {torrentId, name}")"
   admin POST "movies/$1/download" "$release" | jq -r .request.id
 }
-# versions <title>: height and path of each
-versions() { admin GET library/movies | jq -c --arg title "$1" '[.movies[] | select(.title | startswith($title)).versions[] | [.height, .path]] | sort'; }
+# versions <title>: resolution and path of each
+versions() { admin GET library/movies | jq -c --arg title "$1" '[.movies[] | select(.title | startswith($title)).versions[] | [.resolution, .path]] | sort'; }
 
 say '== h. another version of a movie of the old library, in the folder that it has'
 old_item="$(version 'Fifth Road')"; old_item="${old_item#library/movies/}"; old_item="${old_item%%/*}"
@@ -144,7 +144,7 @@ id="$(download 5 5-0)"
 expect 'it is an extra' "$(as_admin "$id" | jq .isExtra)" true
 reach "$id" '.request.status == "Ready"'
 fifth='/media/movies/Fifth Road (2020) [old] [imdbid-tt0000005]/Fifth Road (2020) [old] [imdbid-tt0000005]'
-expect 'Jellyfin has one movie with both versions' "$(versions 'Fifth Road')" "[[360,\"$fifth - 360p.mkv\"],[720,\"$fifth - BluRay-720p.mkv\"]]"
+expect 'Jellyfin has one movie with both versions' "$(versions 'Fifth Road')" "[[480,\"$fifth - 360p.mkv\"],[720,\"$fifth - BluRay-720p.mkv\"]]"
 expect 'and lists it once' "$(get "$anna" 'Items?recursive=true&includeItemTypes=Movie&searchTerm=fifth&fields=MediaSources' | jq -c '[.TotalRecordCount, (.Items[0].MediaSources | length)]')" '[1,2]'
 copy="$(admin GET movies/5/releases | jq -c '.[0] | [.copy.versionId, .isDownloading]')"
 plays "$(jq -r '.[0]' <<< "$copy")" Fifth.Road.2020.mkv
