@@ -62,11 +62,19 @@ torrent() { torrents "$1" | jq -c '.[0]'; }
 # wanted <start of the name>: its files that are downloaded, without folders
 wanted() { qbt "files?hash=$(torrent "$1" | jq -r .hash)" | jq -c '[.[] | select(.priority > 0).name | split("/")[-1]] | sort'; }
 
-# seeder_comes_back: has the seeder announce itself, and so connect again. A torrent that is given more files after it was complete has
-# dropped its seeds. It waits a minute before it takes one back, and now and then until the seed's next announce, which is up to 30
-# minutes later. On the real site there are other seeds.
+# seeder_comes_back <start of the name>: has the seeder announce itself until the torrent has it as a seed again. When a complete
+# torrent is given more files, qBittorrent 5.2.4 does not connect again to the seeds that it knows. It only does so once it learns of
+# a new peer, or a seed connects by itself after its next announce, up to 30 minutes later. No reannounce, restart or recheck on its
+# own side helps.
 seeder_comes_back() {
-  podman exec hopparr-e2e-seeder sh -c 'curl -sSf -H "Authorization: Bearer $(cat /tmp/api-key)" -d hashes=all http://127.0.0.1:8080/api/v2/torrents/reannounce'
+  local hash; hash="$(torrent "$1" | jq -r .hash)"
+  wait_for 'the seeder is back' 180 has_seed "$1" "$hash"
+}
+has_seed() {
+  torrent "$1" | jq -e '.num_seeds > 0 or .progress == 1' > /dev/null && return
+  podman exec hopparr-e2e-seeder sh -c 'curl -sSf -H "Authorization: Bearer $(cat /tmp/api-key)" -d "hashes=$0" http://127.0.0.1:8080/api/v2/torrents/reannounce' "$2"
+  sleep 3
+  return 1
 }
 
 # told <what> <number> <pattern>: waits for so many Discord messages like that. What is settled before it is sent is not sent any more.
@@ -138,7 +146,7 @@ say '== c. the other season of the same pack'
 expect 'it starts downloading at once' "$(request "$bela" 101 '[2]' | jq -c '.[0] | [.season, .status]')" '[2,"Downloading"]'
 expect 'no second torrent' "$(torrents Silver.Harbor | jq length)" 1
 expect 'every file is wanted' "$(qbt "files?hash=$hash" | jq -c 'map(.priority > 0) | all')" true
-seeder_comes_back
+seeder_comes_back Silver.Harbor
 ready 101 2
 expect 'Jellyfin has both' "$(listed 'Silver Harbor')" '1x01 1x02 1x03 2x01 2x02 2x03'
 for n in 1 2 3; do plays 'Silver Harbor' 2 "$n" "$pack/Silver.Harbor.S02.$tags/Silver.Harbor.S02E0$n.$tags.mkv"; done
@@ -314,13 +322,13 @@ reach 105 1 '.request.inLibrary == 1'
 expect 'so does the second' "$(approve 2)" Downloading
 expect 'the first is stopped when half of it is there' "$(stop 1 false)" Stopped
 expect 'what it has brought stays' "$(on_disk 'ls /media/series/Green*/*')" 'Green Tower S01E01.mkv'
-seeder_comes_back
+seeder_comes_back Green.Tower
 ready 105 2
 expect 'the torrent kept that episode' "$(wanted Green.Tower | jq -c 'length')" 3
 plays 'Green Tower' 1 1 "Green.Tower.S01-S02.$tags/Green.Tower.S01E01.$tags.mkv"
 speed 3000000
 approve 1 > /dev/null
-seeder_comes_back
+seeder_comes_back Green.Tower
 ready 105 1
 expect 'everything is there in the end' "$(listed 'Green Tower') $(torrent Green.Tower | jq -c '[.progress, .amount_left, .size == .total_size]')" '1x01 1x02 2x01 2x02 [1,0,true]'
 
