@@ -41,7 +41,7 @@ Hopparr checks this when it starts and before each import, and reports a problem
 4. Open Dashboard > Plugins > Hopparr. Enter `http://hopparr:8080` and the `HOPPARR_SECRET` from `hopparr.env`, test the connection, and save.
 5. In Hopparr's admin panel, open Settings. Log in to nCore with your user name, password and, if your account uses one, a 2FA code. Then save the Discord webhook.
 
-If your movie library is still empty, the first movie takes about two minutes longer to appear. Jellyfin ignores a library folder that was empty until its next full scan, which Hopparr then starts.
+If your movie or series library is still empty, its first title takes about two minutes longer to appear. Jellyfin ignores a library folder that was empty until its next full scan, which Hopparr then starts.
 
 ## Watching while it downloads
 Users can start watching a movie when 30% of it is downloaded. You can change the percentage in the panel under Settings > Watching while downloading, or leave it empty to wait for the whole movie. Until then, users see in about how long they can watch it. After that, they see a warning when the download is slower than the movie plays.
@@ -58,7 +58,7 @@ Nothing needs the .NET SDK on your machine; it runs in a container.
 docker build -t hopparr .   # the container image
 ./build-plugin.sh           # the plugin, in artifacts/
 ./dev.sh test               # unit tests
-dev/e2e/up.sh && dev/e2e/test.sh; dev/e2e/down.sh   # a whole request with real Jellyfin and qBittorrent (podman)
+dev/e2e/up.sh && dev/e2e/test.sh && dev/e2e/test-series.sh; dev/e2e/down.sh   # whole requests with real Jellyfin and qBittorrent (podman)
 dev/demo/demo.sh start      # a local demo with the real nCore and other web plugins (podman)
 ```
 
