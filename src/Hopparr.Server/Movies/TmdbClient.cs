@@ -12,6 +12,9 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
     /// <summary>Release dates and streaming listings change daily at most.</summary>
     private static readonly TimeSpan DetailsLifetime = TimeSpan.FromHours(6);
 
+    /// <summary>For going back to a search, and for several users who look for the same. TVDB's searches are kept as long.</summary>
+    public static readonly TimeSpan SearchLifetime = TimeSpan.FromMinutes(10);
+
     /// <summary>
     /// The keyword "softcore". Wider ones, such as "erotic" or "pornography", are also on Basic Instinct and Taxi Driver.
     /// This one is on a few well-known films too, such as Nymphomaniac and the Carry On series, but those have more votes.
@@ -28,11 +31,15 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
     /// <summary>The first 20 hits, most relevant first.</summary>
     public async Task<IReadOnlyList<MovieHit>> SearchAsync(string query, Language language, CancellationToken ct)
     {
+        var key = ("movies", query.Trim().ToLowerInvariant(), language);
+        if (cache.TryGetValue(key, out IReadOnlyList<MovieHit>? cached)) return cached!;
+
         using var response = await http.GetAsync(
             Address($"search/movie?query={Uri.EscapeDataString(query)}&language={language.Locale}&include_adult=false"), ct);
-        return (await ReadAsync<SearchAnswer>(response, ct)).Results
+        IReadOnlyList<MovieHit> hits = (await ReadAsync<SearchAnswer>(response, ct)).Results
             .Select(r => new MovieHit(r.Id, r.Title, NullIfEmpty(r.Overview), PosterUrl(r.PosterPath)))
             .ToList();
+        return cache.Set(key, hits, SearchLifetime);
     }
 
     /// <summary>Null when TMDB does not know the movie, or knows no release date for it at all.</summary>

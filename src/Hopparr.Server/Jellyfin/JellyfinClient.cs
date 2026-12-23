@@ -63,13 +63,6 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
     public Task<ItemPage<JellyfinSeries>> GetSeriesAsync(string? search, LibrarySort sort, int start, int count, CancellationToken ct) =>
         GetItemsAsync<JellyfinSeries>(Series, $"{SeriesFields}&{PageOf(search, sort, start, count)}", ct);
 
-    /// <summary>
-    /// How many episodes a series has, specials included. One file with two episodes counts once. Jellyfin's own field for this,
-    /// RecursiveItemCount, is empty for an API key.
-    /// </summary>
-    public async Task<int> CountEpisodesAsync(string seriesId, CancellationToken ct) =>
-        (await GetItemsAsync<Item>(Episodes, $"parentId={seriesId}&isMissing=false&limit=0", ct)).TotalRecordCount;
-
     /// <summary>The episodes of a series with their media streams, by season and number, kept briefly. Missing ones that Jellyfin only knows of are left out.</summary>
     public async Task<IReadOnlyList<JellyfinEpisode>> GetEpisodesAsync(Guid seriesId, CancellationToken ct)
     {

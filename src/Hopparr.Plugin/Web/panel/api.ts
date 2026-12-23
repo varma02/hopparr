@@ -277,9 +277,9 @@ export interface LibrarySeriesView {
     tvdbId: number | null;
     /** How many have an episode in the library, without the specials. */
     seasons: number;
-    /** How many files there are, specials included. */
+    /** How many Jellyfin has, specials included. One file with two episodes counts once. */
     episodes: number;
-    /** Of all these files. */
+    /** Of all their files. */
     sizeBytes: number;
 }
 

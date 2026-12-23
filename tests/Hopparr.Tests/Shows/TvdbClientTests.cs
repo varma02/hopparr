@@ -132,6 +132,10 @@ public sealed class TvdbClientTests : IAsyncDisposable
             ],
             hungarian);
         Assert.Equal([("The Tower", "In English."), ("Tower Two", null)], english.Select(h => (h.Title, h.Overview)));
+
+        var asked = Tvdb.Requests.Count;
+        Assert.Equal(hungarian, await Client.SearchAsync("Torony ", Language.Hungarian, default));
+        Assert.Equal(asked, Tvdb.Requests.Count);
     }
 
     [Fact]

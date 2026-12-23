@@ -23,8 +23,11 @@ public sealed partial class TvdbClient(HttpClient http, TmdbClient tmdb, IMemory
     /// <summary>The first 20 hits, most relevant first, without podcasts and series that have no first air date.</summary>
     public async Task<IReadOnlyList<SeriesHit>> SearchAsync(string query, Language language, CancellationToken ct)
     {
+        var key = ("series", query.Trim().ToLowerInvariant(), language);
+        if (cache.TryGetValue(key, out IReadOnlyList<SeriesHit>? cached)) return cached!;
+
         var results = await GetAsync<SearchResult[]>($"search?query={Uri.EscapeDataString(query)}&type=series&limit=20", ct) ?? [];
-        return results
+        IReadOnlyList<SeriesHit> hits = results
             .Where(r => Date(r.FirstAirTime) is not null && !IsPodcast(r))
             .Select(r =>
             {
@@ -42,6 +45,7 @@ public sealed partial class TvdbClient(HttpClient http, TmdbClient tmdb, IMemory
                     NullIfEmpty(r.Thumbnail) ?? NullIfEmpty(r.ImageUrl));
             })
             .ToList();
+        return cache.Set(key, hits, TmdbClient.SearchLifetime);
     }
 
     /// <returns>The TVDB ID; null when TVDB does not know the IMDb ID, or knows it as a movie or an episode.</returns>

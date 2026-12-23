@@ -63,8 +63,8 @@ public sealed record EpisodeFileChoice(string Path, int Episode);
 public sealed record LibrarySeriesPage(IReadOnlyList<LibrarySeriesView> Series, int Total);
 
 /// <param name="Seasons">How many have an episode in the library, without the specials.</param>
-/// <param name="Episodes">How many files there are, specials included.</param>
-/// <param name="SizeBytes">Of all these files.</param>
+/// <param name="Episodes">How many Jellyfin has, specials included. One file with two episodes counts once.</param>
+/// <param name="SizeBytes">Of all their files, with every version.</param>
 public sealed record LibrarySeriesView(
     Guid ItemId, string Title, int? Year, string? ImdbId, int? TvdbId, int Seasons, int Episodes, long SizeBytes);
 

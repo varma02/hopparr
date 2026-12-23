@@ -94,15 +94,15 @@ public sealed class SeriesLibrary(
     }
 
     private async Task<IReadOnlyList<LibrarySeriesView>> ShowAsync(IEnumerable<JellyfinSeries> series, CancellationToken ct) =>
-        await Task.WhenAll(series.Select(async s => Show(s, await Jellyfin.CountEpisodesAsync(s.Id, ct))));
+        await Task.WhenAll(series.Select(async s => Show(s, await Jellyfin.GetEpisodesAsync(Guid.Parse(s.Id), ct))));
 
-    private static LibrarySeriesView Show(JellyfinSeries series, int episodes) => new(
+    private static LibrarySeriesView Show(JellyfinSeries series, IReadOnlyList<JellyfinEpisode> episodes) => new(
         Guid.Parse(series.Id),
         series.Name,
         series.ProductionYear,
         string.IsNullOrEmpty(series.ProviderIds.Imdb) ? null : series.ProviderIds.Imdb,
         int.TryParse(series.ProviderIds.Tvdb, out var tvdbId) ? tvdbId : null,
-        Seasons: 0,
-        episodes,
-        SizeBytes: 0);
+        episodes.Select(e => e.ParentIndexNumber).Where(season => season > 0).Distinct().Count(),
+        episodes.Count,
+        episodes.Sum(e => e.MediaSources.Sum(file => file.Size ?? 0)));
 }

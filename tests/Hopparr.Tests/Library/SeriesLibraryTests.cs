@@ -32,7 +32,7 @@ public sealed class SeriesLibraryTests : IAsyncLifetime
 
         var page = await Library.GetPageAsync("s&h", LibrarySort.Added, 50, default);
         Assert.Contains("&sortBy=DateCreated,SortName&sortOrder=Descending,Ascending&searchTerm=s%26h&startIndex=50&limit=50", server.Services.LastItemsQuery);
-        Assert.Equal([new LibrarySeriesView(item.Id, Folder, 2020, "tt0000200", 42, 0, 4, 0), new(page.Series[1].ItemId, "Other", 2020, null, null, 0, 0, 0)], page.Series);
+        Assert.Equal([new LibrarySeriesView(item.Id, Folder, 2020, "tt0000200", 42, 2, 4, 20_000_000_000), new(page.Series[1].ItemId, "Other", 2020, null, null, 0, 0, 0)], page.Series);
         Assert.Equal(item.Id, Assert.Single((await Library.GetPageAsync("tt0000200", LibrarySort.Title, 0, default)).Series).ItemId);
 
         var seasons = await Library.GetSeasonsAsync(item.Id, default);

@@ -47,6 +47,19 @@ public sealed class TmdbClientTests
         Assert.Null(await client.GetMovieAsync(8, default));
     }
 
+    [Fact]
+    public async Task Remembers_a_search_in_each_language()
+    {
+        services.AddMovie(7, "Vasrét");
+
+        var hits = await client.SearchAsync("vas", Language.Hungarian, default);
+        Assert.Equal(hits, await client.SearchAsync(" Vas", Language.Hungarian, default));
+        Assert.Single(services.Calls);
+
+        await client.SearchAsync("vas", Language.English, default);
+        Assert.Equal(2, services.Calls.Count);
+    }
+
     [Theory]
     [InlineData("en", "", "Meadow Assemble", "Eredeti cím")]          // American title empty: the same as the original.
     [InlineData("hu", "", "Meadow Assemble", "Meadow Assemble")]

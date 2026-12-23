@@ -139,21 +139,17 @@ public sealed partial class FakeServices : HttpMessageHandler
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         switch (request.RequestUri!.AbsolutePath)
         {
-            case "/Items" when request.RequestUri.Query.Contains("&limit=0"):
-                Assert.Contains("includeItemTypes=Episode", request.RequestUri.Query);
-                Assert.Contains("&isMissing=false", request.RequestUri.Query);
-                var counted = Series.Where(s => request.RequestUri.Query.Contains($"&parentId={s.Id:N}&")).Sum(s => s.Episodes.Length);
-                return Text($$"""{"Items": [], "TotalRecordCount": {{counted}}}""");
             case "/Items":
-                LastItemsQuery = request.RequestUri.Query;
-                if (LastItemsQuery.Contains("includeItemTypes=Series"))
-                    return Text($$"""{"Items": [{{string.Join(',', Series.Select(s => s.Json))}}], "TotalRecordCount": {{Series.Count}}}""");
-                if (LastItemsQuery.Contains("includeItemTypes=Episode"))
+                var query = request.RequestUri.Query;
+                if (query.Contains("includeItemTypes=Episode"))
                 {
-                    Assert.Contains("&isMissing=false", LastItemsQuery);
-                    var episodes = Series.Where(s => LastItemsQuery.Contains($"&parentId={s.Id:N}&")).SelectMany(s => s.Episodes).ToList();
+                    Assert.Contains("&isMissing=false", query);
+                    var episodes = Series.Where(s => query.Contains($"&parentId={s.Id:N}&")).SelectMany(s => s.Episodes).ToList();
                     return Text($$"""{"Items": [{{string.Join(',', episodes.Select(e => e.Json))}}], "TotalRecordCount": 0}""");
                 }
+                LastItemsQuery = query;
+                if (query.Contains("includeItemTypes=Series"))
+                    return Text($$"""{"Items": [{{string.Join(',', Series.Select(s => s.Json))}}], "TotalRecordCount": {{Series.Count}}}""");
                 var items = Library
                     .Select(id => new LibraryItem(new Guid(id, 1, 0, new byte[8]), "In the library", ImdbId(id), $"{id}", FilesOf(id)))
                     .Concat(Items)
