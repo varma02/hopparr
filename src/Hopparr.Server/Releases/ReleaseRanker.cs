@@ -1,7 +1,14 @@
 using Hopparr.Server.Sites;
-using SortKey = (bool IsLastResort, int LanguageTier, int Quality, int MissingPreferredWords, int NotProper, int NegativeSeeders);
+using SortKey = (bool IsLastResort, int LanguageTier, int Quality, int MissingPreferredWords, int NegativeSeasons, int NotProper, int NegativeSeeders);
 
 namespace Hopparr.Server.Releases;
+
+/// <summary>A release to judge by the profile, whether it is a movie or a part of a series.</summary>
+/// <param name="SizeBytes">Of the movie, or of one episode on average. Null when that is unknown; then no limit applies.</param>
+/// <param name="Seasons">Of two packs that the profile likes equally, the one with more seasons wins. 0 for everything else.</param>
+/// <param name="Rejections">What rules it out whatever the profile says.</param>
+public sealed record Release(
+    SiteTorrent Torrent, ReleaseName Name, long? SizeBytes, int Seasons, IReadOnlyList<RejectionReason> Rejections);
 
 /// <param name="IsAudioGuessed">No tech info lists the audio languages, so they come from the listing and the name.</param>
 /// <param name="LanguageTier">Index in the profile's language tiers; null when none fits.</param>
@@ -36,9 +43,16 @@ public static class ReleaseRanker
         QualityProfile profile,
         MovieQuery movie,
         string originalLanguage,
-        IReadOnlyDictionary<string, TechInfo?> techInfo)
+        IReadOnlyDictionary<string, TechInfo?> techInfo) => Rank(
+            torrents.Select(t => new Release(
+                t, ReleaseName.Parse(t.Name), t.SizeBytes, Seasons: 0, IsSameMovie(t, movie) ? [] : [RejectionReason.WrongMovie])),
+            profile, originalLanguage, techInfo);
+
+    /// <inheritdoc cref="Rank(IEnumerable{SiteTorrent}, QualityProfile, MovieQuery, string, IReadOnlyDictionary{string, TechInfo?})"/>
+    public static Ranking Rank(
+        IEnumerable<Release> releases, QualityProfile profile, string originalLanguage, IReadOnlyDictionary<string, TechInfo?> techInfo)
     {
-        var evaluations = torrents.Select(t => Evaluate(t, profile, movie, originalLanguage, techInfo)).ToList();
+        var evaluations = releases.Select(r => Evaluate(r, profile, originalLanguage, techInfo)).ToList();
         var accepted = evaluations.Where(e => e.Key is not null).OrderBy(e => e.Key).ToList();
         var best = accepted.FirstOrDefault()?.Key;
         return new Ranking(
@@ -56,26 +70,21 @@ public static class ReleaseRanker
     private sealed record Evaluation(Candidate Candidate, SortKey? Key, SortKey? KeyAfterFetch);
 
     private static Evaluation Evaluate(
-        SiteTorrent torrent,
-        QualityProfile profile,
-        MovieQuery movie,
-        string originalLanguage,
-        IReadOnlyDictionary<string, TechInfo?> techInfo)
+        Release release, QualityProfile profile, string originalLanguage, IReadOnlyDictionary<string, TechInfo?> techInfo)
     {
-        var name = ReleaseName.Parse(torrent.Name);
+        var (torrent, name) = (release.Torrent, release.Name);
         var isFetched = techInfo.TryGetValue(torrent.Id, out var tech);
         var quality = QualityOf(torrent, name, tech);
         var isAudioGuessed = tech is not { AudioLanguages.Count: > 0 };
         var audio = isAudioGuessed ? AudioFromListing(torrent, name, originalLanguage) : tech!.AudioLanguages;
         var subtitles = tech is { SubtitleLanguages.Count: > 0 } ? tech.SubtitleLanguages : name.SubtitleLanguages;
 
-        var sizeGiB = torrent.SizeBytes / (double)(1L << 30);
+        var sizeGiB = release.SizeBytes / (double)(1L << 30);
         var qualityIndex = IndexOf(profile.Qualities, q => q.Quality == quality);
         var tier = TierOf(audio.Contains, subtitles.Contains);
 
         // Tech info cannot cure these.
-        List<RejectionReason> rejections = [];
-        if (!IsSameMovie(torrent, movie)) rejections.Add(RejectionReason.WrongMovie);
+        List<RejectionReason> rejections = [.. release.Rejections];
         if (name.IsExtras) rejections.Add(RejectionReason.ExtrasOnly);
         if (quality != Quality.Unknown)
         {
@@ -114,6 +123,7 @@ public static class ReleaseRanker
             languageTier,
             qualityPosition,
             profile.PreferredWords.Count(w => !HasWord(w)),
+            -release.Seasons,
             name.IsProper ? 0 : 1,
             -torrent.Seeders);
 

@@ -100,12 +100,14 @@ public sealed class TestServer : IAsyncDisposable
         {
             Secret = "secret",
             TmdbKey = "tmdb-key",
+            TvdbKey = "tvdb-key",
             JellyfinUrl = new Uri("http://jellyfin"),
             JellyfinApiKey = "jellyfin-key",
             QBittorrentUrl = new Uri("http://qbittorrent"),
             QBittorrentApiKey = "qbittorrent-key",
             DownloadsPath = Folders.Downloads,
             LibraryPath = Folders.Library,
+            SeriesPath = Folders.Series,
             DataPath = data.FullName,
         };
         var app = ServerApp.Create(config, Site, Services, Clock);

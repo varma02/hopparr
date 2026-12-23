@@ -12,10 +12,12 @@ public sealed class TempFolders : IDisposable
     {
         Downloads = root.CreateSubdirectory("downloads").FullName;
         Library = root.CreateSubdirectory("library").FullName;
+        Series = root.CreateSubdirectory("series").FullName;
     }
 
     public string Downloads { get; }
     public string Library { get; }
+    public string Series { get; }
 
     public string AddDownload(string relativePath, int megabytes = 0) => Create(Path.Combine(Downloads, relativePath), megabytes);
 

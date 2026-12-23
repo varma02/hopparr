@@ -35,8 +35,8 @@ public sealed class FakeSite : ITorrentSite
     /// <summary>A release the default profile rejects because of its quality.</summary>
     public void AddBadRelease(string imdbId) => Add(imdbId, "bad", "Some.Movie.2020.HDCAM.x264.HUN-B");
 
-    public void Add(string? imdbId, string id, string name, bool isHungarian = true) => torrents.Add(new SiteTorrent(
-        id, name, 5L << 30, Seeders: 20, Leechers: 0, DateTimeOffset.UnixEpoch, imdbId, isHungarian, TorrentFormat.Hd));
+    public void Add(string? imdbId, string id, string name, bool isHungarian = true, double gib = 5, int seeders = 20) => torrents.Add(new SiteTorrent(
+        id, name, (long)(gib * (1L << 30)), seeders, Leechers: 0, DateTimeOffset.UnixEpoch, imdbId, isHungarian, TorrentFormat.Hd));
 
     public async Task<IReadOnlyList<SiteTorrent>> SearchMovieAsync(MovieQuery movie, CancellationToken ct)
     {
@@ -50,6 +50,15 @@ public sealed class FakeSite : ITorrentSite
         LastText = text;
         return Task.FromResult<IReadOnlyList<SiteTorrent>>(torrents.Where(t => t.Name.Contains(text)).ToList());
     }
+
+    public async Task<IReadOnlyList<SiteTorrent>> SearchSeriesAsync(SeriesQuery series, CancellationToken ct)
+    {
+        Searches++;
+        await Delay.WaitAsync(ct);
+        return Failure is null ? torrents.Where(t => t.ImdbId == series.ImdbId).ToList() : throw Failure;
+    }
+
+    public Task<IReadOnlyList<SiteTorrent>> SearchSeriesTextAsync(string text, CancellationToken ct) => SearchTextAsync(text, ct);
 
     public Task<TechInfo?> GetTechInfoAsync(string torrentId, CancellationToken ct)
     {

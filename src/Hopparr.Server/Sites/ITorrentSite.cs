@@ -11,6 +11,15 @@ public interface ITorrentSite
     /// <summary>All movie torrents that the site finds for a text that an admin typed.</summary>
     Task<IReadOnlyList<SiteTorrent>> SearchTextAsync(string text, CancellationToken ct);
 
+    /// <summary>
+    /// The series torrents by IMDb ID, and by title only when the series has none or nothing was found with it: then only those that
+    /// are named after exactly this series. Newest first, because new episodes have few seeders.
+    /// </summary>
+    Task<IReadOnlyList<SiteTorrent>> SearchSeriesAsync(SeriesQuery series, CancellationToken ct);
+
+    /// <summary>All series torrents that the site finds for a text that an admin typed.</summary>
+    Task<IReadOnlyList<SiteTorrent>> SearchSeriesTextAsync(string text, CancellationToken ct);
+
     /// <summary>Reads the uploader's NFO or tech info. Null when the torrent has none that can be read.</summary>
     Task<TechInfo?> GetTechInfoAsync(string torrentId, CancellationToken ct);
 
@@ -28,6 +37,10 @@ public interface ITorrentSite
 
 /// <param name="ImdbId">Form "tt1234567".</param>
 public sealed record MovieQuery(string? ImdbId, string? HungarianTitle, string OriginalTitle, int Year);
+
+/// <param name="ImdbId">Form "tt1234567".</param>
+/// <param name="Year">Of the first episode.</param>
+public sealed record SeriesQuery(string? ImdbId, string HungarianTitle, string EnglishTitle, string OriginalTitle, int? Year);
 
 /// <param name="ImdbId">Form "tt1234567"; null when the listing does not carry one.</param>
 /// <param name="IsHungarian">The site itself files this torrent as having Hungarian audio.</param>

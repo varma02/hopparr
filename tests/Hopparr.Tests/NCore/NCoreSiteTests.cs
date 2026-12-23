@@ -11,6 +11,7 @@ public sealed class NCoreSiteTests : IDisposable
     private const string Passkey = "0123456789abcdef";
     private const string LoginPage = "<html><head><title>nCore</title></head><body></body></html>";
     private static readonly MovieQuery ByImdb = new("tt0000001", "A torony", "The Tower", 2019);
+    private static readonly SeriesQuery SeriesByImdb = new("tt0000001", "A torony", "The Tower", "The Tower", 2019);
     private static readonly MovieQuery ByTitle = ByImdb with { ImdbId = null };
 
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("ncore-test");
@@ -92,6 +93,72 @@ public sealed class NCoreSiteTests : IDisposable
 
         Assert.Equal("1", Assert.Single(await NewSite().SearchTextAsync("a torony&", default)).Id);
         Assert.Equal(["GET /torrents.php?tipus=all_own&miszerint=seeders&hogyan=DESC&mire=a%20torony%26&miben=name"], _fake.Requests);
+    }
+
+    [Fact]
+    public async Task Only_series_are_taken_and_the_newest_come_first()
+    {
+        _fake.Answer = _ => Html(ListPage(
+            Row(11, "hdser_hun", "The.Tower.S01.1080p"), Row(12, "hd_hun", "The.Tower.2019.1080p"), Row(13, "xvidser", "The.Tower.S01"),
+            Row(14, "dvdser", "The.Tower.S01.DVD")));
+
+        var torrents = await NewSite().SearchSeriesAsync(SeriesByImdb, default);
+
+        Assert.Equal(
+            [("11", true, TorrentFormat.Hd), ("13", false, TorrentFormat.Sd), ("14", false, TorrentFormat.DvdImage)],
+            torrents.Select(t => (t.Id, t.IsHungarian, t.Format)));
+        Assert.Equal(
+            ["GET /torrents.php?tipus=kivalasztottak_kozott&kivalasztott_tipus=xvidser,xvidser_hun,hdser,hdser_hun,dvdser,dvdser_hun"
+                + "&miszerint=ctime&hogyan=DESC&mire=tt0000001&miben=imdb"],
+            _fake.Requests);
+    }
+
+    [Fact]
+    public async Task A_long_series_is_read_whole()
+    {
+        var pager = string.Concat(Enumerable.Range(2, 9).Append(12).Select(n => $"""<a href="/torrents.php?oldal={n}&mire=x">{n}</a>"""));
+        _fake.Answer = request =>
+        {
+            var page = request.Contains("oldal=") ? int.Parse(request.Split("oldal=")[1]) : 1;
+            // An upload in between moved the last torrent of a page to the next one.
+            return Html(ListPage(
+                Row(page, "hdser", $"The.Tower.S01E{page:D2}"), Row(page + 1, "hdser", $"The.Tower.S01E{page + 1:D2}"),
+                $"""<div id="pager_bottom">{pager}</div>"""));
+        };
+
+        var torrents = await NewSite().SearchSeriesAsync(SeriesByImdb, default);
+
+        Assert.Equal(Enumerable.Range(1, 11).Select(n => $"{n}"), torrents.Select(t => t.Id));
+        Assert.Equal(10, _fake.Requests.Count);
+        Assert.InRange(_fake.MostAtOnce, 1, 2);
+    }
+
+    [Fact]
+    public async Task Series_titles_are_searched_when_the_imdb_id_finds_nothing()
+    {
+        _fake.Answer = request => Html(request.EndsWith("&miben=imdb")
+            ? """<title>nCore | x</title><div class="lista_mini_error">Nincs találat!</div>"""
+            : ListPage(
+                Row(1, "hdser_hun", "A.Torony.S01.1080p.HUN"),
+                Row(2, "hdser_hun", "A torony - 2. évad", imdb: "tt0000001"),
+                Row(3, "hdser_hun", "A.Torony.S01.720p.HUN", imdb: "tt0000002"),
+                Row(4, "hdser", "The.Tower.2019.S01E03.720p"),
+                Row(5, "hdser", "The.Tower.1999.S01E03.720p"),
+                Row(6, "hdser", "The.Tower.of.London.S01E03.720p")));
+
+        var torrents = await NewSite().SearchSeriesAsync(SeriesByImdb, default);
+
+        Assert.Equal(["1", "2", "4"], torrents.Select(t => t.Id));
+        Assert.Equal(3, _fake.Requests.Count); // The English title is the original one.
+    }
+
+    [Fact]
+    public async Task A_text_finds_every_series_whatever_its_name()
+    {
+        _fake.Answer = _ => Html(ListPage(Row(1, "hd_hun", "A.Torony.2003"), Row(2, "hdser_hun", "Valami.Mas.2009.11.12", imdb: "tt0000002")));
+
+        Assert.Equal("2", Assert.Single(await NewSite().SearchSeriesTextAsync("a torony&", default)).Id);
+        Assert.EndsWith("&mire=a%20torony%26&miben=name", Assert.Single(_fake.Requests));
     }
 
     [Fact]

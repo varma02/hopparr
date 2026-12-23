@@ -4,7 +4,7 @@ services:
     build: .
     image: hopparr
     container_name: hopparr # The Jellyfin plugin reaches it at http://hopparr:8080.
-    # The user that owns the media folder. It needs to read /downloads and write /media/movies.
+    # The user that owns the media folder. It needs to read /downloads and write /media/movies and /media/series.
     user: "1000:1000"
     env_file: hopparr.env # Copied from example.env.
     volumes:

@@ -55,6 +55,16 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
         return (await ReadAsync<FindAnswer>(response, ct)).MovieResults.FirstOrDefault()?.Id;
     }
 
+    /// <summary>The Hungarian texts of a series, for those that TVDB lacks. Null when TMDB does not know the IMDb ID as a series.</summary>
+    public async Task<SeriesTexts?> FindSeriesTextsAsync(string imdbId, CancellationToken ct)
+    {
+        using var response = await http.GetAsync(
+            Address($"find/{Uri.EscapeDataString(imdbId)}?external_source=imdb_id&language=hu-HU"), ct);
+        return (await ReadAsync<FindAnswer>(response, ct)).TvResults?.FirstOrDefault() is { } series
+            ? new SeriesTexts(NullIfEmpty(series.Name), NullIfEmpty(series.Overview))
+            : null;
+    }
+
     private string Address(string pathAndQuery) => $"https://api.themoviedb.org/3/{pathAndQuery}&api_key={apiKey}";
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken ct)
@@ -110,9 +120,11 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
     private static string? NullIfEmpty(string? text) => string.IsNullOrEmpty(text) ? null : text;
 
     // The property names below follow TMDB's JSON keys.
-    private sealed record FindAnswer(FoundMovie[] MovieResults);
+    private sealed record FindAnswer(FoundMovie[] MovieResults, FoundSeries[]? TvResults = null);
 
     private sealed record FoundMovie(int Id);
+
+    private sealed record FoundSeries(string? Name = null, string? Overview = null);
 
     private sealed record SearchAnswer(SearchResult[] Results);
 
@@ -159,3 +171,6 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
 
     private sealed record TranslationData(string? Title, string? Overview = null);
 }
+
+/// <param name="Title">In another language when TMDB has no Hungarian one either.</param>
+public sealed record SeriesTexts(string? Title, string? Overview);

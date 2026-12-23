@@ -3,12 +3,20 @@ using System.Text;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
+using Hopparr.Server.Releases;
 
 namespace Hopparr.Server.Sites.NCore;
 
 public sealed class NCoreSite : ITorrentSite
 {
-    private const int MaxPages = 4; // 25 rows each, best seeded first.
+    // A page has 25 rows.
+    private const int MaxPages = 4;
+
+    /// <summary>For an IMDb ID, which finds nothing else. A long series that is still airing has 5 or more.</summary>
+    private const int MaxSeriesPages = 10;
+
+    private const string BestSeededMovies = "tipus=all_own&miszerint=seeders&hogyan=DESC";
+    private static readonly string NewestSeries = $"{NCorePages.SeriesFilter}&miszerint=ctime&hogyan=DESC";
 
     private static readonly Uri BaseUri = new("https://ncore.pro/");
 
@@ -47,11 +55,11 @@ public sealed class NCoreSite : ITorrentSite
 
     public async Task<IReadOnlyList<SiteTorrent>> SearchMovieAsync(MovieQuery movie, CancellationToken ct)
     {
-        if (movie.ImdbId is not null && await SearchAsync(movie.ImdbId, "imdb", ct) is { Count: > 0 } found)
+        if (movie.ImdbId is not null && await SearchMoviesAsync(movie.ImdbId, "imdb", ct) is { Count: > 0 } found)
             return found;
 
         string[] titles = movie.HungarianTitle is null ? [movie.OriginalTitle] : [movie.HungarianTitle, movie.OriginalTitle];
-        var results = await Task.WhenAll(titles.Distinct().Select(title => SearchAsync(title, "name", ct)));
+        var results = await Task.WhenAll(titles.Distinct().Select(title => SearchMoviesAsync(title, "name", ct)));
         return results
             .SelectMany(torrents => torrents)
             .DistinctBy(torrent => torrent.Id)
@@ -60,7 +68,25 @@ public sealed class NCoreSite : ITorrentSite
             .ToList();
     }
 
-    public async Task<IReadOnlyList<SiteTorrent>> SearchTextAsync(string text, CancellationToken ct) => await SearchAsync(text, "name", ct);
+    public async Task<IReadOnlyList<SiteTorrent>> SearchTextAsync(string text, CancellationToken ct) => await SearchMoviesAsync(text, "name", ct);
+
+    public async Task<IReadOnlyList<SiteTorrent>> SearchSeriesAsync(SeriesQuery series, CancellationToken ct)
+    {
+        if (series.ImdbId is not null && await SearchSeriesAsync(series.ImdbId, "imdb", MaxSeriesPages, ct) is { Count: > 0 } found)
+            return found;
+
+        string[] titles = [series.HungarianTitle, series.EnglishTitle, series.OriginalTitle];
+        var results = await Task.WhenAll(titles.Distinct().Select(title => SearchSeriesAsync(title, "name", MaxPages, ct)));
+        return results
+            .SelectMany(torrents => torrents)
+            .DistinctBy(torrent => torrent.Id)
+            .Where(torrent => series.ImdbId is null || torrent.ImdbId is null || torrent.ImdbId == series.ImdbId)
+            .Where(torrent => SeriesReleaseName.Parse(torrent.Name).IsNamedAfter(series))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<SiteTorrent>> SearchSeriesTextAsync(string text, CancellationToken ct) =>
+        await SearchSeriesAsync(text, "name", MaxPages, ct);
 
     public async Task<TechInfo?> GetTechInfoAsync(string torrentId, CancellationToken ct)
     {
@@ -130,17 +156,23 @@ public sealed class NCoreSite : ITorrentSite
     public TimeSpan RequiredSeedTime(long downloadedBytes, double ratio) =>
         TimeSpan.FromHours(Math.Max(0, 1 - ratio) * (48 + 0.4 * downloadedBytes / 1e9));
 
-    private async Task<List<SiteTorrent>> SearchAsync(string query, string field, CancellationToken ct)
+    private Task<List<SiteTorrent>> SearchMoviesAsync(string query, string field, CancellationToken ct) =>
+        SearchAsync(BestSeededMovies, query, field, MaxPages, NCorePages.Movies, ct);
+
+    private Task<List<SiteTorrent>> SearchSeriesAsync(string query, string field, int maxPages, CancellationToken ct) =>
+        SearchAsync(NewestSeries, query, field, maxPages, NCorePages.Series, ct);
+
+    private async Task<List<SiteTorrent>> SearchAsync(
+        string listing, string query, string field, int maxPages, Func<IDocument, List<SiteTorrent>> read, CancellationToken ct)
     {
-        var url = $"torrents.php?tipus=all_own&miszerint=seeders&hogyan=DESC&mire={Uri.EscapeDataString(query)}&miben={field}";
-        var page = await GetPageAsync(url, ct);
-        var torrents = NCorePages.Movies(page);
-        for (var number = 2; number <= MaxPages && NCorePages.HasPage(page, number); number++)
-        {
-            page = await GetPageAsync($"{url}&oldal={number}", ct);
-            torrents.AddRange(NCorePages.Movies(page));
-        }
-        return torrents;
+        var url = $"torrents.php?{listing}&mire={Uri.EscapeDataString(query)}&miben={field}";
+        var first = await GetPageAsync(url, ct);
+        // The first page links to the next nine.
+        var others = await Task.WhenAll(Enumerable.Range(2, maxPages - 1)
+            .TakeWhile(number => NCorePages.HasPage(first, number))
+            .Select(number => GetPageAsync($"{url}&oldal={number}", ct)));
+        // A torrent moves to the next page when a new one is uploaded meanwhile.
+        return [.. others.Prepend(first).SelectMany(read).DistinctBy(torrent => torrent.Id)];
     }
 
     /// <summary>
