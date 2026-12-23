@@ -1,5 +1,6 @@
 // The series of the stand-in, which stub.cs includes. A season's request walks through its statuses as a movie's does. A search that
 // ends with "late" takes its time here, and one that ends with "slow" at the movies.
+// Those from 201 on are for the admin's side, which is in stub-series-admin.cs.
 // POST /stub/series/{tvdbId}/{season}/{status} sets the status of its latest request; POST .../arrive airs its next episode and puts
 // it in the library.
 using System.Collections.Concurrent;
@@ -34,14 +35,26 @@ sealed record StubSeasonRequest(Guid Id, ConcurrentDictionary<string, bool> User
 {
     public SeasonStatus[] Statuses { get; private set; } = Season.Statuses;
     public DateTimeOffset StartedAt { get; private set; } = CreatedAt;
-    public string? DenialReason { get; init; }
+    public string? DenialReason { get; set; }
+    /// <summary>While it downloads: what, if not just the whole season.</summary>
+    public SeasonDownload[] Downloads { get; set; } = [];
+    public FailureReason? Failure { get; set; }
+    public ImportFailure? ImportFailure { get; set; }
+    public string? FailureDetail { get; set; }
+    public bool IsPaused { get; set; }
+    public bool IsAllowed { get; set; }
 
-    public void Restart(params SeasonStatus[] statuses) => (Statuses, StartedAt) = (statuses, DateTimeOffset.UtcNow);
+    public void Restart(params SeasonStatus[] statuses)
+    {
+        (Statuses, StartedAt, Downloads) = (statuses, DateTimeOffset.UtcNow, []);
+        (Failure, ImportFailure, FailureDetail) = (null, null, null);
+        (IsPaused, IsAllowed) = (false, false);
+    }
 }
 
 static class StubSeries
 {
-    private static readonly SeasonStatus[] Complete = [Searching, Downloading, Downloading, Downloading, Ready];
+    public static readonly SeasonStatus[] Complete = [Searching, Downloading, Downloading, Downloading, Ready];
     private static readonly SeasonStatus[] Follow = [Searching, Downloading, Downloading, Airing];
 
     public static StubShow[] Shows { get; } =
@@ -61,19 +74,30 @@ static class StubSeries
         new(107, "A rendkívül hosszú című, minden évadában új helyszínen játszódó tengerparti krimisorozat", "The Extraordinarily Long-Titled Seaside Mystery That Moves to Another Town Every Season", 1999, "Every season has another town.", "#e76f51",
             [.. Enumerable.Range(1, 24).Select(n => new StubSeason(n, 22, 22, Complete))]),
         new(108, "Névtelen állomás", "Nameless Station", 2024, null, null, [new(1, 6, 6, Complete)]),
+
+        new(201, "Rézvölgy", "Copper Valley", 2017, null, "#8d5524", [new(1, 8, 8) { InLibrary = 8 }, new(2, 8, 8) { InLibrary = 8 }, new(3, 10, 9, Downloading) { InLibrary = 3 }]),
+        new(202, "Üvegkert", "Glass Orchard", 2020, null, "#588157", [new(1, 6, 6, Failed)]),
+        new(203, "Az öreg malom", "The Old Mill", 2008, null, "#7f5539", [new(1, 6, 6) { InLibrary = 6 }, new(2, 6, 6) { InLibrary = 6 }]),
+        new(204, "Közös föld", "Common Ground", 2014, null, "#457b9d", [new(1, 8, 8) { InLibrary = 8 }, new(2, 8, 8) { InLibrary = 8 }, new(3, 8, 8, NotFound)]),
+        new(205, "Egy végeérhetetlenül hosszadalmas családi krónika, amelyben soha senkinek nem sikerül befejeznie egyetlen mondatot sem", "The Unreasonably Long-Winded Chronicle of a Family That Never Once Manages to Finish a Sentence", 1998, null, "#6d6875",
+            [new(12, 22, 22, WaitingForApproval)]),
+        new(206, "<b>Hangos</b> & <i>tiszta</i>", "<b>Loud</b> & <i>Clear</i>", 2011, null, "#bc4749", [new(1, 6, 6, Stopped)]),
+        new(207, "Heti futár", "Weekly Courier", 2025, null, "#0081a7", [new(1, 10, 4, Airing) { InLibrary = 4 }]),
+        new(208, "Csendes gép", "Quiet Engine", 2013, null, "#4a5759", [new(1, 6, 6, Ready) { InLibrary = 6 }]),
     ];
 
-    private static readonly ConcurrentDictionary<Guid, StubSeasonRequest> requests = new(new[]
-    {
+    public static ConcurrentDictionary<Guid, StubSeasonRequest> Requests { get; } = new(((StubSeasonRequest[])
+    [
         Seed(103, 2, "bence", 0) with { WatchableEpisode = 2 },
         Seed(105, 1, "kata", 2) with { DenialReason = "It is on another service, <b>sorry</b>." },
         Seed(105, 2, "bence", 1),
-    }.ToDictionary(request => request.Id));
+        .. StubSeriesAdmin.Seed(),
+    ]).ToDictionary(request => request.Id));
 
     private static TimeSpan step;
     private static Func<int?> denialDays = () => null;
 
-    private static StubSeasonRequest Seed(int tvdbId, int season, string userName, int daysAgo)
+    public static StubSeasonRequest Seed(int tvdbId, int season, string userName, int daysAgo)
     {
         var show = Shows.Single(show => show.TvdbId == tvdbId);
         return new(Guid.NewGuid(), [], userName, show, show.Seasons.Single(s => s.Number == season), DateTimeOffset.UtcNow.AddDays(-daysAgo));
@@ -99,18 +123,18 @@ static class StubSeries
             var seasons = View(show, lang, context).Seasons.Where(season => body.Seasons.Contains(season.Number)).ToList();
             var refusal = show.Refusal ?? seasons.Select(season => Refusal(season.State)).FirstOrDefault(reason => reason is not null);
             if (refusal is { } reason) return Results.Conflict(new RequestRefusal(reason));
-            var made = seasons.Select(season => season.State == SeasonState.Requested ? requests[season.Request!.Id] : Create(show, season.Number)).ToList();
+            var made = seasons.Select(season => season.State == SeasonState.Requested ? Requests[season.Request!.Id] : Create(show, season.Number)).ToList();
             foreach (var request in made) request.UserIds[User(context)] = true;
             for (var waited = 0; waited < 5 && made.Any(request => Status(request) == Searching); waited++) await Task.Delay(1000);
             return Results.Ok(made.Select(request => View(request, lang, User(context))));
         });
-        api.MapGet("/requests", (string lang, HttpContext context) => requests.Values
+        api.MapGet("/requests", (string lang, HttpContext context) => Requests.Values
             .Where(request => request.UserIds.ContainsKey(User(context)))
             .OrderByDescending(request => request.CreatedAt)
             .Select(request => View(request, lang, User(context))));
         api.MapGet("/requests/{id:guid}", (Guid id, string lang, HttpContext context) =>
-            requests.TryGetValue(id, out var request) ? Results.Ok(View(request, lang, User(context))) : Results.NotFound());
-        api.MapGet("/downloads", () => requests.Values
+            Requests.TryGetValue(id, out var request) ? Results.Ok(View(request, lang, User(context))) : Results.NotFound());
+        api.MapGet("/downloads", () => Requests.Values
             .Where(request => request.WatchableEpisode is not null && Status(request) == Downloading)
             .Select(request => new EpisodeDownload(request.Show.TvdbId, request.Show.ImdbId, request.Season.Number, request.WatchableEpisode!.Value, 0.95, false, 2700)));
 
@@ -123,16 +147,16 @@ static class StubSeries
         });
     }
 
-    private static StubShow? Find(int tvdbId) => Shows.FirstOrDefault(show => show.TvdbId == tvdbId);
+    public static StubShow? Find(int tvdbId) => Shows.FirstOrDefault(show => show.TvdbId == tvdbId);
 
-    private static StubSeasonRequest? Latest(int tvdbId, int season) => requests.Values
+    public static StubSeasonRequest? Latest(int tvdbId, int season) => Requests.Values
         .Where(request => request.Show.TvdbId == tvdbId && request.Season.Number == season)
         .MaxBy(request => request.CreatedAt);
 
-    private static StubSeasonRequest Create(StubShow show, int season)
+    public static StubSeasonRequest Create(StubShow show, int season)
     {
         var request = Seed(show.TvdbId, season, "anna", 0) with { DenialReason = "It is on another service, <b>sorry</b>." };
-        return requests[request.Id] = request;
+        return Requests[request.Id] = request;
     }
 
     private static SeriesResult Result(StubShow show, string lang) => new(show.TvdbId, show.ImdbId, Title(show, lang), show.OriginalTitle, show.Year, show.Overview, show.PosterUrl,
@@ -159,25 +183,28 @@ static class StubSeries
         _ => null,
     };
 
-    private static SeasonStatus Status(StubSeasonRequest request) =>
+    public static SeasonStatus Status(StubSeasonRequest request) =>
         request.Statuses[Math.Min((int)((DateTimeOffset.UtcNow - request.StartedAt) / step), request.Statuses.Length - 1)];
 
-    private static SeasonRequestView View(StubSeasonRequest request, string lang, string user)
+    public static SeasonRequestView View(StubSeasonRequest request, string lang, string user)
     {
         var (show, season, status) = (request.Show, request.Season, Status(request));
-        double? progress = status == Downloading ? Math.Min(0.95, (DateTimeOffset.UtcNow - request.StartedAt) / (5 * step)) : null;
+        var isPaused = status == Downloading && request.IsPaused;
+        double? progress = status != Downloading ? null
+            : request.Downloads.Length > 0 ? request.Downloads.Average(download => download.Progress)
+            : isPaused ? 0.42 : Math.Min(0.95, (DateTimeOffset.UtcNow - request.StartedAt) / (5 * step));
         var inLibrary = status switch
         {
-            Downloading => Math.Max(season.InLibrary, (int)(season.Aired * progress!.Value * 0.8)),
+            Downloading when request.Downloads.Length == 0 => Math.Max(season.InLibrary, (int)(season.Aired * progress!.Value * 0.8)),
             Airing or Ready => season.Aired,
             _ => season.InLibrary,
         };
         return new(request.Id, show.TvdbId, show.ImdbId, Title(show, lang), show.Year, show.PosterUrl, season.Number, status, season.Episodes, season.Aired, inLibrary,
-            season.NextAirsAt, progress, progress is null ? null : (long)(4000 * (1 - progress)), request.CreatedAt, request.UserIds.ContainsKey(user),
-            status == Denied ? request.DenialReason : null, status == Denied ? Block(request) : null, IsPaused: false);
+            season.NextAirsAt, progress, progress is null || isPaused ? null : (long)(4000 * (1 - progress)), request.CreatedAt, request.UserIds.ContainsKey(user),
+            status == Denied ? request.DenialReason : null, status == Denied ? Block(request) : null, isPaused);
     }
 
-    private static RequestBlock? Block(StubSeasonRequest request) => denialDays() is not { } days ? new RequestBlock(null)
+    private static RequestBlock? Block(StubSeasonRequest request) => request.IsAllowed ? null : denialDays() is not { } days ? new RequestBlock(null)
         : request.StartedAt.AddDays(days) is var until && until > DateTimeOffset.UtcNow ? new RequestBlock(until) : null;
 
     private static string Title(StubShow show, string lang) => lang == "hu" ? show.Title : show.OriginalTitle;

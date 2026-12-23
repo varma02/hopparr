@@ -847,7 +847,7 @@ async function seriesPhone() {
     const strip = await dialog(page).locator('.hopparrDialogTop').evaluate(top => {
         const [bar, button, all] = [top, top.firstElementChild, top.parentElement].map(node => node.getBoundingClientRect());
         const hit = document.elementFromPoint(bar.left + 10, bar.bottom - 2);
-        return { isWide: bar.width === top.parentElement.clientWidth, hasButton: button.bottom <= bar.bottom && button.top >= bar.top, isAtTop: Math.abs(bar.top - all.top) < 1,
+        return { isWide: Math.abs(bar.width - all.width) < 1, hasButton: button.bottom <= bar.bottom && button.top >= bar.top, isAtTop: Math.abs(bar.top - all.top) < 1,
             isOpaque: !/, 0(\.\d+)?\)$|transparent/.test(getComputedStyle(top).backgroundColor), isOver: top.contains(hit), scrolled: top.parentElement.scrollTop > 0 };
     });
     check('nothing scrolls under the X', Object.values(strip).every(Boolean), JSON.stringify(strip));

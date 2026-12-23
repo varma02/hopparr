@@ -1,13 +1,32 @@
 import { element } from '../dom';
-import { type AllowedQuality, get, type LanguageTier, QUALITIES, type Quality, saveSettings, type ServerSettings } from './api';
+import { type AllowedQuality, get, type LanguageTier, QUALITIES, type Quality, type QualityProfile, saveSettings, type ServerSettings } from './api';
 import { field, loadedSection, longForm, numberInput, select, textarea } from './forms';
 import { languageName, LANGUAGES, ORIGINAL } from './languages';
 import { texts } from './texts';
 import { button, card, icon, iconButton, toast } from './ui';
 
+/** One profile for movies and one for series, of which one is shown. Each keeps what was typed into it. */
 export const profileSection = () => loadedSection(async () => {
-    const { profile } = await get<ServerSettings>('settings');
+    const { profile, seriesProfile } = await get<ServerSettings>('settings');
+    const kinds = [
+        { name: texts().movies, form: profileForm(profile, texts().qualitiesHelp, changed => saveSettings({ profile: changed })) },
+        { name: texts().series, form: profileForm(seriesProfile, `${texts().qualitiesHelp} ${texts().episodeSizesHelp}`, changed => saveSettings({ seriesProfile: changed })) },
+    ];
+    const shown = element('div', '');
+    const buttons = kinds.map(({ name, form }) => {
+        const created = element('button', 'hp-tab', name);
+        created.type = 'button';
+        created.addEventListener('click', () => {
+            for (const button of buttons) button.ariaPressed = `${button === created}`;
+            shown.replaceChildren(form);
+        });
+        return created;
+    });
+    buttons[0]!.click();
+    return [element('div', 'hp-tabs hopparrSwitch', ...buttons), shown];
+});
 
+function profileForm(profile: QualityProfile, qualitiesHelp: string, save: (profile: QualityProfile) => Promise<unknown>) {
     const qualities = rankedList(profile.qualities, qualityRow);
     const addQuality = adder(texts().addQuality,
         () => (Object.keys(QUALITIES) as Quality[])
@@ -21,20 +40,18 @@ export const profileSection = () => loadedSection(async () => {
     const preferredWords = textarea(profile.preferredWords.join('\n'));
     const blockedWords = textarea(profile.blockedWords.join('\n'));
 
-    return [longForm(
+    return longForm(
         async () => {
-            await saveSettings({
-                profile: {
-                    ...profile,
-                    minSeeders: minSeeders.valueAsNumber,
-                    preferredWords: lines(preferredWords),
-                    blockedWords: lines(blockedWords),
-                },
+            await save({
+                ...profile,
+                minSeeders: minSeeders.valueAsNumber,
+                preferredWords: lines(preferredWords),
+                blockedWords: lines(blockedWords),
             });
             toast(texts().saved);
         },
         card('high_quality', texts().qualities,
-            element('p', 'hopparrHelp', texts().qualitiesHelp),
+            element('p', 'hopparrHelp', qualitiesHelp),
             qualities.root,
             addQuality),
         card('translate', texts().languages,
@@ -45,8 +62,8 @@ export const profileSection = () => loadedSection(async () => {
             field(texts().minSeeders, minSeeders),
             element('div', 'hopparrColumns',
                 field(texts().preferredWords, preferredWords, texts().preferredWordsHelp),
-                field(texts().blockedWords, blockedWords, texts().blockedWordsHelp))))];
-});
+                field(texts().blockedWords, blockedWords, texts().blockedWordsHelp))));
+}
 
 const lines = (words: HTMLTextAreaElement) => words.value.split('\n').map(word => word.trim()).filter(word => word);
 

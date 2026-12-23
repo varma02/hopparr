@@ -1,34 +1,31 @@
-import type { RequestStatus, RequestView } from '../api';
+import type { RequestStatus, SeasonStatus } from '../api';
 import { element } from '../dom';
-import { blockText, downloadTimes } from '../requestStatus';
-import { language, percent } from '../texts';
-import { type AdminRequests, type AdminRequestView, explain, get, post } from './api';
-import { titleOf } from './deletion';
-import { actionButton, checkbox, field, type Section, textarea, whileShown } from './forms';
-import { chooseFile } from './importFile';
+import { type AdminRequests, type AdminRequestView, type AdminSeasonRequests, type AdminSeasonRequestView, explain, get } from './api';
+import { type Section, whileShown } from './forms';
 import { keptRows, listEnd, place } from './longList';
-import type { MovieToFind, View } from './navigation';
-import { fact, size } from './releases';
+import type { View } from './navigation';
+import { movieRow, NEEDS_ADMIN, seasonRow } from './requestRows';
 import { texts } from './texts';
-import { badge, button, type Color, emptyState, harmlessButton, list, modal, poster, problemAlert, progressBar } from './ui';
+import { emptyState, list, problemAlert } from './ui';
 
-/** How many more finished requests are loaded each time the admin comes near the end. */
+/** How many more finished requests of each kind are loaded each time the admin comes near the end. */
 const STEP = 50;
-const NEEDS_ADMIN: RequestStatus[] = ['WaitingForApproval', 'Failed', 'NotFound', 'Stopped'];
-const DONE: RequestStatus[] = ['Ready', 'Denied'];
-const COLORS: Record<RequestStatus, Color> = {
-    WaitingForApproval: 'warning', NotFound: 'warning', Failed: 'error', Stopped: 'neutral', Searching: 'info', Downloading: 'info', Importing: 'info',
-    Ready: 'success', Denied: 'neutral',
-};
+const DONE: (RequestStatus | SeasonStatus)[] = ['Ready', 'Denied'];
 
-const GROUPS = ['needsYou', 'inProgress', 'deniedMovies', 'finished'] as const;
+const GROUPS = ['needsYou', 'inProgress', 'deniedRequests', 'finished'] as const;
 
-function groupOf({ status, block }: RequestView): typeof GROUPS[number] {
+type AnyRequest = AdminRequestView | AdminSeasonRequestView;
+
+const isSeason = (view: AnyRequest): view is AdminSeasonRequestView => 'season' in view.request;
+const requestedAt = ({ request }: AnyRequest) => Date.parse(request.createdAt);
+
+function groupOf({ request: { status, block } }: AnyRequest): typeof GROUPS[number] {
     if (NEEDS_ADMIN.includes(status)) return 'needsYou';
-    if (block) return 'deniedMovies';
+    if (block) return 'deniedRequests';
     return DONE.includes(status) ? 'finished' : 'inProgress';
 }
 
+/** The requests of movies and of seasons in one list. */
 export function requestsSection(go: (view: View) => void, showCount: (needAdmin: number) => void): Section {
     const problems = element('div', 'hopparrAlerts');
     const content = element('div', 'hopparrStack');
@@ -43,127 +40,40 @@ export function requestsSection(go: (view: View) => void, showCount: (needAdmin:
 
     const load = async () => {
         const mine = ++latest;
-        const answer = await get<AdminRequests>('requests', { finished: `${finished}` });
+        const count = { finished: `${finished}` };
+        const answers = await Promise.all([get<AdminRequests>('requests', count), get<AdminSeasonRequests>('series/requests', count)]);
         // An earlier answer may arrive after a later one, and have fewer.
-        if (mine === latest) draw(answer);
+        if (mine === latest) draw(answers);
     };
 
     const refresh = () => load().catch(async error => problems.replaceChildren(problemAlert(await explain(error))));
 
-    const draw = ({ requests, hasMore }: AdminRequests) => {
+    const draw = (answers: [AdminRequests, AdminSeasonRequests]) => {
+        const requests = merged(answers);
         const filled = groups.filter(({ name, rows }) => {
-            place(rows, requests.filter(view => groupOf(view.request) === name).map(rowOf));
+            place(rows, requests.filter(view => groupOf(view) === name).map(rowOf));
             return rows.hasChildNodes();
         });
         problems.replaceChildren();
         place(content, filled.length > 0 ? [...filled.flatMap(({ heading, rows }) => [heading, rows]), end.root] : [emptyState(texts().noRequests, 'inbox')]);
-        end.update(hasMore);
-        showCount(requests.filter(view => groupOf(view.request) === 'needsYou').length);
+        end.update(answers.some(({ hasMore }) => hasMore));
+        showCount(requests.filter(view => groupOf(view) === 'needsYou').length);
     };
 
-    const rowOf = keptRows((view: AdminRequestView) => view.request.id, view => {
-        const { request } = view;
-        const requestedAt = new Date(request.createdAt).toLocaleDateString(language(), { dateStyle: 'medium' });
-        return element('div', 'hp-list-row hopparrRequest',
-            poster(request.posterUrl),
-            element('div', 'hopparrRowBody',
-                element('div', 'hopparrRowTitle', titleOf(request)),
-                element('div', 'hopparrBadges',
-                    request.isPaused ? badge(texts().paused, 'warning') : badge(texts().statuses[request.status], COLORS[request.status]),
-                    ...view.isExtra ? [badge(texts().extraVersion)] : [],
-                    ...view.sizeBytes === null ? [] : [badge(size(view.sizeBytes))]),
-                ...problem(view),
-                ...request.status === 'Downloading' ? progress(request) : [],
-                element('div', 'hopparrFacts',
-                    fact('person', `${texts().requestedBy} ${view.requesters.map(requester => requester.userName).join(', ')} · ${requestedAt}`),
-                    ...view.torrentName ? [fact('insert_drive_file', view.torrentName)] : [],
-                    ...request.denialReason ? [fact('comment', `${texts().deniedBecause} ${request.denialReason}`)] : [],
-                    ...request.block ? [fact('block', blockText(request.block))] : [])),
-            element('div', 'hopparrButtons', ...buttonsOf(view)));
-    });
-
-    const buttonsOf = ({ request, importFailure, torrentHash }: AdminRequestView) => {
-        const { status, tmdbId, title, year, posterUrl } = request;
-        const movie: MovieToFind = { tmdbId, title, year, posterUrl };
-        const act = async (action: 'approve' | 'pause' | 'resume' | 'allow') => {
-            await post(`requests/${request.id}/${action}`);
-            await refresh();
-        };
-        const buttons = [];
-        if (status === 'WaitingForApproval') buttons.push(actionButton(texts().approve, () => act('approve'), 'hp-btn-primary', 'check'));
-        if (importFailure && torrentHash) {
-            buttons.push(actionButton(texts().chooseFile, async () => {
-                if (await chooseFile(movie, torrentHash)) await refresh();
-            }, 'hp-btn-primary', 'drive_file_move'));
-        }
-        if (status === 'Stopped' || status === 'Failed') buttons.push(actionButton(texts().searchAgain, () => act('approve'), '', 'refresh'));
-        if (request.block) buttons.push(actionButton(texts().allowAgain, () => act('allow'), '', 'lock_open'));
-        if (status !== 'Importing' && status !== 'Ready')
-            buttons.push(button(texts().searchManually, () => go({ tab: 'search', movie }), '', 'search'));
-        if (status === 'Downloading') {
-            buttons.push(element('div', 'hopparrPair',
-                request.isPaused
-                    ? actionButton(texts().resume, () => act('resume'), '', 'play_arrow')
-                    : actionButton(texts().pause, () => act('pause'), '', 'pause'),
-                button(texts().stop, () => askToStop(request, refresh), 'hp-error', 'stop')));
-        }
-        if (NEEDS_ADMIN.includes(status)) buttons.push(button(texts().deny, () => askToDeny(request, refresh), 'hp-btn-ghost hp-error', 'close'));
-        return buttons;
-    };
+    const rowOf = keptRows((view: AnyRequest) => view.request.id, view => isSeason(view) ? seasonRow(view, go, refresh) : movieRow(view, go, refresh));
 
     return { root, open: whileShown(root, refresh) };
 }
 
-/** The admin may tell the requesters why. */
-function askToDeny(request: RequestView, onDenied: () => Promise<void>) {
-    const dialog = modal();
-    const reason = textarea('');
-    reason.maxLength = 500;
-    reason.autofocus = true;
-    dialog.show(`${texts().deny}: ${titleOf(request)}`, [field(texts().denyReason, reason, texts().denyReasonHelp)], [
-        button(texts().cancel, dialog.close),
-        actionButton(texts().deny, async () => {
-            await post(`requests/${request.id}/deny`, { reason: reason.value });
-            dialog.close();
-            await onDenied();
-        }, 'hp-btn-error', 'close'),
-    ]);
-    void dialog.open();
-}
-
-function askToStop(request: RequestView, onStopped: () => Promise<void>) {
-    const dialog = modal();
-    const deleteFiles = checkbox(texts().deleteFiles, texts().deleteFilesHelp);
-    deleteFiles.input.checked = true;
-    dialog.show(texts().reallyStop, [
-        element('p', 'hopparrRowTitle', titleOf(request)),
-        element('p', '', texts().stopHelp),
-        deleteFiles.root,
-    ], [
-        harmlessButton(texts().cancel, dialog.close),
-        actionButton(texts().stop, async () => {
-            await post(`requests/${request.id}/stop`, { deleteFiles: deleteFiles.input.checked });
-            dialog.close();
-            await onStopped();
-        }, 'hp-btn-error', 'stop'),
-    ]);
-    void dialog.open();
-}
-
-function problem({ failure, importFailure, failureDetail }: AdminRequestView) {
-    if (!failure) return [];
-    return [
-        fact('error_outline', importFailure ? texts().importFailures[importFailure] : texts().failures[failure], 'hopparrProblem'),
-        ...failureDetail ? [element('div', 'hopparrPath', failureDetail)] : [],
-    ];
-}
-
-function progress(request: RequestView) {
-    const share = request.progress ?? 0;
-    const { watching, timeLeft } = downloadTimes(request);
-    const times = [watching, timeLeft].filter(Boolean).join(' · ');
-    return [
-        element('div', 'hopparrProgress', progressBar(share, times || texts().paused), element('span', '', percent(share))),
-        ...times ? [element('div', 'hopparrHelp', times)] : [],
-    ];
+/**
+ * Both kinds by date. A list that has more finished ones is only known back to its oldest: what is older than that in the other list
+ * waits until the first has caught up, so that nothing ever appears between what the admin has already seen.
+ */
+function merged(answers: { requests: AnyRequest[]; hasMore: boolean }[]) {
+    const isFinished = (view: AnyRequest) => groupOf(view) === 'finished';
+    const knownSince = Math.max(...answers.map(({ requests, hasMore }) =>
+        hasMore ? Math.min(...requests.filter(isFinished).map(requestedAt)) : -Infinity));
+    return answers.flatMap(({ requests }) => requests)
+        .filter(view => !isFinished(view) || requestedAt(view) >= knownSince)
+        .sort((a, b) => requestedAt(b) - requestedAt(a));
 }

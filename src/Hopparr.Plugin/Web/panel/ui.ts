@@ -1,4 +1,4 @@
-import { element } from '../dom';
+import { element, type PosterIcon } from '../dom';
 import { texts } from './texts';
 
 /* The panel's own components, instead of Jellyfin's. They look like daisyUI's and have its class names, with "hp-" in front;
@@ -49,8 +49,8 @@ export const card = (iconName: string, title: string, ...content: Node[]) =>
 
 export const list = (...rows: Node[]) => element('div', 'hp-card hp-list', ...rows);
 
-export function poster(url: string | null) {
-    const root = element('div', 'hopparrThumb', icon('movie'));
+export function poster(url: string | null, kind: PosterIcon = 'movie') {
+    const root = element('div', 'hopparrThumb', icon(kind));
     if (url) {
         const image = element('img', '');
         image.src = url;
@@ -103,7 +103,7 @@ export function modal() {
             dialog.replaceChildren(element('div', 'hopparrModalContent',
                 element('h2', 'hp-card-title', title), ...content, element('div', 'hp-modal-action', ...actions)));
             dialog.scrollTop = 0;
-            dialog.querySelector<HTMLElement>('[autofocus]')?.focus();
+            dialog.querySelector<HTMLElement>('[autofocus]')?.focus({ preventScroll: true });
         },
     };
 }
@@ -115,10 +115,10 @@ export function harmlessButton(label: string, onClick: () => void) {
     return created;
 }
 
-export async function confirmed(title: string, message: string, action: string, color: 'primary' | 'error') {
+export async function confirmed(title: string, content: Node[], action: string, color: 'primary' | 'error') {
     const dialog = modal();
     let isConfirmed = false;
-    dialog.show(title, [element('p', '', message)], [
+    dialog.show(title, content, [
         harmlessButton(texts().cancel, dialog.close),
         button(action, () => {
             isConfirmed = true;

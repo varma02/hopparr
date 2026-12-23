@@ -117,7 +117,7 @@ function discordForm(discord: DiscordView, settings: ServerSettings, onChange: (
         toast(texts().testSent);
     });
     const remove = actionButton(texts().removeWebhook, async () => {
-        if (await confirmed(`${texts().removeWebhook}?`, texts().webhookMissing, texts().removeWebhook, 'error')) {
+        if (await confirmed(`${texts().removeWebhook}?`, [element('p', '', texts().webhookMissing)], texts().removeWebhook, 'error')) {
             await saveWebhook(null);
             toast(texts().saved);
         }
@@ -134,14 +134,17 @@ function discordForm(discord: DiscordView, settings: ServerSettings, onChange: (
         onChange();
     };
     const messageLanguage = select(TRANSLATIONS.map(code => [code, languageName(code)]), settings.alertLanguage);
+    const missingDays = numberInput(settings.missingEpisodeDays, 1);
+    missingDays.required = true;
     return form('notifications', 'Discord', texts().save,
         async () => {
             const typed = webhook.value.trim();
             if (typed) await saveWebhook(typed);
-            await saveSettings({ alertLanguage: messageLanguage.value });
+            await saveSettings({ alertLanguage: messageLanguage.value, missingEpisodeDays: missingDays.valueAsNumber });
             toast(texts().saved);
         },
-        [state.root, field(texts().webhook, webhook), field(texts().alertLanguage, messageLanguage)],
+        [state.root, field(texts().webhook, webhook), field(texts().alertLanguage, messageLanguage),
+            field(texts().missingEpisodeDays, missingDays, texts().missingEpisodeDaysHelp)],
         [sendTest, remove]);
 }
 
@@ -159,7 +162,7 @@ function retryForm(settings: ServerSettings) {
 function denialForm(settings: ServerSettings) {
     const days = numberInput(settings.denialDays, 0);
     days.max = '36500';
-    return form('block', texts().deniedMovies, texts().save,
+    return form('block', texts().deniedRequests, texts().save,
         async () => {
             await saveSettings({ denialDays: days.value === '' ? null : days.valueAsNumber });
             toast(texts().saved);

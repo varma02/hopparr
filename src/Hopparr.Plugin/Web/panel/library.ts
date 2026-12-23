@@ -1,33 +1,44 @@
-import { element } from '../dom';
-import { changes, explain, get, type LibraryMovieView, type LibraryPage, type LibrarySort, type LibraryVersion } from './api';
-import { openDeletion, titleOf } from './deletion';
-import { actionButton, latestContent, searchForm, type Section, sortSelect } from './forms';
+import { element, type PosterIcon } from '../dom';
+import { changes, explain, get, type LibrarySort, type LibraryVersion } from './api';
+import { latestContent, searchForm, type Section, sortSelect } from './forms';
 import { keptRows, listEnd, place } from './longList';
-import type { View } from './navigation';
 import { fact, languageFacts, size } from './releases';
 import { texts } from './texts';
-import { badge, button, emptyState, list, poster, toast } from './ui';
+import { badge, emptyState, list, toast } from './ui';
 
-/** The container decides how many movies are on a page. */
+/** The container decides how many there are on a page. */
 const PAGE_SIZE = 50;
-const CHANGEABLE: LibraryVersion['kind'][] = ['Link', 'BrokenLink', 'RealFile'];
 const NOT_PLAYABLE: LibraryVersion['kind'][] = ['BrokenLink', 'Missing'];
 
-/** The movies Jellyfin has, to delete them or to search for other versions. */
-export function librarySection(go: (view: View) => void): Section {
+interface Content<T, P extends { total: number }> {
+    path: string;
+    icon: PosterIcon;
+    itemsOf: (page: P) => T[];
+    /** What to say when nothing matches the search, and when there is nothing at all. */
+    noMatch: string;
+    empty: string;
+    /** @param onDeleted Loads again what is shown. */
+    rowOf: (item: T, onDeleted: () => Promise<void>) => HTMLElement;
+    /** Before the list is loaded from the start. */
+    onReload?: () => void;
+}
+
+/** The movies or the series that Jellyfin has. */
+export function librarySection<T extends { itemId: string }, P extends { total: number }>({ path, icon, itemsOf, noMatch, empty, rowOf, onReload }: Content<T, P>): Section {
     const results = latestContent();
     const sort = sortSelect<LibrarySort>(texts().librarySorts);
-    const search = searchForm(texts().movieTitle, () => showMovies(), sort.root);
+    const search = searchForm(texts().titleOrId, () => showItems(), sort.root);
     search.root.classList.add('hp-card');
-    sort.select.addEventListener('change', () => showMovies());
+    sort.select.addEventListener('change', () => showItems());
     let loadedAfter: number | undefined;
 
     /** From the start, and then page by page as the admin scrolls. */
-    const showMovies = () => {
+    const showItems = () => {
         loadedAfter = changes;
+        onReload?.();
         window.scrollTo(0, 0);
         const [q, order] = [search.input.value.trim(), sort.value()];
-        const load = (page: number) => get<LibraryPage>('library/movies', { q, sort: order, start: `${page * PAGE_SIZE}` });
+        const load = (page: number) => get<P>(path, { q, sort: order, start: `${page * PAGE_SIZE}` });
         void results.show('', async () => {
             const pages = [await load(0)];
             const rows = list();
@@ -47,11 +58,11 @@ export function librarySection(go: (view: View) => void): Section {
                     toast(await explain(error), 'error');
                 }
             };
-            const rowOf = keptRows((movie: LibraryMovieView) => movie.itemId, movie => movieRow(movie, refresh));
+            const keptRowOf = keptRows((item: T) => item.itemId, item => rowOf(item, refresh));
             const draw = () => {
                 const { total } = pages[0]!;
-                place(rows, pages.flatMap(({ movies }) => movies.map(rowOf)));
-                place(content, total > 0 ? [rows, end.root] : [emptyState(q ? texts().noLibraryMovies : texts().emptyLibrary, q ? 'search_off' : 'movie')]);
+                place(rows, pages.flatMap(page => itemsOf(page).map(keptRowOf)));
+                place(content, total > 0 ? [rows, end.root] : [emptyState(q ? noMatch : empty, q ? 'search_off' : icon)]);
                 end.update(pages.length * PAGE_SIZE < total);
             };
             draw();
@@ -59,51 +70,29 @@ export function librarySection(go: (view: View) => void): Section {
         });
     };
 
-    const movieRow = (movie: LibraryMovieView, onDeleted: () => Promise<void>) => {
-        const [first, ...others] = movie.versions;
-        // The only version needs no line of its own for them.
-        const badges = first && others.length === 0 ? versionBadges(first) : [];
-        return element('div', 'hp-list-row hopparrLibraryMovie',
-            poster(posterOf(movie, 240)),
-            element('div', 'hopparrRowBody',
-                element('div', 'hopparrTitleRow',
-                    element('div', 'hopparrTitleBadges', element('div', 'hopparrRowTitle', titleOf(movie)), ...badges),
-                    button(texts().find, () => findReleases(movie), '', 'search')),
-                ...movie.versions.map(version => versionRow(movie, version, onDeleted))));
-    };
-
-    const posterOf = ({ itemId }: LibraryMovieView, maxHeight: number) => ApiClient.getUrl(`Items/${itemId}/Images/Primary`, { maxHeight: `${maxHeight}` });
-
-    /** Without a TMDB ID the admin has to say which movie it is. */
-    const findReleases = (movie: LibraryMovieView) => {
-        const { tmdbId, imdbId, title, year } = movie;
-        go(tmdbId === null ? { tab: 'search', query: imdbId ?? title } : { tab: 'search', movie: { tmdbId, title, year, posterUrl: posterOf(movie, 480) } });
-    };
-
-    const versionRow = (movie: LibraryMovieView, version: LibraryVersion, onDeleted: () => Promise<void>) => {
-        const isPlayable = !NOT_PLAYABLE.includes(version.kind);
-        const badges = movie.versions.length > 1 ? versionBadges(version) : [];
-        const buttons = CHANGEABLE.includes(version.kind) ? [element('div', 'hopparrButtons',
-            actionButton(texts().delete, () => openDeletion(titleOf(movie), { itemId: movie.itemId, versionId: version.versionId },
-                () => void onDeleted(), version.kind === 'BrokenLink'), 'hp-btn-ghost hp-error', 'delete'))] : [];
-        return element('div', 'hopparrVersion',
-            element('div', 'hopparrRowBody',
-                ...badges.length > 0 ? [element('div', 'hopparrBadges', ...badges)] : [],
-                element('div', 'hopparrFacts', ...languageFacts(version.audioLanguages, version.subtitleLanguages),
-                    fact(isPlayable ? 'link' : 'error_outline', texts().fileKinds[version.kind], isPlayable ? '' : 'hopparrProblem')),
-                element('div', 'hopparrPath', version.path)),
-            ...buttons);
-    };
-
     return {
         root: element('div', 'hopparrStack', search.root, results.root),
         open: () => {
-            if (loadedAfter !== changes) showMovies();
+            if (loadedAfter !== changes) showItems();
         },
     };
 }
 
-const versionBadges = ({ resolution, sizeBytes }: LibraryVersion) => [
-    ...resolution === null ? [] : [badge(resolution === 480 ? 'SD' : `${resolution}p`, 'primary')],
+export const itemPoster = (itemId: string, maxHeight: number) => ApiClient.getUrl(`Items/${itemId}/Images/Primary`, { maxHeight: `${maxHeight}` });
+
+export const resolutionBadge = (resolution: NonNullable<LibraryVersion['resolution']>) => badge(resolution === 480 ? 'SD' : `${resolution}p`, 'primary');
+
+export const versionBadges = ({ resolution, sizeBytes }: LibraryVersion) => [
+    ...resolution === null ? [] : [resolutionBadge(resolution)],
     ...sizeBytes === null ? [] : [badge(size(sizeBytes))],
 ];
+
+/** Its languages, what kind of file it is, and where. */
+export function versionDetails({ kind, path, audioLanguages, subtitleLanguages }: LibraryVersion) {
+    const isPlayable = !NOT_PLAYABLE.includes(kind);
+    return [
+        element('div', 'hopparrFacts', ...languageFacts(audioLanguages, subtitleLanguages),
+            fact(isPlayable ? 'link' : 'error_outline', texts().fileKinds[kind], isPlayable ? '' : 'hopparrProblem')),
+        element('div', 'hopparrPath', path),
+    ];
+}

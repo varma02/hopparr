@@ -3,8 +3,9 @@
 #:project ../src/Hopparr.Contracts/Hopparr.Contracts.csproj
 #:property PublishAot=false
 #:include stub-series.cs
+#:include stub-series-admin.cs
 
-// A stand-in for the Hopparr container, with invented movies: ./dev.sh run dev/stub.cs. The series are in stub-series.cs.
+// A stand-in for the Hopparr container, with invented movies: ./dev.sh run dev/stub.cs. The series are in stub-series.cs and stub-series-admin.cs.
 // Each movie's request walks through the statuses listed for it, one step every few seconds.
 // The admin's side starts with every problem there is: no nCore login, no webhook, and a request in each state that needs the admin.
 // POST /stub/site/{status}, /stub/library/{status}, /stub/empty/{isEmpty} and /stub/requests/{tmdbId}/{status} set the states that no
@@ -49,6 +50,7 @@ DownloadView[] torrents =
     new("1f0000000000000000000000000000000000000b", "Holiday_Pictures_2019", 3L << 30, 1),
     new("1f0000000000000000000000000000000000000c", "xyz-0042-<b>unreadable</b>.name", 6L << 30, 0.37),
     .. Enumerable.Range(1, 40).Select(n => new DownloadView($"2f{n:00000000000000000000000000000000000000}", $"Some.Other.Torrent.{n:00}.720p.BluRay.x264.HUN-EXAMPLE", (long)n << 29, 1)),
+    StubSeriesAdmin.Torrent,
 ];
 DownloadedVideo[] Videos(string hash) => hash[^1] switch
 {
@@ -259,7 +261,7 @@ app.MapPost("/stub/reports/{count:int}", (int count) => reports.InsertRange(0, E
     ReportStatus.Resolved, DateTimeOffset.UtcNow.AddDays(n - count - 1)), Guid.Empty.ToString()))));
 admin.MapGet("/movies", (string q, string lang) => movies
     .Concat(libraryMovies.Where(movie => movie.TmdbId is { } id && movies.All(known => known.TmdbId != id)).Select(movie => Find(movie.TmdbId!.Value)!))
-    .Where(movie => movie.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || movie.OriginalTitle.Contains(q, StringComparison.OrdinalIgnoreCase) || movie.ImdbId == q)
+    .Where(movie => movie.Title.Contains(q.Replace(" late", ""), StringComparison.OrdinalIgnoreCase) || movie.OriginalTitle.Contains(q.Replace(" late", ""), StringComparison.OrdinalIgnoreCase) || movie.ImdbId == q)
     .Select(movie => new AdminMovie(movie.TmdbId, movie.ImdbId, Title(movie, lang), movie.OriginalTitle, movie.Year, movie.PosterUrl, IsInLibrary(movie.TmdbId))));
 admin.MapGet("/movies/{tmdbId:int}/releases", async (int tmdbId, string? q) =>
 {
@@ -297,6 +299,7 @@ admin.MapPost("/movies/{tmdbId:int}/import", (int tmdbId, ImportVideo body, stri
     (request.TorrentName, request.TorrentHash) = ($"{torrent.Name}: {body.Path}", torrent.Hash);
     return Results.Ok(AdminView(request, lang));
 });
+StubSeriesAdmin.Map(app, admin, () => site.Status);
 app.MapPost("/stub/requests/{tmdbId:int}/{status}", (int tmdbId, RequestStatus status) => requests.Values.Single(request => request.Movie.TmdbId == tmdbId).Restart([status]));
 app.MapPost("/stub/finished/{count:int}", (int count) =>
 {
@@ -310,7 +313,7 @@ app.MapPost("/stub/finished/{count:int}", (int count) =>
 app.MapGet("/stub/stops", () => stops);
 app.MapPost("/stub/denialDays/{days:int}", (int days) => { settings = settings with { DenialDays = days }; });
 admin.MapGet("/settings", () => settings);
-admin.MapPut("/settings", (ServerSettings body) => body.RetryHours < 1 ? Error(400, ErrorCode.InvalidInput) : Results.Ok(settings = body));
+admin.MapPut("/settings", (ServerSettings body) => body.RetryHours < 1 || body.MissingEpisodeDays < 1 ? Error(400, ErrorCode.InvalidInput) : Results.Ok(settings = body));
 admin.MapGet("/users/limits", () => limits.Values);
 admin.MapPut("/users/limits", (UserLimit body) =>
 {
@@ -318,6 +321,15 @@ admin.MapPut("/users/limits", (UserLimit body) =>
     if (body.Mode == UserLimitMode.Global) limits.TryRemove(body.UserId, out _);
     else limits[body.UserId] = body;
     return Results.Ok(limits.Values);
+});
+var seriesLimits = new ConcurrentDictionary<Guid, UserSeriesLimit>();
+admin.MapGet("/users/series-limits", () => seriesLimits.Values);
+admin.MapPut("/users/series-limits", (UserSeriesLimit body) =>
+{
+    if ((body.Mode == UserLimitMode.Custom) != (body.Limit is not null)) return Error(400, ErrorCode.InvalidInput);
+    if (body.Mode == UserLimitMode.Global) seriesLimits.TryRemove(body.UserId, out _);
+    else seriesLimits[body.UserId] = body;
+    return Results.Ok(seriesLimits.Values);
 });
 admin.MapGet("/site", () => site);
 admin.MapPut("/site/credentials", (SiteCredentials body) =>
