@@ -24,10 +24,10 @@ public sealed class SeriesLibrary(
         if (ImdbId.In(search) is { } imdbId)
         {
             var found = (await Jellyfin.GetSeriesAsync(ct)).All.Where(s => s.ProviderIds.Imdb == imdbId).ToList();
-            return new LibrarySeriesPage(found.Skip(start).Select(Show).ToList(), found.Count);
+            return new LibrarySeriesPage(await ShowAsync(found.Skip(start), ct), found.Count);
         }
         var page = await Jellyfin.GetSeriesAsync(search, sort, start, PageSize, ct);
-        return new LibrarySeriesPage(page.Items.Select(Show).ToList(), page.TotalRecordCount);
+        return new LibrarySeriesPage(await ShowAsync(page.Items, ct), page.TotalRecordCount);
     }
 
     /// <summary>
@@ -93,11 +93,14 @@ public sealed class SeriesLibrary(
             file));
     }
 
-    private static LibrarySeriesView Show(JellyfinSeries series) => new(
+    private async Task<IReadOnlyList<LibrarySeriesView>> ShowAsync(IEnumerable<JellyfinSeries> series, CancellationToken ct) =>
+        await Task.WhenAll(series.Select(async s => Show(s, await Jellyfin.CountEpisodesAsync(s.Id, ct))));
+
+    private static LibrarySeriesView Show(JellyfinSeries series, int episodes) => new(
         Guid.Parse(series.Id),
         series.Name,
         series.ProductionYear,
         string.IsNullOrEmpty(series.ProviderIds.Imdb) ? null : series.ProviderIds.Imdb,
         int.TryParse(series.ProviderIds.Tvdb, out var tvdbId) ? tvdbId : null,
-        series.RecursiveItemCount ?? 0);
+        episodes);
 }

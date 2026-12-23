@@ -139,6 +139,11 @@ public sealed partial class FakeServices : HttpMessageHandler
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         switch (request.RequestUri!.AbsolutePath)
         {
+            case "/Items" when request.RequestUri.Query.Contains("&limit=0"):
+                Assert.Contains("includeItemTypes=Episode", request.RequestUri.Query);
+                Assert.Contains("&isMissing=false", request.RequestUri.Query);
+                var counted = Series.Where(s => request.RequestUri.Query.Contains($"&parentId={s.Id:N}&")).Sum(s => s.Episodes.Length);
+                return Text($$"""{"Items": [], "TotalRecordCount": {{counted}}}""");
             case "/Items":
                 LastItemsQuery = request.RequestUri.Query;
                 if (LastItemsQuery.Contains("includeItemTypes=Series"))
@@ -315,7 +320,6 @@ public sealed record SeriesItem(Guid Id, string Title, string? Imdb, string? Tvd
         ProductionYear = 2020,
         Path,
         ProviderIds = new { Imdb, Tvdb },
-        RecursiveItemCount = Episodes.Length,
     });
 }
 

@@ -88,6 +88,7 @@ public class ReleaseNameTests
     [InlineData(1920, 804, 1080)]
     [InlineData(1440, 1080, 1080)]
     [InlineData(1280, 536, 720)]
+    [InlineData(1482, 620, 720)]
     [InlineData(960, 720, 720)]
     [InlineData(1024, 576, 480)]
     [InlineData(720, 302, 480)]

@@ -11,7 +11,7 @@ namespace Hopparr.Server.Jellyfin;
 public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, TimeProvider clock)
 {
     private const string Movies = "Movie", Series = "Series", Episodes = "Episode";
-    private const string SeriesFields = "fields=ProviderIds,Path,RecursiveItemCount";
+    private const string SeriesFields = "fields=ProviderIds,Path";
 
     /// <summary>Long enough for a user who is typing a search, short enough to notice a new movie or episode at once.</summary>
     private static readonly TimeSpan LibraryLifetime = TimeSpan.FromSeconds(5);
@@ -62,6 +62,13 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
 
     public Task<ItemPage<JellyfinSeries>> GetSeriesAsync(string? search, LibrarySort sort, int start, int count, CancellationToken ct) =>
         GetItemsAsync<JellyfinSeries>(Series, $"{SeriesFields}&{PageOf(search, sort, start, count)}", ct);
+
+    /// <summary>
+    /// How many episodes a series has, specials included. One file with two episodes counts once. Jellyfin's own field for this,
+    /// RecursiveItemCount, is empty for an API key.
+    /// </summary>
+    public async Task<int> CountEpisodesAsync(string seriesId, CancellationToken ct) =>
+        (await GetItemsAsync<Item>(Episodes, $"parentId={seriesId}&isMissing=false&limit=0", ct)).TotalRecordCount;
 
     /// <summary>The episodes of a series with their media streams, by season and number, kept briefly. Missing ones that Jellyfin only knows of are left out.</summary>
     public async Task<IReadOnlyList<JellyfinEpisode>> GetEpisodesAsync(Guid seriesId, CancellationToken ct)
@@ -173,8 +180,7 @@ public sealed record ItemPage<T>(T[] Items, int TotalRecordCount);
 public sealed record JellyfinMovie(string Id, string Name, int? ProductionYear, ProviderIds ProviderIds, JellyfinMediaSource[] MediaSources);
 
 /// <param name="Path">Its folder.</param>
-/// <param name="RecursiveItemCount">Of its episodes, specials included. One file with two episodes counts once.</param>
-public sealed record JellyfinSeries(string Id, string Name, int? ProductionYear, ProviderIds ProviderIds, string? Path, int? RecursiveItemCount);
+public sealed record JellyfinSeries(string Id, string Name, int? ProductionYear, ProviderIds ProviderIds, string? Path);
 
 /// <param name="Name">The file's name when Jellyfin has no title for it.</param>
 /// <param name="ParentIndexNumber">The season; null when Jellyfin could not tell it, like <paramref name="IndexNumber"/>.</param>

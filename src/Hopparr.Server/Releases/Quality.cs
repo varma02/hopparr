@@ -46,12 +46,12 @@ public static class QualityResolver
         return quality == Quality.Unknown ? "Version" : Regex.Replace($"{quality}", @"\d+$", "-$0p");
     }
 
-    /// <summary>Either side is enough, so cropped encodes such as 1920x804 or 1440x1080 are still 1080p.</summary>
+    /// <summary>Either side is enough, so cropped encodes such as 1920x804 or 1440x1080 are still 1080p. Some 720p ones are wider than 1280, such as 1482x620.</summary>
     public static int? ResolutionOf(int? width, int? height) => (width, height) switch
     {
         (null, null) => null,
         ( > 2000, _) or (_, > 1200) => 2160,
-        ( > 1300, _) or (_, > 800) => 1080,
+        ( > 1700, _) or (_, > 800) => 1080,
         ( > 1100, _) or (_, > 580) => 720,
         _ => 480,
     };
