@@ -2,7 +2,15 @@ using System.Text.Json.Serialization;
 
 namespace Hopparr.Contracts;
 
-/// <summary>GET /api/admin/requests?lang=hu returns all requests, newest first.</summary>
+/// <summary>
+/// GET /api/admin/requests?lang=hu&amp;finished=50 returns every request that is still open or keeps its movie from being
+/// requested, and this many of the others: those that are Ready, or Denied without a <see cref="RequestView.Block"/>.
+/// </summary>
+/// <param name="Requests">Newest first.</param>
+/// <param name="HasMore">Whether there are more finished ones.</param>
+public sealed record AdminRequests(IReadOnlyList<AdminRequestView> Requests, bool HasMore);
+
+/// <summary>A request as admins see it.</summary>
 /// <remarks>
 /// All of these answer with this type. They are WrongStatus when the request's status does not allow them.
 /// <list type="bullet">
@@ -13,8 +21,8 @@ namespace Hopparr.Contracts;
 /// <item>POST /api/admin/requests/{id}/allow lets a denied movie be requested again before its time is over. The request stays
 /// denied, without its <see cref="RequestView.Block"/>.</item>
 /// <item>POST /api/admin/requests/{id}/pause and /resume are for a download.</item>
-/// <item>POST /api/admin/requests/{id}/stop ends a download: the torrent and what it has downloaded are deleted, and the request
-/// becomes Stopped.</item>
+/// <item>POST /api/admin/requests/{id}/stop ends a download: the torrent is removed from qBittorrent, and the request becomes
+/// Stopped. It takes a <see cref="StopDownload"/>.</item>
 /// </list>
 /// </remarks>
 /// <param name="Requesters">Who made the request, and then who joined it.</param>
@@ -22,6 +30,7 @@ namespace Hopparr.Contracts;
 /// <param name="ImportFailure">Why the import failed; set exactly when the failure is ImportFailed.</param>
 /// <param name="FailureDetail">Technical text for the admin, not translated.</param>
 /// <param name="TorrentHash">Set once qBittorrent has the torrent, for <see cref="DownloadedVideo"/>.</param>
+/// <param name="SizeBytes">Of the whole torrent. Only while downloading.</param>
 /// <param name="IsExtra">Another version of a movie that is in the library or downloading already, picked by an admin.</param>
 public sealed record AdminRequestView(
     RequestView Request,
@@ -31,12 +40,16 @@ public sealed record AdminRequestView(
     ImportFailure? ImportFailure,
     string? FailureDetail,
     string? TorrentHash,
+    long? SizeBytes,
     bool IsExtra);
 
 public sealed record Requester(Guid UserId, string UserName);
 
 /// <param name="Reason">Shown to the requesters. Up to 500 characters; null or empty for none.</param>
 public sealed record DenyRequest(string? Reason);
+
+/// <param name="DeleteFiles">Whether to delete what was downloaded so far. If it stays, the same release continues from there.</param>
+public sealed record StopDownload(bool DeleteFiles);
 
 [JsonConverter(typeof(JsonStringEnumConverter<FailureReason>))]
 public enum FailureReason
@@ -214,14 +227,17 @@ public sealed record LibraryMovieView(
     int? TmdbId,
     IReadOnlyList<LibraryVersion> Versions);
 
-/// <param name="Height">Of the picture, in pixels. Jellyfin's knowledge, like the size and the languages.</param>
+/// <param name="Resolution">
+/// 2160, 1080, 720, or 480 for anything lower, as releases are named: a wide movie of 1280x690 is 720. From what Jellyfin knows,
+/// like the size and the languages.
+/// </param>
 /// <param name="SubtitleLanguages">Without forced subtitles.</param>
 public sealed record LibraryVersion(
     Guid VersionId,
     string Path,
     LibraryFileKind Kind,
     long? SizeBytes,
-    int? Height,
+    int? Resolution,
     IReadOnlyList<string> AudioLanguages,
     IReadOnlyList<string> SubtitleLanguages);
 
