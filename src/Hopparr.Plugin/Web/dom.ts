@@ -14,14 +14,14 @@ export function button(className: string, label: string, onClick: () => void) {
     return created;
 }
 
-/** In the corner of a dialog. */
+/** The X of a dialog, in a strip of its own at the top, so that nothing that scrolls is ever under it. */
 export function closeButton(onClick: () => void) {
     const created = element('button', 'hopparrDialogClose', element('span', 'material-icons close'));
     created.type = 'button';
     created.setAttribute('is', 'paper-icon-button-light');
     created.title = created.ariaLabel = text('close');
     created.addEventListener('click', onClick);
-    return created;
+    return element('div', 'hopparrDialogTop', created);
 }
 
 /** Names of Jellyfin's icons for what has no picture. */

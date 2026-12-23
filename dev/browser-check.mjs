@@ -843,6 +843,14 @@ async function seriesPhone() {
     const [send, close] = [dialog(page).getByRole('button', { name: 'Kérek 2 évadot' }), dialog(page).locator('.hopparrDialogClose')];
     const inView = locator => locator.evaluate(node => { const box = node.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; });
     check('the button and the X stay in view', await inView(send) && await inView(close));
+    // Whatever part of the dialog is on the screen, the strip with the X covers its whole width, so no box is cut by the X itself.
+    const strip = await dialog(page).locator('.hopparrDialogTop').evaluate(top => {
+        const [bar, button, all] = [top, top.firstElementChild, top.parentElement].map(node => node.getBoundingClientRect());
+        const hit = document.elementFromPoint(bar.left + 10, bar.bottom - 2);
+        return { isWide: bar.width === top.parentElement.clientWidth, hasButton: button.bottom <= bar.bottom && button.top >= bar.top, isAtTop: Math.abs(bar.top - all.top) < 1,
+            isOpaque: !/, 0(\.\d+)?\)$|transparent/.test(getComputedStyle(top).backgroundColor), isOver: top.contains(hit), scrolled: top.parentElement.scrollTop > 0 };
+    });
+    check('nothing scrolls under the X', Object.values(strip).every(Boolean), JSON.stringify(strip));
     await shot(page, 'phone-series-long-end-hu');
     await closeDialog(page);
 
