@@ -169,18 +169,45 @@ async function seriesSearch() {
     await appears('movies are there', found(page, 'Slow River'));
     check('while series are looked for', await visible(page, '.hp-loading').count() === 1 && await found(page, 'Riverside Stories').count() === 0);
     await appears('then the series', found(page, 'Riverside Stories'));
-    check('marked as one', await badges(found(page, 'Riverside Stories')) === 'Series' && await badges(found(page, 'Slow River')) === '', await badges(found(page, 'Riverside Stories')));
+    check('each says what it is', await badges(found(page, 'Riverside Stories')) === 'Series' && await badges(found(page, 'Slow River')) === 'Movie', await badges(found(page, 'Slow River')));
     check('and it looks no more', await visible(page, '.hp-loading').count() === 0);
-    await page.route(/Admin\/movies\?/, async route => {
-        await new Promise(resolve => setTimeout(resolve, 2500));
-        await route.continue();
-    });
-    await find(page, 'river');
+    await find(page, 'river slow');
     await appears('series do not wait for movies either', found(page, 'Riverside Stories'), 2000);
-    check('which are still looked for', await found(page, 'Slow River').count() === 0);
+    check('which are still looked for', await found(page, 'Slow River').count() === 0 && await visible(page, '.hopparrSearchingCard').innerText() === 'Looking for movies…');
+    await page.mouse.move(0, 0);
+    await shot(page, 'series-cards-searching-en');
     await found(page, 'Slow River').waitFor();
-    check('movies come first', (await visible(page, '.hopparrMovie').first().innerText()).startsWith('Winter Tales'), await visible(page, '.hopparrMovie').first().innerText());
-    await page.unroute(/Admin\/movies\?/);
+
+    // Those whose title fits best come first, whatever they are and whichever kind answers first.
+    const titles = () => visible(page, '.hopparrMovie .hopparrRowTitle').allInnerTexts().then(all => all.join('|'));
+    const answer = (kind, delay, ...names) => page.route(new RegExp(`Admin/${kind}\\?`), async route => {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        await route.fulfill({ json: names.map((name, i) => {
+            const [title, originalTitle = title] = name.split('/');
+            return { tmdbId: 900 + i, tvdbId: 900 + i, imdbId: null, title, originalTitle, year: 2001, overview: null, posterUrl: null, isInLibrary: false };
+        }) });
+    });
+    const inOrder = 'Another Name|Amélie!|Amelie Returns|Amelie: The Series|Amelie, Again|Finding Amelie|Poor Amelie|Not Amelie';
+    for (const [movies, series] of [[0, 1200], [1200, 0]]) {
+        await answer('movies', movies, 'Finding Amelie', 'Amelie Returns', 'Another Name/AMELIE', 'Amelie, Again');
+        await answer('series', series, 'Poor Amelie', 'Amelie: The Series', 'Not Amelie', 'Amélie!');
+        await find(page, 'amelie');
+        await visible(page, '.hopparrSearchingCard').first().waitFor();
+        await page.waitForFunction(() => document.querySelectorAll('.hopparrMovie').length === 4);
+        check('one kind is there, the other is announced before it', await visible(page, '.hopparrMovies > *').first().innerText() === (movies ? 'Looking for movies…' : 'Looking for series…'));
+        await page.waitForFunction(() => document.querySelectorAll('.hopparrMovie').length === 8);
+        check('best title first, and in turns', await titles() === inOrder, await titles());
+        await page.unroute(/Admin\/movies\?/);
+        await page.unroute(/Admin\/series\?/);
+        await find(page, 'nothing like it');
+        await visible(page, 'p').getByText('No movie or series has this title').waitFor();
+    }
+    await find(page, 'river');
+    await found(page, 'Slow River').waitFor();
+    check('a series that fits better is above the movies', await titles() === 'Riverside Stories|Winter Tales of the River|Slow River', await titles());
+    await find(page, 'the');
+    await found(page, 'The Night Ferry').waitFor();
+    await found(page, 'The Dawn Flight').waitFor();
     await page.mouse.move(0, 0);
     await shot(page, 'series-cards-en');
     await find(page, 'broken');
@@ -365,7 +392,9 @@ async function librarySeries() {
     await openTab(page, 'Series');
     const ground = show(page, 'Common Ground');
     await ground.waitFor();
-    check('a row', await ground.innerText().then(text => text.replaceAll('\n', ' ').trim()) === 'Common Ground (2014) 17 episodes', await ground.innerText());
+    check('a row', await ground.innerText().then(text => text.replaceAll('\n', ' ').trim()) === 'Common Ground (2014) 2 seasons 17 episodes 22.1 GiB', await ground.innerText());
+    check('one season', await badges(show(page, 'Changing Winds')) === '1 season|2 episodes|2.6 GiB', await badges(show(page, 'Changing Winds')));
+    check('specials are no season', await badges(show(page, 'Only Extras')) === '1 episode|1.3 GiB', await badges(show(page, 'Only Extras')));
     check('50 at first', await visible(page, '.hopparrLibrarySeries').count() === 50);
     check('HTML stays text', await page.title() !== 'hacked' && await visible(page, '.hopparrLibrarySeries').locator('img[src="x"]').count() === 0);
     await shot(page, 'series-library-en');
@@ -427,7 +456,7 @@ async function librarySeries() {
     check('newest first', (await visible(page, '.hopparrLibrarySeries').first().innerText()).includes('Weekly Courier'));
     await field(page, 'Sort by').selectOption('Title');
     await page.waitForTimeout(500);
-    for (const count of [100, 130]) {
+    for (const count of [100, 131]) {
         await scrollToEnd(page);
         await page.waitForFunction(count => document.querySelectorAll('.hopparrLibrarySeries').length === count, count, { timeout: 8000 }).then(() => check(`${count} after scrolling`, true), () => check(`${count} after scrolling`, false));
     }
@@ -467,7 +496,7 @@ async function seriesDeletion() {
     await press('Back');
     await press('Cancel');
     await closed(page);
-    check('cancel deletes nothing', await badges(show(page, 'Common Ground')).then(text => text.startsWith('17 episodes')));
+    check('cancel deletes nothing', await badges(show(page, 'Common Ground')).then(text => text.startsWith('2 seasons|17 episodes')));
 
     // One episode; the seasons stay open.
     await toggle(part, 'Season 1');
@@ -548,6 +577,43 @@ async function seriesSettings() {
     settings = await adminApi(page, 'settings');
     check('and saved beside the other', settings.profile.minSeeders === 4 && settings.seriesProfile.minSeeders === 1 && settings.seriesProfile.qualities[0].maxGiB === 2.5);
 
+    // Copying from the other type, also what is not saved there.
+    const cardOf = heading => visible(page, '.hp-card').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
+    const [languages, rules] = [cardOf('Languages, best first'), cardOf('Other rules')];
+    const chips = () => languages.locator('.hopparrRank').evaluateAll(rows => rows.map(row => [...row.querySelectorAll('.hopparrChip')].map(chip => chip.firstChild.textContent).join('+')).join('|'));
+    const original = await chips();
+    check('no copying of qualities', await cardOf('Qualities, best first').getByRole('button', { name: /^Use same/ }).count() === 0);
+    await button(languages, 'Add a line').click();
+    await languages.locator('.hopparrRank').last().getByLabel('Add…').first().selectOption('de');
+    await field(page, 'Minimum seeders').fill('7');
+    await field(page, 'Preferred words').fill('imax');
+    await field(page, 'Blocked words').fill('cam\nts');
+    const changed = await chips();
+    await shot(page, 'quality-copy-en');
+    await switchTo('Series').click();
+    check('the series keep theirs until asked', await chips() === original && await field(page, 'Minimum seeders').inputValue() === '1');
+    await button(languages, 'Use same as movies').click();
+    check('languages copied, the rest not', await chips() === changed && changed.endsWith('|German') && await field(page, 'Minimum seeders').inputValue() === '1', await chips());
+    await button(rules, 'Use same as movies').click();
+    check('rules copied', await field(page, 'Minimum seeders').inputValue() === '7' && await field(page, 'Preferred words').inputValue() === 'imax' && await field(page, 'Blocked words').inputValue() === 'cam\nts');
+    check('not the qualities', await visible(page, '.hopparrQuality').first().getByLabel('Max. GiB').inputValue() === '2.5');
+    check('nothing is saved yet', JSON.stringify(await adminApi(page, 'settings')) === JSON.stringify(settings));
+    await languages.locator('.hopparrRank').last().getByLabel('Add…').first().selectOption('fr');
+    await button(languages.locator('.hopparrRank').first(), 'Remove').click();
+    const seriesOwn = await chips();
+    await switchTo('Movies').click();
+    check('changing one leaves the other alone', await chips() === changed && seriesOwn !== changed, await chips());
+    await button(languages.locator('.hopparrRank').last(), 'Remove').click();
+    await switchTo('Series').click();
+    check('in both directions', await chips() === seriesOwn, await chips());
+    await button(visible(page, '.hopparrForm'), 'Save').click();
+    await toast(page, 'copy saved', 'Saved.');
+    const copied = await adminApi(page, 'settings');
+    check('saved for series only', copied.seriesProfile.minSeeders === 7 && copied.seriesProfile.blockedWords.join() === 'cam,ts' && copied.seriesProfile.languageTiers.at(-1).audio.join() === 'de,fr' && JSON.stringify(copied.profile) === JSON.stringify(settings.profile), JSON.stringify(copied.seriesProfile));
+    await switchTo('Movies').click();
+    await button(languages, 'Use same as series').click();
+    check('movies can copy too', await chips() === seriesOwn, await chips());
+
     await openTab(page, 'Users');
     await field(page, 'Series').selectOption('Custom');
     await field(page, 'How many seasons').fill('3');
@@ -576,6 +642,23 @@ async function seriesSettings() {
     await button(formOf(page, 'Discord'), 'Save').click();
     await page.waitForTimeout(1000);
     check('stored', (await adminApi(page, 'settings')).missingEpisodeDays === 3);
+    const reconnects = field(page, /^Reconnect to seeds faster/);
+    check('the workaround is off at first', !await reconnects.isChecked());
+    for (const isOn of [true, false]) {
+        await reconnects.setChecked(isOn);
+        if (isOn) {
+            await formOf(page, 'qBittorrent').scrollIntoViewIfNeeded();
+            await shot(page, 'settings-torrents-en');
+        }
+        await button(formOf(page, 'qBittorrent'), 'Save').click();
+        await page.waitForTimeout(1000);
+        const stored = await adminApi(page, 'settings');
+        check(`turned ${isOn ? 'on' : 'off'}`, stored.addsUnreachablePeer === isOn && stored.missingEpisodeDays === 3);
+        await page.reload();
+        await openTab(page, 'Settings');
+        await reconnects.waitFor();
+        check('shown after a reload', await reconnects.isChecked() === isOn);
+    }
     await noErrors(page);
 }
 
@@ -605,6 +688,11 @@ async function seriesPanelPhone() {
     await find(page, 'történetek', 'Cím vagy IMDb-azonosító', 'Keresés');
     await appears('hu: marked as a series', found(page, 'Folyóparti történetek').getByText('Sorozat', { exact: true }));
     await fits('cards');
+    await find(page, 'folyó slow', 'Cím vagy IMDb-azonosító', 'Keresés');
+    await found(page, 'Folyóparti történetek').waitFor();
+    await appears('hu: movies are looked for', visible(page, '.hopparrSearchingCard').getByText('Filmek keresése…'));
+    await fits('cards-searching');
+    await appears('hu: marked as a movie', found(page, 'Lassú folyó').getByText('Film', { exact: true }));
     await find(page, 'malom', 'Cím vagy IMDb-azonosító', 'Keresés');
     await found(page, 'Az öreg malom').tap();
     await ready(page);
@@ -626,6 +714,9 @@ async function seriesPanelPhone() {
 
     await openTab(page, 'Sorozatok');
     const ground = show(page, 'Common Ground');
+    await ground.waitFor();
+    check('hu: seasons, episodes, size', await badges(ground) === '2 évad|17 rész|22,1 GiB', await badges(ground));
+    await fits('library-list');
     await toggle(ground, 'Common Ground');
     await toggle(ground, '1. évad');
     await ground.locator('.hopparrVersion').first().waitFor();
@@ -639,10 +730,19 @@ async function seriesPanelPhone() {
     await openTab(page, 'Minőség');
     await visible(page, '.hopparrSwitch').getByRole('button', { name: 'Sorozatok', exact: true }).tap();
     await fits('quality');
+    const same = visible(page, '.hopparrForm').getByRole('button', { name: 'Legyen, mint a filmeknél' });
+    check('hu: copied from the movies', await same.count() === 2);
+    for (const [i, name] of [[0, 'quality-languages'], [1, 'quality-rules']]) {
+        await same.nth(i).evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 120));
+        await fits(name);
+    }
     await openTab(page, 'Felhasználók');
     await field(page, 'anna: Sorozatok').selectOption('Custom');
     await field(page, 'anna: Sorozatok').scrollIntoViewIfNeeded();
     await fits('users');
+    await openTab(page, 'Beállítások');
+    await formOf(page, 'qBittorrent').scrollIntoViewIfNeeded();
+    await fits('settings');
     await noErrors(page);
 
     // On a desktop in Hungarian, whose names of the tabs are the longest.

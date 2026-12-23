@@ -247,6 +247,7 @@ static class StubSeriesAdmin
              new(1, [4], "Gone", Version("Odd Shapes", "Season 01", "S01E04", LibraryFileKind.Missing), null),
              new(1, [5], "Elsewhere", Version("Odd Shapes", "Season 01", "S01E05", LibraryFileKind.OutsideLibrary) with { Resolution = 480 }, null),
              new(1, [], null, Version("Odd Shapes", "Season 01", "unnumbered", LibraryFileKind.InLinkedFolder), null)]),
+        Series(214, "Only Extras", 2012, [new(0, [1], "Behind the Scenes", Version("Only Extras", "Season 00", "S00E01", LibraryFileKind.Link), null)]),
         Series(208, "Quiet Engine", 2013, Season("Quiet Engine", 1, 6, LibraryFileKind.Link)),
         Series(203, "The Old Mill", 2008,
             [.. Season("The Old Mill", 1, 6, LibraryFileKind.RealFile),

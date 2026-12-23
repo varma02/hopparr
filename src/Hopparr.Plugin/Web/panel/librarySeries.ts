@@ -21,7 +21,12 @@ export function librarySeriesSection(go: (view: View) => void) {
     const seriesRow = (series: LibrarySeriesView, onDeleted: () => Promise<void>) => {
         const body = element('div', 'hopparrRowBody');
         const header = disclosure(opened.has(series.itemId),
-            [element('span', 'hopparrRowTitle', titleOf(series)), badge(episodeCount(series.episodes))],
+            [
+                element('span', 'hopparrRowTitle', titleOf(series)),
+                ...series.seasons > 0 ? [badge(seasonCount(series.seasons))] : [],
+                badge(episodeCount(series.episodes)),
+                badge(size(series.sizeBytes)),
+            ],
             isOpen => {
                 if (isOpen) opened.set(series.itemId, seasonList(series, onDeleted));
                 else opened.delete(series.itemId);
@@ -114,6 +119,7 @@ function disclosure(isOpen: boolean, content: Node[], onToggle: (isOpen: boolean
     return created;
 }
 
+const seasonCount = (count: number) => count === 1 ? texts().oneSeason : fill(texts().manySeasons, { count: `${count}` });
 const episodeCount = (count: number) => count === 1 ? text('episode') : fill(text('episodes'), { count: `${count}` });
 
 function seasonBadges(episodes: LibraryEpisodeView[]) {
