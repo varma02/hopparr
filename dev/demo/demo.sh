@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # A local copy of a real setup: Jellyfin 12.4 with other web plugins, qBittorrent 5.2.4 and Hopparr, for this machine's
-# browser only. nCore, TMDB and Discord are the real ones, so an accepted request starts a real download.
+# browser only. nCore, TMDB, TVDB and Discord are the real ones, so an accepted request starts a real download.
 #   dev/demo/demo.sh start    sets everything up the first time; after that it continues where it was stopped
 #   dev/demo/demo.sh stop     keeps everything
 #   dev/demo/demo.sh update   builds Hopparr and its plugin from the current source and starts them
 # Everything is kept in demo/, which git ignores. The containers hold nothing.
-# Needs podman, bun, curl, jq and unzip, a TMDB key in .private/tmdb.key and, optionally, an nCore session in .private/session.
+# Needs podman, bun, curl, jq and unzip, keys in .private/tmdb.key and .private/tvdb.key and, optionally, an nCore session in .private/session.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 demo="$PWD/demo"
@@ -49,8 +49,38 @@ download_plugin() {
   rm "$demo/plugin.zip"
 }
 
+# Runs in Jellyfin's image, because that has ffmpeg. Defines video <file>: one minute of a test picture in two languages.
+make_samples() {
+  podman run --rm --network none --userns "keep-id:uid=1000,gid=1000" --user 1000:1000 --security-opt label=disable "${folders[@]}" \
+    --entrypoint bash docker.io/jellyfin/jellyfin:12.4 -euc '
+    video() {
+      /usr/lib/jellyfin-ffmpeg/ffmpeg -y -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24:duration=60" \
+        -f lavfi -i "sine=frequency=330:duration=60" -f lavfi -i "sine=frequency=440:duration=60" -map 0 -map 1 -map 2 \
+        -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -metadata:s:a:0 language=hun -metadata:s:a:1 language=eng "$1"
+    }
+    '"$1"
+}
+
+# For a demo from before Hopparr knew series, too. Jellyfin has to run, and Hopparr has to be started again afterwards.
+add_series() {
+  grep -q '^HOPPARR_TVDB_KEY=' "$demo/hopparr.env" || echo "HOPPARR_TVDB_KEY=$(tr -d '[:space:]' < .private/tvdb.key)" >> "$demo/hopparr.env"
+  grep -q '^HOPPARR_SERIES_PATH=' "$demo/hopparr.env" || echo "HOPPARR_SERIES_PATH=/media/series" >> "$demo/hopparr.env"
+  [ ! -d "$demo/media/series" ] || return 0
+  mkdir "$demo/media/series"
+  make_samples '
+    season="/media/series/Pioneer One (2010) [imdbid-tt1748166]/Season 01"
+    mkdir -p "$season"
+    video "/downloads/samples/Pioneer.One.S01E01.720p.mkv"
+    ln -s "/downloads/samples/Pioneer.One.S01E01.720p.mkv" "$season/Pioneer One S01E01.mkv"
+    video "$season/Pioneer One S01E02.mkv" # A real file instead of a link.'
+  curl -sSf -H 'Content-Type: application/json' \
+    -H "Authorization: MediaBrowser Token=\"$(sed -n 's/^HOPPARR_JELLYFIN_API_KEY=//p' "$demo/hopparr.env")\"" \
+    -d '{"LibraryOptions":{"PathInfos":[{"Path":"/media/series"}]}}' \
+    "$jellyfin/Library/VirtualFolders?name=Shows&collectionType=tvshows&refreshLibrary=true"
+}
+
 setup() {
-  mkdir -p "$demo"/{jellyfin/config/plugins,jellyfin/cache,qbittorrent,downloads/samples,media/movies,media/series,hopparr}
+  mkdir -p "$demo"/{jellyfin/config/plugins,jellyfin/cache,qbittorrent,downloads/samples,media/movies,hopparr}
   chmod 700 "$demo"
   build
   install_plugin
@@ -61,13 +91,7 @@ setup() {
   download_plugin JellyfinEnhanced_12.19.0.0 $github/n00bcodr/Jellyfin-Enhanced/releases/download/12.19.0.0/Jellyfin.Plugin.JellyfinEnhanced_12.0.0.zip
 
   echo "Sample movies: open films by name, a test picture inside"
-  podman run --rm --network none --userns "keep-id:uid=1000,gid=1000" --user 1000:1000 --security-opt label=disable "${folders[@]}" \
-    --entrypoint bash docker.io/jellyfin/jellyfin:12.4 -euc '
-    video() {
-      /usr/lib/jellyfin-ffmpeg/ffmpeg -y -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24:duration=60" \
-        -f lavfi -i "sine=frequency=330:duration=60" -f lavfi -i "sine=frequency=440:duration=60" -map 0 -map 1 -map 2 \
-        -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -metadata:s:a:0 language=hun -metadata:s:a:1 language=eng "$1"
-    }
+  make_samples '
     sample() { # <file in downloads> <name in the library>
       video "/downloads/samples/$1.mkv"
       mkdir -p "/media/movies/$2"
@@ -127,13 +151,13 @@ HOPPARR_QBITTORRENT_URL=http://hopparr-demo-qbittorrent:8080
 HOPPARR_QBITTORRENT_API_KEY=$qbt_key
 HOPPARR_DOWNLOADS_PATH=/downloads
 HOPPARR_LIBRARY_PATH=/media/movies
-HOPPARR_SERIES_PATH=/media/series
 E
   )
   # So that the web plugins start with their configuration. The library comes last: a restart would interrupt its first scan.
   run_jellyfin
   post 'Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=true' \
     '{"LibraryOptions":{"PathInfos":[{"Path":"/media/movies"}]}}'
+  add_series
 }
 
 case "${1:-}" in
@@ -159,6 +183,7 @@ case "${1:-}" in
     podman stop -i -t 30 hopparr-demo-hopparr hopparr-demo-jellyfin > /dev/null
     install_plugin
     run_jellyfin
+    add_series
     run_hopparr
     ;;
   *)
