@@ -1,6 +1,6 @@
 # Hopparr plan
 
-Movies ship first, series second. Nothing here has been tested against your nCore account yet; step 1 does that.
+Movies are done and running in the demo. Series are being built.
 
 ## How it fits together
 - **Hopparr container** (C#, .NET 10): nCore, matching, qBittorrent, import, limits, Discord, SQLite database. It sits on the same Docker network as Jellyfin and qBittorrent, with no public Traefik route.
@@ -54,6 +54,31 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 - Users can report a problem (picture, sound, subtitles or something else) from the page of any movie, series, season or episode in the library. The admin resolves or ignores the report in the panel, and the user sees the outcome under "My requests".
 - Existing movies are listed from Jellyfin, so no Radarr import is needed. You can search for other releases of them, remove a version or delete them manually; Hopparr never acts on them by itself.
 
+## Series
+### Requesting
+- Search also shows series. TVDB supplies titles, seasons, episodes and air times; TMDB only fills in missing Hungarian texts. The IMDb ID identifies a series everywhere it has one. TVDB's terms require a visible credit with a link.
+- The dialog lists the seasons with their state, plus "all seasons". A season can be requested once its first episode has aired. New seasons are never fetched without a request. Specials (season 0) are ignored for now.
+- Series get their own limit, counted in seasons: global, per user, or blocked. Approvals, denials, "Me too" and problem reports work as for movies.
+- "My requests" shows one row per season, such as "6 of 10 episodes, next on Friday".
+
+### Choosing releases
+- Series get their own profile: your movie order and languages, at most 2 GB per episode, and up to 3 GB as a last resort when nothing smaller fits. All of it is adjustable. A pack's size is divided by its episodes.
+- For a finished season, packs come first. A multi-season pack is used when it is the best option, and only the requested seasons, NFO and sample files are downloaded. Requesting another season later extends the same download.
+- Single episodes are used while a season airs, or when no pack fits.
+- Names are read as `S01E02`, `S01`, `S01-S05` and `COMPLETE`, with Hungarian or English titles. The files inside decide which episodes a pack really has.
+
+### Seasons that are still airing
+- As with movies, an episode is taken as soon as the profile accepts one, without waiting for a better version.
+- After an episode's air time, nCore is checked every 15 minutes for a day, then hourly for a week, then at the normal retry interval.
+- Discord gets one alert when an aired episode is still missing after 1 day. The time is adjustable in the panel.
+- After the final episode, the same schedule looks for the season pack. It must pass the profile, and its languages must be no worse than the episodes you have.
+- The links then switch to the pack under the same file names, so watched marks should stay. Old episode torrents are deleted with their files once nCore's seeding requirement is met, or right after the switch if nCore has already deleted them.
+
+### Library and admin panel
+- Files go to `/media/series/Title (2021) [imdbid-tt...]/Season 01/Title S01E02.mkv`, as links to single files. Episodes of a pack appear one by one as they finish; a single episode can be watched from 30%, like a movie.
+- The panel gets a Series tab: existing series by season, with manual search, download, remove, and assigning files by hand. Series from Sonarr are listed but never touched automatically.
+- Daily shows and anime with absolute numbering are left to the admin's manual search for now.
+
 ## Coding standards
 Based on your `andrej-skill.md` and `tncr-skill.md`:
 - Simplest code that does the job: no unrequested features or options, and no abstraction with a single use. The site module interface stays because you asked for it.
@@ -71,7 +96,12 @@ Based on your `andrej-skill.md` and `tncr-skill.md`:
 5. **Admin panel:** manual search, approvals, profiles, users, 2FA entry, Discord, managing existing movies. *Check: a request with no match is alerted once and finished by manual search.*
 6. **Demo on this machine:** Jellyfin with the same web plugins, qBittorrent and Hopparr, in the browser only, with the real nCore.
 7. **Trial beside Radarr**, then switch Radarr off. *Check: you are happy with its picks.*
-8. **Series:** season packs, episodes, airing shows and Sonarr import. Then Sonarr, Prowlarr, Seerr and Jellyfin Enhanced go.
+8. **Series**, then a trial beside Sonarr. After that Sonarr, Prowlarr, Seerr and Jellyfin Enhanced go.
+   - TVDB data and release names. *Check: about 100 real nCore names and 10 series are read correctly.*
+   - Partial packs. *Check: nCore's activity page counts the seeding time of a pack with one season selected.*
+   - Finished seasons. *Check: a season reaches Jellyfin end to end, then a second one from the same pack.*
+   - Airing seasons. *Check: a simulated season runs from the first episode to the pack.*
+   - Pages and admin panel, then the demo.
 - Until step 8, series requests stay in Seerr. I'd turn off Jellyfin Enhanced's search results at step 7 so movies don't appear twice.
 
 ## Risks

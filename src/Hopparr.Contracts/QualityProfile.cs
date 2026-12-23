@@ -35,9 +35,15 @@ public sealed record QualityProfile(
         MinSeeders: 1,
         PreferredWords: [],
         BlockedWords: []);
+
+    /// <summary>The same order. The sizes are for one episode; a pack is judged by its average.</summary>
+    public static QualityProfile SeriesDefault { get; } = Default with
+    {
+        Qualities = Default.Qualities.Select(q => q with { MaxGiB = 2, LastResortGiB = 3 }).ToList(),
+    };
 }
 
-/// <summary>Size limits are per movie; null means no limit.</summary>
+/// <summary>Size limits are per movie or per episode; null means no limit.</summary>
 /// <param name="LastResortGiB">
 /// Releases between <paramref name="MaxGiB"/> and this size are only picked when no smaller release is acceptable.
 /// </param>

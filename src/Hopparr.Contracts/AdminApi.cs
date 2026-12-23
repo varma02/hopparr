@@ -165,6 +165,15 @@ public sealed record ServerSettings(
     int? DenialDays = 90,
     int? WatchablePercent = 30)
 {
+    /// <summary>For series. Its sizes are for one episode.</summary>
+    public QualityProfile SeriesProfile { get; init; } = QualityProfile.SeriesDefault;
+
+    /// <summary>Like <see cref="GlobalLimit"/>, for seasons.</summary>
+    public SeasonLimit? GlobalSeriesLimit { get; init; }
+
+    /// <summary>Discord is told about an episode that is still missing this long after it aired. At least 1.</summary>
+    public int MissingEpisodeDays { get; init; } = 1;
+
     public static ServerSettings Default { get; } = new(QualityProfile.Default, GlobalLimit: null, RetryHours: 6);
 }
 

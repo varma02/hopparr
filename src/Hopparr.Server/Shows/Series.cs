@@ -1,0 +1,50 @@
+namespace Hopparr.Server.Shows;
+
+/// <summary>What TVDB knows about a series; TMDB fills in Hungarian texts that TVDB lacks. Requests keep a copy.</summary>
+/// <param name="ImdbId">Form "tt1234567". The main identifier wherever there is one.</param>
+/// <param name="HungarianTitle">The original title when there is no Hungarian one.</param>
+/// <param name="EnglishTitle">The original title when there is no English one. Names the files in the library.</param>
+/// <param name="OriginalLanguage">ISO 639-1 code.</param>
+/// <param name="Year">Of the first episode; null when it has none.</param>
+public sealed record Series(
+    int TvdbId,
+    string? ImdbId,
+    string HungarianTitle,
+    string EnglishTitle,
+    string OriginalTitle,
+    string OriginalLanguage,
+    int? Year,
+    string? PosterUrl)
+{
+    public string TitleIn(Movies.Language language) => language == Movies.Language.Hungarian ? HungarianTitle : EnglishTitle;
+}
+
+/// <param name="Season">In the order in which the series aired. Specials (season 0) are left out everywhere.</param>
+/// <param name="AirsAt">Null when no date is announced.</param>
+/// <param name="IsFinale">The last episode of its season, according to TVDB.</param>
+public sealed record Episode(int Season, int Number, string? Title, DateTimeOffset? AirsAt, int? RuntimeMinutes, bool IsFinale)
+{
+    public bool HasAired(DateTimeOffset now) => AirsAt <= now;
+}
+
+/// <param name="HasEnded">No more seasons will come.</param>
+/// <param name="Episodes">By season and number.</param>
+public sealed record SeriesDetails(
+    Series Series, bool HasEnded, string? HungarianOverview, string? EnglishOverview, IReadOnlyList<Episode> Episodes)
+{
+    public IEnumerable<IGrouping<int, Episode>> Seasons => Episodes.GroupBy(e => e.Season);
+
+    /// <summary>The last episode has aired: TVDB marks it as the finale, a later season has started, or the series has ended.</summary>
+    public bool IsOver(int season, DateTimeOffset now)
+    {
+        var episodes = Episodes.Where(e => e.Season == season).ToList();
+        return episodes.Count > 0
+            && episodes.All(e => e.HasAired(now))
+            && (HasEnded || episodes[^1].IsFinale || Episodes.Any(e => e.Season > season && e.HasAired(now)));
+    }
+}
+
+/// <summary>What a search finds, in the user's language.</summary>
+/// <param name="FirstAired">Null when it has no date.</param>
+public sealed record SeriesHit(
+    int TvdbId, string? ImdbId, string Title, string OriginalTitle, int? Year, DateOnly? FirstAired, string? Overview, string? PosterUrl);

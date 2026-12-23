@@ -10,6 +10,7 @@ public enum ErrorCode
 {
     InvalidInput,
     MovieNotFound,
+    SeriesNotFound,
     RequestNotFound,
     ReportNotFound,
 
