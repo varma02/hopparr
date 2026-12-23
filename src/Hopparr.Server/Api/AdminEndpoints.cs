@@ -69,7 +69,8 @@ public static class AdminEndpoints
 
         admin.MapGet("/movies/{tmdbId:int}/releases", async (
             int tmdbId, string? q, RequestService service, ITorrentSite site, CancellationToken ct) =>
-            (await service.SearchReleasesAsync(tmdbId, string.IsNullOrWhiteSpace(q) ? null : q, ct)).Select(found => Show(found.Candidate, found.Copy, found.IsDownloading, site)));
+            (await service.SearchReleasesAsync(tmdbId, string.IsNullOrWhiteSpace(q) ? null : q, ct))
+                .Select(found => Show(found.Candidate, found.Copy, found.IsDownloading, site)));
 
         admin.MapPost("/movies/{tmdbId:int}/download", async (
             int tmdbId, DownloadRelease body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>

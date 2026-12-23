@@ -23,12 +23,13 @@ public static class SeasonSchedule
     {
         request = request with { Status = progress.Status };
         var search = NextSearch(request, progress, settings.RetryHours, now);
+        var alertTimes = progress.Wanted.Select(e => e.AirsAt!.Value.AddDays(settings.MissingEpisodeDays)).Where(t => t > now);
         DateTimeOffset?[] steps =
         [
             request.Downloads.Any(d => d.IsDownloading) || request.Links.Any(l => !l.IsListed) ? now + DownloadCheckInterval : null,
             request.Downloads.Any(d => d.IsReplaced) ? now + SeedingCheckInterval : null,
             request.IsActive ? progress.NextAirsAt : null,
-            request.IsActive ? progress.Wanted.Select(e => e.AirsAt!.Value.AddDays(settings.MissingEpisodeDays)).Where(t => t > now).Order().Cast<DateTimeOffset?>().FirstOrDefault() : null,
+            request.IsActive ? alertTimes.Cast<DateTimeOffset?>().Min() : null,
             request.IsActive || search is not null ? now + AirDateCheckInterval : null,
         ];
         return request with { NextStepAt = steps.Min(), NextSearchAt = search };

@@ -286,6 +286,23 @@ public sealed class SeriesEndpointTests : SeasonScenario
         Assert.Equal(RequestStatus.Searching, Server.Store.GetAll()[0].Status);
     }
 
+    [Fact]
+    public async Task The_worker_follows_seasons_while_the_search_for_another_series_hangs()
+    {
+        AddPack("pack", 1, 1);
+        Server.Services.Tvdb.Add(new FakeSeries(43, "Slow", "tt0000201")).With(1, 1, "2021-01-01");
+        using var user = await ClientAsync(User);
+        await user.PostAsJsonAsync($"/api/series/{Id}/requests", new CreateSeasonRequests([1]));
+        Server.Site.Delay = new TaskCompletionSource().Task;
+        var slow = user.PostAsJsonAsync("/api/series/43/requests", new CreateSeasonRequests([1]));
+        await WaitUntilAsync(() => Server.Site.Searches == 2);
+
+        Complete("pack");
+        await PassUntilAsync(() => Store.GetBySeries(Id)[0].Status == SeasonStatus.Ready);
+
+        Assert.Equal(SeasonStatus.Searching, Assert.Single(await ReadAsync<SeasonRequestView[]>(await slow)).Status);
+    }
+
     private async Task<HttpClient> ClientAsync(Hopparr.Server.Api.Caller caller)
     {
         if (!Server.App.Lifetime.ApplicationStarted.IsCancellationRequested) await Server.App.StartAsync();

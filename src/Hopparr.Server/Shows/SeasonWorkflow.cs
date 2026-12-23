@@ -29,6 +29,9 @@ public sealed class SeasonWorkflow(
     private const int MaxProblems = 5;
     private static readonly TimeSpan ProblemInterval = TimeSpan.FromMinutes(1);
 
+    /// <summary>For a season that is complete already.</summary>
+    private static readonly TimeSpan ReadyProblemInterval = TimeSpan.FromHours(1);
+
     /// <summary>
     /// One per series, by TVDB ID. Its holder is the only one that works on the series' requests, because they can share torrents.
     /// </summary>
@@ -137,7 +140,7 @@ public sealed class SeasonWorkflow(
         catch (Exception e) when (RequestWorkflow.IsTemporary(e) && !ct.IsCancellationRequested)
         {
             logger.LogWarning("Season request {Id} waits: {Reason}", request.Id, e.Message);
-            return new Step(Postpone(request));
+            return new Step(Postpone(request, ProblemInterval));
         }
         catch (Exception e) when (e is not (SiteLoginRequiredException or OperationCanceledException))
         {
@@ -233,13 +236,13 @@ public sealed class SeasonWorkflow(
     }
 
     /// <summary>For something that is not the request's fault.</summary>
-    private SeasonRequest Postpone(SeasonRequest request)
+    private SeasonRequest Postpone(SeasonRequest request, TimeSpan time)
     {
-        var (now, later) = (clock.GetUtcNow(), clock.GetUtcNow() + ProblemInterval);
+        var now = clock.GetUtcNow();
         return request with
         {
-            NextStepAt = request.NextStepAt <= now ? later : request.NextStepAt,
-            NextSearchAt = request.NextSearchAt <= now ? later : request.NextSearchAt,
+            NextStepAt = request.NextStepAt <= now ? now + time : request.NextStepAt,
+            NextSearchAt = request.NextSearchAt <= now ? now + time : request.NextSearchAt,
         };
     }
 
@@ -250,19 +253,19 @@ public sealed class SeasonWorkflow(
         var isMissing = problem.Reason == FailureReason.TorrentMissing;
         if (!problem.IsFinal && request.Problems + 1 < (isMissing ? 2 : MaxProblems))
         {
-            request = Postpone(request with { Problems = request.Problems + 1 });
+            request = Postpone(request with { Problems = request.Problems + 1 }, ProblemInterval);
             return new Step(isMissing ? request with { NextStepAt = clock.GetUtcNow() + SeasonSchedule.DownloadCheckInterval } : request);
         }
 
         if (request.Status == SeasonStatus.Ready)
         {
-            // Only the pack that was to replace the episodes has failed. They stay as they are.
+            // Only the pack that was to replace the episodes has failed, if anything. They stay as they are.
             var pack = request.Find(problem.Key);
             return new Step(Postpone(request.Change(problem.Key, d => d.Finished) with
             {
                 Problems = 0,
                 RejectedTorrents = pack?.TorrentId is { } id ? [.. request.RejectedTorrents, id] : request.RejectedTorrents,
-            }));
+            }, ReadyProblemInterval));
         }
 
         request = await downloads.GiveUpAsync(request, problem.Key) with

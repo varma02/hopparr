@@ -31,8 +31,11 @@ public sealed class SeasonTorrents(
     /// <exception cref="ImportException">An admin chose a torrent that has nothing of the season.</exception>
     public async Task<SeasonRequest> StartAsync(SeasonRequest request, SeasonTorrent download, CancellationToken ct)
     {
-        var hash = download.Hash ?? await AddAsync(download, ct);
-        var torrent = await GetAsync(hash, ct) ?? throw new TorrentException(FailureReason.TorrentMissing, null);
+        var torrent = download.Hash is null ? null : await GetAsync(download.Hash, ct);
+        // Someone may have removed it since the download was made for other episodes.
+        if (torrent is null && download.TorrentId is not null) torrent = await GetAsync(await AddAsync(download, ct), ct);
+        if (torrent is null) throw new TorrentException(FailureReason.TorrentMissing, null);
+        var hash = torrent.Hash;
         var files = await qBittorrent.GetFilesAsync(torrent, ct);
         var available = EpisodesOf(download, request.Season, files);
         var episodes = download.IsChosen ? available : download.Episodes.Intersect(available).ToList();
@@ -50,7 +53,14 @@ public sealed class SeasonTorrents(
                 : throw new ImportException(ImportFailure.NoVideo, $"'{download.Name}' has no video that is known to be an episode of season {request.Season}");
         }
 
-        request = request.Change(download.Key, d => d with { Hash = hash, Episodes = episodes, IsStarted = true });
+        request = request.Change(download.Key, d => d with
+        {
+            Hash = hash,
+            Episodes = episodes,
+            IsStarted = true,
+            // An admin who chooses a release again wants it back.
+            Links = d.IsChosen ? d.Links.Where(l => LibraryFolder.TargetOf(l.VideoPath) == l.Target).ToList() : d.Links,
+        });
         // What it has or downloads already stays: someone else may have added the torrent.
         var wanted = NeededFiles(HoldersOf(request, hash), files);
         wanted.UnionWith(files.Where(f => f.IsWanted && f.Progress > 0).Select(f => f.Name));

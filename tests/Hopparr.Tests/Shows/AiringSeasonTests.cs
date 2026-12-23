@@ -69,6 +69,7 @@ public sealed class AiringSeasonTests : SeasonScenario
 
         // The old torrents seed as long as they must, unless the site has dropped them.
         Assert.Equal(4, Server.Services.Torrents.Count);
+        await Server.RestartAsync();
         Torrent("e1").TrackerError = "unregistered torrent";
         await Server.PassAsync(TimeSpan.FromHours(1));
         Assert.False(HasTorrent("e1"));
@@ -208,6 +209,29 @@ public sealed class AiringSeasonTests : SeasonScenario
 
         Assert.Equal(["S03E01 e1", "S03E02 english", "S03E03 english"], Links());
         Assert.Equal((SeasonStatus.Ready, false), (Find(request).Status, HasTorrent("e2")));
+    }
+
+    [Theory]
+    [InlineData(false, SeasonStatus.Airing)]
+    [InlineData(true, SeasonStatus.Ready)] // Then that request follows them.
+    public async Task More_episodes_are_followed_unless_someone_has_requested_the_season_again(bool isRequestedAgain, SeasonStatus expected)
+    {
+        Server.Clock.Advance(FinaleAirsAt - Server.Clock.GetUtcNow() + TimeSpan.FromHours(1));
+        foreach (var number in new[] { 1, 2, 3, 4 }) AddEpisode($"e{number}", 3, number);
+        var request = await RequestAsync(3);
+        foreach (var number in new[] { 1, 2, 3 }) Complete($"e{number}");
+        await PassAsync();
+        Assert.Equal(SeasonStatus.Ready, Find(request).Status);
+
+        Series.With(3, 4, "2026-02-10");
+        await Server.RestartAsync();
+        if (isRequestedAgain) Assert.Equal(SeasonStatus.Airing, (await RequestAsync(3, OtherUser)).Status);
+        await Server.PassAsync(TimeSpan.FromDays(1));
+        Assert.Equal(expected, Find(request).Status);
+        await PassUntilAsync(new(2026, 2, 11, 2, 0, 0, TimeSpan.Zero), TimeSpan.FromHours(6));
+
+        Assert.Equal(["e4"], Store.GetActive().Single().Downloads.Where(d => d.IsDownloading).Select(d => d.TorrentId));
+        Assert.Equal(4, Server.Services.Torrents.Count);
     }
 
     [Fact]

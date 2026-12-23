@@ -200,6 +200,29 @@ public sealed class SeasonServiceTests : SeasonScenario
         Assert.Equal([("e1", true), ("e2", false)], chosen.Downloads.Select(d => (d.TorrentId!, d.IsChosen)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_admin_gets_a_deleted_episode_back_by_choosing_its_release_again(bool withTorrent)
+    {
+        AddEpisode("e1", 3, 1);
+        var request = await RequestAsync(3);
+        Complete("e1");
+        await PassAsync();
+        File.Delete(Directory.GetFiles(Server.Folders.Series, "*.mkv", SearchOption.AllDirectories).Single());
+        Server.Services.ScanSeries();
+        if (withTorrent) Server.Services.Torrents.Clear();
+        await PassAsync();
+
+        var chosen = await Server.Seasons.DownloadAsync(Id, new DownloadSeriesRelease(3, "e1", $"The.Show.S03E01.{Tags}"), Admin, default);
+        Assert.Equal((request.Id, SeasonStatus.Downloading), (chosen.Id, chosen.Status));
+        Complete("e1");
+        await PassAsync();
+
+        Assert.Equal(["S03E01 e1"], Links());
+        Assert.Equal(SeasonStatus.Airing, Find(request).Status);
+    }
+
     [Fact]
     public async Task A_release_that_has_nothing_of_the_season_fails()
     {
