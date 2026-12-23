@@ -641,20 +641,50 @@ async function requestSeasons(page, ...names) {
 async function series() {
     const page = await login('anna', 'en-US', DESKTOP);
     const kinds = () => page.locator('.hopparrKind').allInnerTexts();
-    const isLooking = page.locator('.hopparrSearch').getByText('Looking for more…');
+    /** What is still being searched says so under its own heading. */
+    const looking = () => page.locator('.hopparrSearch > div', { has: page.locator('.hopparrSearching') }).locator('.hopparrKind').allInnerTexts().then(names => names.join());
+    const isOnScreen = locator => locator.evaluate(node => { const box = node.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; });
 
     // Movies and series are searched at the same time, and neither waits for the other.
     await search(page, 'river late');
+    await page.locator('.hopparrSearching').first().waitFor();
+    check('both are looked for at first', await looking() === 'Movies,Shows', await looking());
     await appears('movies are there', card(page, 'Slow River'));
-    check('while series are looked for', await isLooking.count() === 1 && (await kinds()).join() === 'Movies');
+    check('while series are looked for', await looking() === 'Shows', await looking());
     await appears('then the series', card(page, 'Riverside Stories'));
-    check('and it looks no more', await isLooking.count() === 0 && (await kinds()).join() === 'Movies,Shows', (await kinds()).join());
+    check('and it looks no more', await looking() === '' && (await kinds()).join() === 'Movies,Shows', (await kinds()).join());
     await search(page, 'river slow');
-    await isLooking.waitFor();
+    await page.locator('.hopparrSearching').first().waitFor();
     await appears('series are there', card(page, 'Riverside Stories'));
-    check('while movies are looked for', await isLooking.count() === 1 && (await kinds()).join() === 'Shows', (await kinds()).join());
+    check('while movies are looked for', await looking() === 'Movies' && (await kinds()).join() === 'Movies,Shows', await looking());
+    await card(page, 'Riverside Stories').scrollIntoViewIfNeeded();
+    check('which is on the screen together with the series', await isOnScreen(page.locator('.hopparrSearching')));
+    await shot(page, 'desktop-series-first-en');
     await card(page, 'Slow River').waitFor();
     check('movies above series', (await kinds()).join() === 'Movies,Shows');
+    // Whoever has scrolled to the series keeps them in view when the movies arrive above them.
+    await page.setViewportSize({ width: 1360, height: 450 });
+    await search(page, 'river  slow');
+    await page.locator('.hopparrSearching').first().waitFor();
+    await card(page, 'Riverside Stories').waitFor();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(300);
+    const top = () => card(page, 'Riverside Stories').evaluate(node => Math.round(node.getBoundingClientRect().top));
+    const before = await top();
+    check('scrolled to the series', await page.evaluate(() => window.scrollY > 0) && await looking() === 'Movies', await looking());
+    await card(page, 'Slow River').waitFor();
+    check('late movies don\'t push the series away', Math.abs(await top() - before) < 3, `${before} ${await top()}`);
+    await page.setViewportSize(DESKTOP.viewport);
+    await search(page, 'harbor slow');
+    await card(page, 'Slow River').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.querySelectorAll('.hopparrKind').length === 1);
+    check('a kind without results disappears with its heading', await looking() === 'Movies', await looking());
+    await card(page, 'Winter Harbor').waitFor();
+    check('and stays away', (await kinds()).join() === 'Movies', (await kinds()).join());
+    await search(page, 'nothing like it');
+    await card(page, 'Winter Harbor').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.querySelectorAll('.hopparrKind').length === 0);
+    check('no heading when there is nothing', !await page.getByText('Not in the library yet').isVisible());
     await page.evaluate(() => { location.hash = '#/search?collectionType=tvshows&query=river'; });
     await page.waitForFunction(() => document.querySelectorAll('.hopparrKind').length === 1 && !document.querySelector('.hopparrLoading'));
     check('only series in the search for shows', (await kinds()).join() === 'Shows');
@@ -834,6 +864,14 @@ async function seriesPhone() {
     check('HTML stays text', await page.title() !== 'hacked' && await dialog(page).locator('img[src="x"]').count() === 0);
     check('a single season: no "all"', !await season(page, 'Minden évad').isVisible());
     await closeDialog(page);
+
+    await search(page, 'folyó slow');
+    await card(page, 'Folyóparti történetek').waitFor();
+    check('hu: movies are looked for, above the series', (await page.locator('.hopparrSearch > div').first().innerText()).replaceAll(/\s+/g, ' ').trim() === 'Filmek Továbbiak keresése…', await page.locator('.hopparrSearch > div').first().innerText());
+    check('hu: which fits the screen', await fits());
+    await shot(page, 'phone-search-series-first-hu');
+    await card(page, 'Lassú folyó').waitFor();
+    await shot(page, 'phone-search-both-hu');
 
     await openShow(page, 'krimisorozat', 'A rendkívül hosszú című, minden évadában új helyszínen játszódó tengerparti krimisorozat');
     check('a long list fits the screen', await fits());
