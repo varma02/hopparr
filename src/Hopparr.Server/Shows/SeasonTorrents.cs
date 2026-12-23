@@ -64,7 +64,9 @@ public sealed class SeasonTorrents(
         // What it has or downloads already stays: someone else may have added the torrent.
         var wanted = NeededFiles(HoldersOf(request, hash), files);
         wanted.UnionWith(files.Where(f => f.IsWanted && f.Progress > 0).Select(f => f.Name));
-        if (!wanted.SetEquals(WantedNow(files)) || (torrent.State == TorrentState.Stopped && download.TorrentId is not null))
+        // One that was added stopped is listed as being checked for the first second or two.
+        var isRunning = torrent.State is not (TorrentState.Stopped or TorrentState.Checking);
+        if (!wanted.SetEquals(WantedNow(files)) || (!isRunning && download.TorrentId is not null))
             await qBittorrent.SetWantedFilesAsync(hash, wanted, ct);
         return request;
     }
