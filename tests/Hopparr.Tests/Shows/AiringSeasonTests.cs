@@ -290,6 +290,36 @@ public sealed class AiringSeasonTests : SeasonScenario
     }
 
     [Fact]
+    public async Task Nothing_is_cleaned_up_while_the_library_is_not_mounted()
+    {
+        Server.Site.RequiredSeedSecondsPerByte = 20;
+        Server.Clock.Advance(FinaleAirsAt - Server.Clock.GetUtcNow() + TimeSpan.FromHours(1));
+        foreach (var number in new[] { 1, 2, 3 }) AddEpisode($"e{number}", 3, number);
+        await RequestAsync(3);
+        foreach (var number in new[] { 1, 2, 3 }) Complete($"e{number}");
+        await PassAsync();
+        AddPack("pack", 3, 3);
+        await PassUntilAsync(FinaleAirsAt.AddHours(2), Quarter);
+        Torrent("e1").SeedingSeconds = 0;
+        Complete("pack");
+        await PassAsync();
+        Assert.True(HasTorrent("e1"));
+
+        var unmounted = Server.Folders.Series + "-unmounted";
+        Directory.Move(Server.Folders.Series, unmounted);
+        Torrent("e1").SeedingSeconds = 10_000;
+        await Server.PassAsync(TimeSpan.FromHours(1));
+        Directory.CreateDirectory(Server.Folders.Series);
+        await Server.PassAsync(TimeSpan.FromHours(1));
+        Assert.True(HasTorrent("e1"));
+
+        Directory.Delete(Server.Folders.Series);
+        Directory.Move(unmounted, Server.Folders.Series);
+        await Server.PassAsync(TimeSpan.FromHours(1));
+        Assert.False(HasTorrent("e1"));
+    }
+
+    [Fact]
     public async Task A_single_episode_can_be_watched_while_it_downloads()
     {
         AddEpisode("e1", 3, 1);

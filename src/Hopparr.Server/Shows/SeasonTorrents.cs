@@ -151,6 +151,7 @@ public sealed class SeasonTorrents(
         if (torrent is null || HoldersOf(request, torrent.Hash).Count > 0) return true;
         if (torrent.SeedingTime < rules.RequiredSeedTime(torrent.DownloadedBytes, torrent.Ratio) && !await qBittorrent.IsUnregisteredAsync(torrent.Hash, ct))
             return false;
+        if (!folders.Series.HasContent) return false;
         if ((await GetLinkedFilesAsync(torrent, ct)).Count > 0) return true;
 
         logger.LogInformation("'{Name}' has been replaced and is deleted", download.Name);
