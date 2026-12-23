@@ -22,6 +22,7 @@ public sealed class SeriesEndpointTests : SeasonScenario
     [InlineData("POST", $"series/requests/{SomeId}/pause?lang=hu")]
     [InlineData("POST", $"series/requests/{SomeId}/resume?lang=hu")]
     [InlineData("POST", $"series/requests/{SomeId}/stop?lang=hu", """{"deleteFiles":true}""")]
+    [InlineData("GET", "series?q=show&lang=hu")]
     [InlineData("GET", "series/42/releases?season=1")]
     [InlineData("POST", "series/42/download?lang=hu", """{"season":1,"torrentId":"1","name":"x"}""")]
     [InlineData("GET", "downloads/abc/episodes")]

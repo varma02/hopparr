@@ -346,7 +346,9 @@ admin.MapPut("/discord", (DiscordSettings body) => body.WebhookUrl is null or ""
     ? Results.Ok(discord = new DiscordView(!string.IsNullOrEmpty(body.WebhookUrl)))
     : Error(400, ErrorCode.InvalidInput));
 admin.MapPost("/discord/test", () => discord.IsWebhookSet ? Results.Ok() : Error(409, ErrorCode.DiscordWebhookMissing));
-admin.MapGet("/library", () => new LibraryView(library, library == LibraryCheckStatus.Ok ? null : "Permission denied : '/media/movies/.hopparr-probe'"));
+admin.MapGet("/library", () => library == LibraryCheckStatus.Ok
+    ? new LibraryView(library, null)
+    : new LibraryView(library, "Permission denied : '/media/series/.hopparr-probe'", "/media/series"));
 
 var inLibrary = admin.MapGroup("/library/movies");
 inLibrary.MapGet("", (string? q, LibrarySort? sort, int? start) =>

@@ -205,7 +205,7 @@ function libraryPart(library: LibraryView) {
     const detail = element('p', 'hopparrPath');
     const show = (checked: LibraryView) => {
         result.show(texts().libraryStatuses[checked.status], checked.status === 'Ok');
-        detail.textContent = checked.detail;
+        detail.textContent = [checked.folder, checked.detail].filter(Boolean).join(': ');
     };
     show(library);
     const root = card('folder', texts().library,

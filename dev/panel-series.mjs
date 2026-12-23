@@ -190,7 +190,10 @@ async function seriesSearch() {
 
     // A series, and its seasons.
     await find(page, 'copper');
-    await appears('partly in the library', found(page, 'Copper Valley').getByText('Partly in the library'));
+    await appears('some of it is in the library', found(page, 'Copper Valley').getByText('Episodes in the library'));
+    await find(page, 'old mill');
+    await appears('a complete series is found, too', found(page, 'The Old Mill').getByText('Episodes in the library'));
+    await find(page, 'copper');
     await found(page, 'Copper Valley').click();
     const header = visible(page, '.hopparrMovieHeader');
     await header.waitFor();

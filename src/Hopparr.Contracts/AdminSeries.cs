@@ -27,6 +27,8 @@ public sealed record AdminSeasonRequestView(
 /// <param name="SizeBytes">Of the wanted files.</param>
 public sealed record SeasonDownload(string Name, string? Hash, IReadOnlyList<int> Episodes, long? SizeBytes, double? Progress);
 
+// GET /api/admin/series?q=...&lang=hu returns a list of SeriesResult: like GET /api/series, but every series that is found.
+
 /// <summary>GET /api/admin/series/{tvdbId}/releases?season=2&amp;q=... searches like the movies' releases, for a season.</summary>
 /// <param name="Release">Its Copy is always null.</param>
 /// <param name="FirstSeason">Null when the name does not tell what the release covers, like <paramref name="LastSeason"/>.</param>

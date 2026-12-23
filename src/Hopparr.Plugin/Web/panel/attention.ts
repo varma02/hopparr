@@ -35,7 +35,7 @@ async function findProblems() {
     // Without them, a needed login is no problem of its own.
     if (site.status === 'LayoutChanged' || (site.status === 'LoginRequired' && site.userName !== null))
         problems.push(texts().siteStatuses[site.status]);
-    if (library.status !== 'Ok') problems.push(texts().libraryStatuses[library.status]);
+    if (library.status !== 'Ok') problems.push([texts().libraryStatuses[library.status], ...library.folder ? [`(${library.folder})`] : []].join(' '));
     if (!discord.isWebhookSet) problems.push(texts().webhookMissing);
     return problems;
 }

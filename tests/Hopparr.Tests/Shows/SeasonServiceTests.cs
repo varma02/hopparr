@@ -287,6 +287,10 @@ public sealed class SeasonServiceTests : SeasonScenario
         Assert.Empty(await SearchAsync("tt0000201"));
         Assert.Empty(await SearchAsync("tt9999999"));
 
+        // An admin finds them all the same.
+        var all = await Server.Seasons.FindSeriesAsync("show", Language.English, default);
+        Assert.Equal([(Id, true), (43, false), (44, false), (45, true)], all.Select(f => (f.Hit.TvdbId, f.IsInLibrary)).Order());
+
         async Task<IEnumerable<(int, bool)>> SearchAsync(string query) =>
             (await Server.Seasons.SearchAsync(query, Language.English, default)).Select(f => (f.Hit.TvdbId, f.IsInLibrary)).ToList();
     }

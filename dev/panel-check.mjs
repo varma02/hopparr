@@ -156,7 +156,7 @@ async function desktopEnglish() {
     await appears('library problem with its detail', formOf(page, 'Library').getByText('Permission denied'));
     await page.request.post(`${STUB}/site/LayoutChanged`);
     await openTab(page, 'Requests');
-    await appears('attention: library', banner(page, 'can\'t create links'));
+    await appears('attention: library, and which', banner(page, 'can\'t create links in the library folder. (/media/series)'));
     await appears('attention: site changed', banner(page, 'unexpected page'));
     await shot(page, 'panel-attention-en');
     await page.request.post(`${STUB}/library/Ok`);

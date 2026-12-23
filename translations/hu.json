@@ -214,6 +214,7 @@
     "seasons": "{first}-{last}. évad",
     "unknownContents": "Nem derül ki, melyik évad",
     "perEpisode": "{size} részenként",
+    "hasEpisodes": "Vannak részei a könyvtárban",
     "episodesInLibrary": "Részek a könyvtárban: {count}",
     "replaced": "Lecseréli a könyvtárban: {episodes}",
     "notReplaced": "Nem cseréli le, mert valódi fájl: {episodes}",

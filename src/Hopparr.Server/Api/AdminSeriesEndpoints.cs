@@ -45,6 +45,11 @@ public static class AdminSeriesEndpoints
             Guid id, StopDownload body, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
             await views.ShowToAdminAsync(await service.StopAsync(id, body.DeleteFiles), lang, caller, ct));
 
+        admin.MapGet("/series", async (string q, Language lang, SeasonService service, SeasonViews views, CancellationToken ct) =>
+            string.IsNullOrWhiteSpace(q)
+                ? throw new ApiException(ErrorCode.InvalidInput)
+                : (await service.FindSeriesAsync(q, lang, ct)).Select(found => views.Show(found.Hit, found.IsInLibrary)));
+
         admin.MapGet("/series/{tvdbId:int}/releases", async (
             int tvdbId, int season, string? q, SeasonService service, ITorrentSite site, CancellationToken ct) =>
             (await service.SearchReleasesAsync(tvdbId, season, string.IsNullOrWhiteSpace(q) ? null : q, ct)).Select(found => Show(found, site)));

@@ -114,6 +114,7 @@ static class StubSeriesAdmin
 
     private static void MapManualSearch(RouteGroupBuilder admin, Func<SiteStatus> site)
     {
+        admin.MapGet("/series", (string q, string lang) => StubSeries.SearchAsync(q, lang, _ => true));
         admin.MapGet("/series/{tvdbId:int}/releases", async (int tvdbId, int season, string? q) =>
         {
             if (site() == SiteStatus.LoginRequired) return Error(503, ErrorCode.SiteLoginRequired);

@@ -214,6 +214,7 @@
     "seasons": "Seasons {first}-{last}",
     "unknownContents": "Unclear which season",
     "perEpisode": "{size} per episode",
+    "hasEpisodes": "Episodes in the library",
     "episodesInLibrary": "Episodes in the library: {count}",
     "replaced": "Replaced in the library: {episodes}",
     "notReplaced": "Not replaced, because they are real files: {episodes}",

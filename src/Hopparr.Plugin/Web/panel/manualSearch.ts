@@ -1,7 +1,6 @@
-import { searchSeries, type SeriesResult } from '../api';
+import type { SeriesResult } from '../api';
 import { element } from '../dom';
 import { subtitle } from '../movieDialog';
-import { language, text } from '../texts';
 import { type AdminMovie, changes, explain, get } from './api';
 import { latestContent, searchForm, type Section } from './forms';
 import { movieReleases } from './movieReleases';
@@ -72,7 +71,7 @@ export function manualSearchSection(go: (view: View) => void): Section {
         const outcome = element('div', 'hopparrStack', waiting());
         track(Promise.allSettled([
             get<AdminMovie[]>('movies', { q: query }).then(movies => grid.prepend(...movies.map(movie => movieCard(movie, query)))),
-            searchSeries(query, language()).then(series => grid.append(...series.map(found => seriesCard(found, query)))),
+            get<SeriesResult[]>('series', { q: query }).then(series => grid.append(...series.map(found => seriesCard(found, query)))),
         ]).then(async answers => {
             const failure = answers.find(answer => answer.status === 'rejected');
             if (failure) outcome.replaceChildren(problemAlert(await explain(failure.reason)));
@@ -91,7 +90,7 @@ export function manualSearchSection(go: (view: View) => void): Section {
     const seriesCard = (series: SeriesResult, query: string) => {
         const { tvdbId, imdbId, title, year, posterUrl } = series;
         return card(poster(posterUrl, 'tv'), title, subtitle(series),
-            [badge(texts().seriesMark, 'info'), ...series.isInLibrary ? [badge(text('partlyInLibrary'), 'success')] : []],
+            [badge(texts().seriesMark, 'info'), ...series.isInLibrary ? [badge(texts().hasEpisodes, 'success')] : []],
             { tab: 'search', query, series: { tvdbId, imdbId, title, year, posterUrl } });
     };
 

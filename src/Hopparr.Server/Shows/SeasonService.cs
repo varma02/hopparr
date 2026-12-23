@@ -40,19 +40,25 @@ public sealed class SeasonService(
     /// <returns>Also whether some of its episodes are in the library.</returns>
     public async Task<IReadOnlyList<(SeriesHit Hit, bool IsInLibrary)>> SearchAsync(string query, Language language, CancellationToken ct)
     {
-        var known = jellyfin.GetSeriesAsync(ct);
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
-        var hits = (await FindAsync(query, language, ct)).Where(h => h.FirstAired <= today);
-        var inLibrary = await known;
         // Only of the few that Jellyfin has, all episodes have to be looked at.
-        var found = await Task.WhenAll(hits.Select(async hit =>
+        var found = await Task.WhenAll((await FindSeriesAsync(query, language, ct)).Where(f => f.Hit.FirstAired <= today).Select(async f =>
         {
-            var isInLibrary = inLibrary.ItemsOf(hit.TvdbId, hit.ImdbId).Count > 0;
-            var isComplete = isInLibrary && (await GetSeriesAsync(hit.TvdbId, ct)).Seasons
+            var isComplete = f.IsInLibrary && (await GetSeriesAsync(f.Hit.TvdbId, ct)).Seasons
                 .All(s => s.State is SeasonState.InLibrary or SeasonState.NotAired);
-            return (Hit: hit, isInLibrary, isComplete);
+            return (Found: f, isComplete);
         }));
-        return found.Where(f => !f.isComplete).Select(f => (f.Hit, f.isInLibrary)).ToList();
+        return found.Where(f => !f.isComplete).Select(f => f.Found).ToList();
+    }
+
+    /// <summary>For admins: every series that TVDB finds, whatever there is to request of it.</summary>
+    /// <inheritdoc cref="SearchAsync"/>
+    public async Task<IReadOnlyList<(SeriesHit Hit, bool IsInLibrary)>> FindSeriesAsync(string query, Language language, CancellationToken ct)
+    {
+        var known = jellyfin.GetSeriesAsync(ct);
+        var hits = await FindAsync(query, language, ct);
+        var inLibrary = await known;
+        return hits.Select(hit => (hit, inLibrary.ItemsOf(hit.TvdbId, hit.ImdbId).Count > 0)).ToList();
     }
 
     private async Task<IReadOnlyList<SeriesHit>> FindAsync(string query, Language language, CancellationToken ct)

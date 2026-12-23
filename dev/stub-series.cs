@@ -107,15 +107,7 @@ static class StubSeries
     {
         (step, denialDays) = (timePerStatus, daysOfDenial);
         var api = app.MapGroup("/api/series");
-        api.MapGet("", async (string q, string lang) =>
-        {
-            if (q.EndsWith("late")) await Task.Delay(4000);
-            if (q == "broken") return Results.Json(new ApiError(ErrorCode.ServiceUnavailable), statusCode: 503);
-            var term = q.Replace("slow", "").Replace("late", "").Trim();
-            return Results.Ok(Shows
-                .Where(show => show.Title.Contains(term, StringComparison.OrdinalIgnoreCase) || show.OriginalTitle.Contains(term, StringComparison.OrdinalIgnoreCase) || show.ImdbId == term)
-                .Select(show => Result(show, lang)));
-        });
+        api.MapGet("", (string q, string lang) => SearchAsync(q, lang, show => show.Seasons.Any(season => season.InLibrary < season.Episodes)));
         api.MapGet("/{tvdbId:int}", (int tvdbId, string lang, HttpContext context) => Find(tvdbId) is { } show ? Results.Ok(View(show, lang, context)) : Results.NotFound());
         api.MapPost("/{tvdbId:int}/requests", async (int tvdbId, CreateSeasonRequests body, string lang, HttpContext context) =>
         {
@@ -157,6 +149,17 @@ static class StubSeries
     {
         var request = Seed(show.TvdbId, season, "anna", 0) with { DenialReason = "It is on another service, <b>sorry</b>." };
         return Requests[request.Id] = request;
+    }
+
+    public static async Task<IResult> SearchAsync(string q, string lang, Func<StubShow, bool> isShown)
+    {
+        if (q.EndsWith("late")) await Task.Delay(4000);
+        if (q == "broken") return Results.Json(new ApiError(ErrorCode.ServiceUnavailable), statusCode: 503);
+        var term = q.Replace("slow", "").Replace("late", "").Trim();
+        return Results.Ok(Shows
+            .Where(isShown)
+            .Where(show => show.Title.Contains(term, StringComparison.OrdinalIgnoreCase) || show.OriginalTitle.Contains(term, StringComparison.OrdinalIgnoreCase) || show.ImdbId == term)
+            .Select(show => Result(show, lang)));
     }
 
     private static SeriesResult Result(StubShow show, string lang) => new(show.TvdbId, show.ImdbId, Title(show, lang), show.OriginalTitle, show.Year, show.Overview, show.PosterUrl,

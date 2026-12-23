@@ -235,6 +235,7 @@ export interface DiscordView {
 export interface LibraryView {
     status: 'Ok' | 'Missing' | 'DownloadsNotReadable' | 'CannotLink';
     detail: string | null;
+    folder?: string | null;
 }
 
 export type LibraryFileKind = 'Link' | 'BrokenLink' | 'RealFile' | 'Missing' | 'OutsideLibrary' | 'InLinkedFolder' | 'Folder';
