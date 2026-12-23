@@ -62,10 +62,16 @@ torrent() { torrents "$1" | jq -c '.[0]'; }
 # wanted <start of the name>: its files that are downloaded, without folders
 wanted() { qbt "files?hash=$(torrent "$1" | jq -r .hash)" | jq -c '[.[] | select(.priority > 0).name | split("/")[-1]] | sort'; }
 
+# priorities <start of the name>: of its episodes in qBittorrent, "S01E01:7 S01E02:6"
+priorities() {
+  qbt "files?hash=$(torrent "$1" | jq -r .hash)" \
+    | jq -r '[.[] | select(.name | test("/Sample/") | not) | .priority as $p | .name | capture("(?<e>S\\d\\dE\\d\\d)[^/]*\\.mkv$") | "\(.e):\($p)"] | sort | join(" ")'
+}
+
 # seeder_comes_back <start of the name>: has the seeder announce itself until the torrent has it as a seed again. When a complete
 # torrent is given more files, qBittorrent 5.2.4 does not connect again to the seeds that it knows. It only does so once it learns of
 # a new peer, or a seed connects by itself after its next announce, up to 30 minutes later. No reannounce, restart or recheck on its
-# own side helps.
+# own side helps, except for ServerSettings.AddsUnreachablePeer, see section c.
 seeder_comes_back() {
   local hash; hash="$(torrent "$1" | jq -r .hash)"
   wait_for 'the seeder is back' 180 has_seed "$1" "$hash"
@@ -112,14 +118,16 @@ expect 'it starts downloading at once' "$(request "$anna" 101 '[1]' | jq -c '.[0
 say "MEASURED request until downloading: $(seconds $(( $(now_ms) - began )))"
 expect 'only this season, its subtitle, sample and NFO' "$(wanted Silver.Harbor)" \
   "[\"Silver.Harbor.S01E01.$tags.hun.srt\",\"Silver.Harbor.S01E01.$tags.mkv\",\"Silver.Harbor.S01E02.$tags.mkv\",\"Silver.Harbor.S01E03.$tags.mkv\",\"Silver.Harbor.nfo\",\"sample-silver.harbor.s01e01.mkv\"]"
+expect 'the first episode has the maximum priority, and the second one a high one' "$(priorities Silver.Harbor)" \
+  'S01E01:7 S01E02:6 S01E03:1 S02E01:0 S02E02:0 S02E03:0'
 hash="$(torrent Silver.Harbor | jq -r .hash)"
 declare -A completed=() appeared=()
-early=0
+early=0 order=''
 end=$(( $(date +%s) + 240 ))
 until (( ${#appeared[@]} == 3 )); do
   (( $(date +%s) < end )) || fail 'the episodes did not appear'
   for n in $(qbt "files?hash=$hash" | jq -r '.[] | select(.progress >= 1).name | capture("S01E0(?<n>\\d)\\..*mkv$").n'); do
-    [[ -n "${completed[$n]:-}" ]] || { completed[$n]=$(now_ms); say "episode $n is complete"; }
+    [[ -n "${completed[$n]:-}" ]] || { completed[$n]=$(now_ms); order+=$n; say "episode $n is complete"; }
   done
   for n in $(episodes 'Silver Harbor' | jq -r '.[][1]'); do
     [[ -n "${appeared[$n]:-}" ]] && continue
@@ -131,6 +139,7 @@ until (( ${#appeared[@]} == 3 )); do
   sleep 0.3
 done
 expect 'they came one by one while others were still downloading' "$early" 1
+expect 'in their order' "$order" 123
 ready 101 1
 pack="Silver.Harbor.S01-S02.$tags"
 silver='Silver Harbor (2021) [imdbid-tt0000101]'
@@ -142,11 +151,19 @@ expect 'it shows as in the library' "$(get "$bela" 'Hopparr/Series/101?lang=hu' 
   '[true,[1,3,"InLibrary"],[2,0,"Requestable"]]'
 expect 'and is not requested twice' "$(request "$bela" 101 '[1]' | jq -c .)" '{"reason":"AlreadyInLibrary"}'
 
-say '== c. the other season of the same pack'
+say '== c. the other season of the same pack, with a peer that nobody can reach'
+wakes_seeds() { admin PUT settings "$(admin GET settings | jq -c ".addsUnreachablePeer = $1")" > /dev/null; }
+expect 'that is off by default' "$(admin GET settings | jq .addsUnreachablePeer)" false
+wakes_seeds true
+began=$(now_ms)
 expect 'it starts downloading at once' "$(request "$bela" 101 '[2]' | jq -c '.[0] | [.season, .status]')" '[2,"Downloading"]'
 expect 'no second torrent' "$(torrents Silver.Harbor | jq length)" 1
 expect 'every file is wanted' "$(qbt "files?hash=$hash" | jq -c 'map(.priority > 0) | all')" true
-seeder_comes_back Silver.Harbor
+expect 'its first episodes come first, too' "$(priorities Silver.Harbor)" 'S01E01:7 S01E02:6 S01E03:1 S02E01:7 S02E02:6 S02E03:1'
+# qBittorrent waits 60 s before it connects to a seed again.
+wait_for 'the download goes on by itself' 90 eval '[[ "$(torrent Silver.Harbor | jq ".num_seeds > 0 or .progress == 1")" == true ]]'
+say "MEASURED more files until the download goes on: $(seconds $(( $(now_ms) - began )))"
+wakes_seeds false
 ready 101 2
 expect 'Jellyfin has both' "$(listed 'Silver Harbor')" '1x01 1x02 1x03 2x01 2x02 2x03'
 for n in 1 2 3; do plays 'Silver Harbor' 2 "$n" "$pack/Silver.Harbor.S02.$tags/Silver.Harbor.S02E0$n.$tags.mkv"; done
