@@ -103,6 +103,17 @@ public sealed class RequestStore(Database database, AlertText alertText)
 
     public IReadOnlyList<MovieRequest> GetAll() => Read("ORDER BY created_at DESC");
 
+    /// <summary>All requests that are active or were denied after this time, and the newest of the others. Newest first.</summary>
+    /// <param name="finished">How many of the others.</param>
+    /// <returns>Also whether there are more of them.</returns>
+    public (IReadOnlyList<MovieRequest> Requests, bool HasMore) GetNewest(DateTimeOffset deniedAfter, int finished)
+    {
+        const string Open = $"({Active} OR (denied_at IS NOT NULL AND denied_at > $deniedAfter))";
+        var open = Read($"WHERE {Open}", ("$deniedAfter", deniedAfter));
+        var others = Read($"WHERE NOT {Open} ORDER BY created_at DESC LIMIT $limit", ("$deniedAfter", deniedAfter), ("$limit", finished + 1));
+        return (open.Concat(others.Take(finished)).OrderByDescending(r => r.CreatedAt).ToList(), others.Count > finished);
+    }
+
     public IReadOnlyList<MovieRequest> GetByUser(Guid userId) =>
         Read("WHERE id IN (SELECT request_id FROM requesters WHERE user_id = $user) ORDER BY created_at DESC", ("$user", userId));
 

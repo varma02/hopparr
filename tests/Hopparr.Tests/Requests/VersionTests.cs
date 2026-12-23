@@ -58,7 +58,7 @@ public sealed class VersionTests : IAsyncLifetime
         server.Site.AddGoodRelease(ImdbId);
         var main = await server.Requests.CreateAsync(MovieId, User, default);
         var extra = await DownloadAsync(Other);
-        await server.Requests.StopAsync(main.Id);
+        await server.Requests.StopAsync(main.Id, deleteFiles: true);
         server.AddFile(server.Services.Torrents.Single(), "movie.mkv", progress: 0.5);
         await server.PassAsync(CheckInterval);
         server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Vasrét", ImdbId, null, Find(extra).VideoPath!));
@@ -92,7 +92,7 @@ public sealed class VersionTests : IAsyncLifetime
         if (status == RequestStatus.WaitingForApproval) server.Settings.SaveUserLimit(new UserLimit(User.UserId, UserLimitMode.Custom, new RequestLimit(0, 7)));
         if (status is RequestStatus.Failed or RequestStatus.Stopped) server.Site.AddGoodRelease(ImdbId);
         var request = await server.Requests.CreateAsync(MovieId, User, default);
-        if (status == RequestStatus.Stopped) await server.Requests.StopAsync(request.Id);
+        if (status == RequestStatus.Stopped) await server.Requests.StopAsync(request.Id, deleteFiles: true);
         if (status == RequestStatus.Failed)
         {
             server.Services.Torrents.Clear();
@@ -113,12 +113,12 @@ public sealed class VersionTests : IAsyncLifetime
         server.Site.AddGoodRelease(ImdbId);
         var main = await server.Requests.CreateAsync(MovieId, User, default);
         var extra = await DownloadAsync(Other);
-        await server.Requests.StopAsync(extra.Id);
+        await server.Requests.StopAsync(extra.Id, deleteFiles: true);
 
         Assert.Equal((extra.Id, RequestStatus.Downloading), ((await DownloadAsync(Other)).Id, Find(extra).Status));
 
-        await server.Requests.StopAsync(extra.Id);
-        await server.Requests.StopAsync(main.Id);
+        await server.Requests.StopAsync(extra.Id, deleteFiles: true);
+        await server.Requests.StopAsync(main.Id, deleteFiles: true);
         server.Requests.Allow(server.Requests.Deny(main.Id, null).Id);
         server.Requests.Deny(extra.Id, null);
         Assert.False((await server.Requests.CreateAsync(MovieId, User, default)).IsExtra);
@@ -208,10 +208,10 @@ public sealed class VersionTests : IAsyncLifetime
         var first = await ImportAsync(torrent, "first.mkv");
         var second = await server.Requests.ImportAsync(101, new ImportVideo(torrent.Hash, "second.mkv"), Admin, default);
 
-        await server.Requests.StopAsync(first.Id);
+        await server.Requests.StopAsync(first.Id, deleteFiles: true);
         Assert.Equal((RequestStatus.Downloading, torrent), (Find(second).Status, Assert.Single(server.Services.Torrents)));
 
-        await server.Requests.StopAsync(second.Id);
+        await server.Requests.StopAsync(second.Id, deleteFiles: true);
         Assert.Empty(server.Services.Torrents);
     }
 

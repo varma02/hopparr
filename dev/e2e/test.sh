@@ -75,7 +75,7 @@ admin PUT users/limits "{\"userId\":\"${bela_id:0:8}-${bela_id:8:4}-${bela_id:12
 expect 'the request waits' "$(request "$bela" 3 | jq -r .status)" WaitingForApproval
 sleep 7
 expect 'Discord asks for approval' "$(discord | grep -c 'Harmadik part.*jóváhagyás')" 1
-id="$(admin GET requests | jq -r '.[] | select(.request.tmdbId == 3).request.id')"
+id="$(admin GET 'requests?finished=50' | jq -r '.requests[] | select(.request.tmdbId == 3).request.id')"
 expect 'approval starts it' "$(admin POST "requests/$id/approve" | jq -r .request.status)" Downloading
 
 say '== e. Hopparr restarts during the download'
@@ -115,7 +115,7 @@ plays() {
     "$(podman exec hopparr-e2e-seeder sha256sum "/downloads/$2" | cut -d' ' -f1)"
 }
 # as_admin <request ID>: how the admin sees it
-as_admin() { admin GET requests | jq -c ".[] | select(.request.id == \"$1\")"; }
+as_admin() { admin GET 'requests?finished=50' | jq -c ".requests[] | select(.request.id == \"$1\")"; }
 # reach <request ID> <jq condition on it>
 reach() {
   local now last=''
@@ -191,7 +191,13 @@ sleep 12
 expect 'nothing is downloaded meanwhile' "$(as_admin "$id" | jq .request.progress)" "$before"
 expect 'it goes on' "$(admin POST "requests/$id/resume" | jq .request.isPaused)" false
 sleep 3
-expect 'it is stopped' "$(admin POST "requests/$id/stop" | jq -c '[.request.status, .torrentHash]')" '["Stopped",null]'
+expect 'it is stopped, but its files stay' "$(admin POST "requests/$id/stop" '{"deleteFiles":false}' | jq -c '[.request.status, .torrentHash]')" '["Stopped",null]'
+sleep 2
+expect 'only the link is gone' "$(on_disk 'ls /downloads /media/movies/Eighth* | grep -c "Eighth.*1080p" || true')" 1
+expect 'the same release continues' "$(download 8 8-1)" "$id"
+reach "$id" ".request.progress >= $before"
+(( $(as_admin "$id" | jq '.request.waitSeconds != null and .sizeBytes > 0 | if . then 1 else 0 end') )) || fail 'no wait or size'
+expect 'it is stopped with its files' "$(admin POST "requests/$id/stop" '{"deleteFiles":true}' | jq -c '[.request.status, .torrentHash]')" '["Stopped",null]'
 expect 'without its torrent' "$(qbt info | jq '[.[] | select(.name | test("Eighth.*1080p"))] | length')" 0
 sleep 2
 expect 'or its file or link' "$(on_disk 'ls /downloads /media/movies/Eighth* | grep -c "Eighth.*1080p" || true')" 0

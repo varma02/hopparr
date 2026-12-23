@@ -23,7 +23,7 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 5. You open the admin panel, run a manual search, see every release with the reason it was rejected, and pick one.
 6. When the download finishes, Hopparr symlinks it into the library, asks Jellyfin to scan that folder and tells the user inside Jellyfin.
    - `/downloads` and `/media` are mounted at the same paths in qBittorrent, Jellyfin and Hopparr, so the links work in all of them. Movies go to `/media/movies`.
-   - Torrents download in order, first and last parts first. From 30% of the video (adjustable, or off) the movie is linked early and can be watched while the rest downloads. Users are told how long to wait when the download is slower than the movie plays. Jellyfin's options "Throttle Transcodes" and "Delete segments" have to be on for this, because otherwise it converts far ahead of the viewer.
+   - Torrents download in order, first and last parts first. From 30% of the video (adjustable, or off) the movie is linked early and can be watched while the rest downloads. From the start, users see how long it takes until the movie can be watched without catching up with the download. Jellyfin's options "Throttle Transcodes" and "Delete segments" have to be on for this, because otherwise it converts far ahead of the viewer.
    - Folder and file names use the English title, or the original title when there is no English one: `Dune Part Two (2024) [imdbid-tt15239678].mkv`. Single files are linked, not folders.
    - The library entry only points at the download. Deleting a torrent's files would break the movie, so Hopparr checks for that first.
 - The ETA comes from qBittorrent, so it shows "calculating" until the download has a stable speed.
@@ -47,7 +47,7 @@ Movies ship first, series second. Nothing here has been tested against your nCor
 - A request over the limit waits for your approval in the admin panel, and the user sees "Waiting for approval". The nCore search starts once you approve it.
 - Jellyfin administrators are exempt from limits and blocks.
 - After a request is denied, nobody can request that movie for 90 days. The admin can change the number of days or make it forever, can still download the movie with a manual search, and can allow it again earlier.
-- The admin can pause, resume or stop a download. Stopping deletes the torrent and what it has downloaded, and the request waits for the admin.
+- The admin can pause, resume or stop a download. Stopping removes the torrent and, unless the admin says otherwise, what it has downloaded. The request then waits for the admin.
 - When a release cannot be found by IMDb ID or title, the admin can search nCore with other words, or assign any video in qBittorrent to the movie.
 - Search leaves out what TMDB marks as adult, and obscure films with its keyword "softcore" (fewer than 50 votes). Wider keywords would hide films such as Taxi Driver. An IMDb ID finds every movie.
 - When a movie is already requested, others can join with "Kérem én is". It then appears in their "My requests" too, and they are told when it is ready. Joining doesn't count towards their limit.

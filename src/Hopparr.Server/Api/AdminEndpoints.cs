@@ -20,8 +20,12 @@ public static class AdminEndpoints
                 ? await next(context)
                 : Results.StatusCode(StatusCodes.Status403Forbidden));
 
-        admin.MapGet("/requests", (Language lang, Caller caller, RequestStore requests, RequestViews views, CancellationToken ct) =>
-            views.ShowToAdminAsync(requests.GetAll(), lang, caller, ct));
+        admin.MapGet("/requests", async (int finished, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
+        {
+            if (finished < 0) throw new ApiException(ErrorCode.InvalidInput);
+            var (requests, hasMore) = service.GetNewest(finished);
+            return new AdminRequests(await views.ShowToAdminAsync(requests, lang, caller, ct), hasMore);
+        });
 
         admin.MapPost("/requests/{id:guid}/approve", async (
             Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
@@ -44,8 +48,8 @@ public static class AdminEndpoints
             await views.ShowToAdminAsync(await service.SetPausedAsync(id, isPaused: false, ct), lang, caller, ct));
 
         admin.MapPost("/requests/{id:guid}/stop", async (
-            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.StopAsync(id), lang, caller, ct));
+            Guid id, StopDownload body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
+            await views.ShowToAdminAsync(await service.StopAsync(id, body.DeleteFiles), lang, caller, ct));
 
         admin.MapGet("/movies", async (string q, Language lang, RequestService service, CancellationToken ct) =>
             string.IsNullOrWhiteSpace(q)

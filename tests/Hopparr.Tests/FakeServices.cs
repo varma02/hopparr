@@ -169,15 +169,17 @@ public sealed partial class FakeServices : HttpMessageHandler
                 Torrents.Single(t => body == $"hashes={t.Hash}").State = "downloading";
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             case "delete":
-                if (Torrents.Find(t => body == $"hashes={t.Hash}&deleteFiles=true") is { } torrent)
+                if (Torrents.Find(t => body.StartsWith($"hashes={t.Hash}&deleteFiles=")) is { } torrent)
                 {
                     Torrents.Remove(torrent);
+                    if (body.EndsWith("false")) break;
                     foreach (var file in torrent.Files) File.Delete(Path.Combine(torrent.SavePath, file.Name));
                 }
-                return new HttpResponseMessage(HttpStatusCode.NoContent);
+                break;
             default:
                 throw new InvalidOperationException($"unexpected call to {uri}");
         }
+        return new HttpResponseMessage(HttpStatusCode.NoContent);
     }
 
     [GeneratedRegex(FakeSite.TorrentFile + ":([^;]*);")]
@@ -214,7 +216,7 @@ public sealed record LibraryItem(Guid Id, string Title, string? Imdb, string? Tm
             Size = 5_000_000_000,
             MediaStreams = new object[]
             {
-                new { Type = "Video", Height = 720, IsForced = false },
+                new { Type = "Video", Width = 1280, Height = 690, IsForced = false },
                 new { Type = "Audio", Language = "hun", IsForced = false },
                 new { Type = "Audio", Language = "hun", IsForced = false },
                 new { Type = "Audio", Language = "tlh", IsForced = false },
@@ -237,6 +239,7 @@ public sealed class FakeTorrent(string hash, string savePath)
     public bool IsInOrder { get; set; }
     public long Eta { get; set; } = 600;
     public long AddedOn { get; set; }
+    public double Progress { get; set; } = 0.25;
 
     /// <summary>With names relative to the save path.</summary>
     public List<(string Name, long Size, double Progress)> Files { get; } = [];
@@ -249,7 +252,7 @@ public sealed class FakeTorrent(string hash, string savePath)
     public string Json => JsonSerializer.Serialize(new Dictionary<string, object>
     {
         ["hash"] = Hash, ["name"] = Name, ["save_path"] = SavePath, ["content_path"] = ContentPath, ["state"] = State,
-        ["progress"] = IsComplete ? 1 : 0.25, ["eta"] = IsComplete ? 8640000 : Eta, ["dlspeed"] = 1, ["downloaded"] = 1000,
+        ["progress"] = IsComplete ? 1 : Progress, ["eta"] = IsComplete ? 8640000 : Eta, ["dlspeed"] = 1, ["downloaded"] = 1000,
         ["seeding_time"] = 3600, ["ratio"] = 0.5, ["size"] = Files.Sum(f => f.Size), ["added_on"] = AddedOn,
         ["seq_dl"] = IsInOrder, ["f_l_piece_prio"] = IsInOrder,
     });

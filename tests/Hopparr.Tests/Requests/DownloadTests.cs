@@ -129,7 +129,37 @@ public sealed class DownloadTests : IAsyncLifetime
     [InlineData(86, null, 0)]
     [InlineData(90, null, 4)]
     public void A_viewer_waits_until_the_rest_downloads_faster_than_it_plays(int etaMinutes, int? minutes, int expectedMinutes) =>
-        Assert.Equal(TimeSpan.FromMinutes(expectedMinutes), EarlyWatching.WaitFor(TimeSpan.FromMinutes(etaMinutes), MovieOf(minutes)));
+        Assert.Equal(TimeSpan.FromMinutes(expectedMinutes), WaitFor("in the library", 0.5, etaMinutes, minutes));
+
+    [Theory]
+    [InlineData(0.25, 75, 30, 5)]   // Until 30 % is there.
+    [InlineData(0.25, 300, 30, 204)] // By then it would still be too slow.
+    [InlineData(0.31, 69, 30, 0)]   // It is about to be linked.
+    [InlineData(0.40, 60, 30, 60)]  // It should have been linked by now, so that is not possible.
+    [InlineData(0, 50, 1, 2)]       // Jellyfin reads 4 minutes ahead.
+    [InlineData(0.25, 75, null, 75)]
+    [InlineData(0.25, 75, 30, 75, 4)]
+    [InlineData(0.25, 75, 30, 75, 100, false)]
+    public void Before_that_one_waits_for_the_part_that_is_enough(
+        double progress, int etaMinutes, int? percent, int expectedMinutes, int minutes = 100, bool isInOrder = true) =>
+        Assert.Equal(expectedMinutes, WaitFor(null, progress, etaMinutes, minutes, percent, isInOrder)!.Value.TotalMinutes, 0.001);
+
+    private static TimeSpan? WaitFor(
+        string? videoPath, double progress, int etaMinutes, int? minutes, int? percent = 30, bool isInOrder = true) => EarlyWatching.WaitFor(
+        new MovieRequest(Guid.NewGuid(), MovieOf(minutes), [], default, RequestStatus.Downloading, default) { VideoPath = videoPath },
+        new TorrentStatus("", "", "", TorrentState.Downloading, progress, TimeSpan.FromMinutes(etaMinutes), 1, "", 0, default, 0, 0, default, isInOrder),
+        percent);
+
+    [Fact]
+    public async Task The_wait_is_known_before_the_movie_can_be_watched()
+    {
+        var request = await CreateAsync();
+        Torrent.Eta = 75 * 60;
+        Assert.Equal((false, 5 * 60L), ((await ViewAsync(request)).IsWatchable, (await ViewAsync(request)).WaitSeconds));
+
+        await server.Requests.SetPausedAsync(request.Id, isPaused: true, default);
+        Assert.Null((await ViewAsync(request)).WaitSeconds);
+    }
 
     [Fact]
     public async Task Nobody_can_tell_how_long_to_wait_for_a_paused_or_stalled_download()
@@ -172,7 +202,7 @@ public sealed class DownloadTests : IAsyncLifetime
         var request = await CreateWatchableAsync();
         var scans = server.Services.Scans.Count;
 
-        var stopped = await server.Requests.StopAsync(request.Id);
+        var stopped = await server.Requests.StopAsync(request.Id, deleteFiles: true);
 
         Assert.Equal((RequestStatus.Stopped, null, null, null, false), (stopped.Status, stopped.NextStepAt, stopped.TorrentHash, stopped.VideoPath, stopped.IsWatchable));
         Assert.Empty(server.Services.Torrents);
@@ -184,12 +214,25 @@ public sealed class DownloadTests : IAsyncLifetime
         Assert.Empty(await server.AlertsAsync());
 
         Assert.Equal(request.Id, (await server.Requests.CreateAsync(MovieId, OtherUser, default)).Id); // Others join it.
-        await WrongStatusAsync(() => server.Requests.StopAsync(request.Id));
+        await WrongStatusAsync(() => server.Requests.StopAsync(request.Id, deleteFiles: true));
         await WrongStatusAsync(() => server.Requests.SetPausedAsync(request.Id, isPaused: true, default));
 
         // Jellyfin may still list the movie, but its video is gone.
         server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Vasrét", FakeServices.ImdbId(MovieId), null, Path.Combine(server.Folders.Library, "gone.mkv")));
         Assert.Equal((RequestStatus.Downloading, FakeServices.HashOf("good")), await ApproveAsync(request));
+    }
+
+    [Fact]
+    public async Task Stopping_can_leave_the_files_but_never_half_a_movie_in_the_library()
+    {
+        var request = await CreateWatchableAsync();
+
+        var stopped = await server.Requests.StopAsync(request.Id, deleteFiles: false);
+
+        Assert.Equal((RequestStatus.Stopped, null), (stopped.Status, stopped.TorrentHash));
+        Assert.Empty(server.Services.Torrents);
+        Assert.Single(Directory.GetFiles(server.Folders.Downloads));
+        Assert.Empty(Directory.GetFileSystemEntries(server.Folders.Library));
     }
 
     [Fact]
@@ -204,7 +247,7 @@ public sealed class DownloadTests : IAsyncLifetime
         var request = await creating;
         Assert.Null(request.TorrentHash);
 
-        var stopping = server.Requests.StopAsync(request.Id);
+        var stopping = server.Requests.StopAsync(request.Id, deleteFiles: true);
         await Task.Delay(50);
         Assert.False(stopping.IsCompleted);
         qBittorrentAnswers.SetResult();
@@ -222,7 +265,7 @@ public sealed class DownloadTests : IAsyncLifetime
         server.Services.Down.Add("qbittorrent");
         var request = await CreateAsync();
 
-        Assert.Equal(RequestStatus.Stopped, (await server.Requests.StopAsync(request.Id)).Status);
+        Assert.Equal(RequestStatus.Stopped, (await server.Requests.StopAsync(request.Id, deleteFiles: true)).Status);
     }
 
     [Fact]
@@ -231,7 +274,7 @@ public sealed class DownloadTests : IAsyncLifetime
         var request = await CreateWatchableAsync();
         server.Services.Down.Add("qbittorrent");
 
-        await Assert.ThrowsAsync<QBittorrentUnreachableException>(() => server.Requests.StopAsync(request.Id));
+        await Assert.ThrowsAsync<QBittorrentUnreachableException>(() => server.Requests.StopAsync(request.Id, deleteFiles: true));
 
         Assert.Equal((RequestStatus.Downloading, true), (Find(request).Status, Find(request).IsWatchable));
         Assert.Single(server.Folders.LibraryFiles());
@@ -262,7 +305,7 @@ public sealed class DownloadTests : IAsyncLifetime
         server.Settings.Save(ServerSettings.Default with { DenialDays = denialDays });
         var request = await CreateAsync();
         Assert.Throws<ApiException>(() => server.Requests.Allow(request.Id));
-        await server.Requests.StopAsync(request.Id);
+        await server.Requests.StopAsync(request.Id, deleteFiles: true);
         server.Requests.Deny(request.Id, "Nem jó");
         await Assert.ThrowsAsync<RequestRefusedException>(CreateAsync);
 

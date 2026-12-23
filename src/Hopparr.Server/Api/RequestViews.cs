@@ -12,16 +12,19 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, SettingsStore se
         (await ShowAsync([request], language, caller, ct))[0];
 
     public async Task<IReadOnlyList<RequestView>> ShowAsync(
+        IReadOnlyList<MovieRequest> requests, Language language, Caller caller, CancellationToken ct) =>
+        (await ShowWithTorrentsAsync(requests, language, caller, ct)).Select(shown => shown.View).ToList();
+
+    private async Task<IReadOnlyList<(MovieRequest Request, RequestView View, TorrentStatus? Torrent)>> ShowWithTorrentsAsync(
         IReadOnlyList<MovieRequest> requests, Language language, Caller caller, CancellationToken ct)
     {
         var torrents = await GetTorrentsAsync(requests, ct);
         var now = clock.GetUtcNow();
-        var denialDays = settings.Get().DenialDays;
+        var (denialDays, watchablePercent) = (settings.Get().DenialDays, settings.Get().WatchablePercent);
         return requests.Select(request =>
         {
             var torrent = torrents.GetValueOrDefault(request.Id);
-            var isPaused = torrent?.State == TorrentState.Stopped;
-            return new RequestView(
+            var view = new RequestView(
                 request.Id,
                 request.Movie.TmdbId,
                 request.Movie.ImdbId,
@@ -35,9 +38,10 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, SettingsStore se
                 request.IsRequestedBy(caller.UserId),
                 caller.IsAdmin || request.IsRequestedBy(caller.UserId) ? request.DenialReason : null,
                 request.BlockAt(now, denialDays),
-                isPaused,
+                torrent?.State == TorrentState.Stopped,
                 request.IsWatchable,
-                request.IsWatchable && !isPaused && torrent?.Eta is { } eta ? (long)EarlyWatching.WaitFor(eta, request.Movie).TotalSeconds : null);
+                torrent is null ? null : (long?)EarlyWatching.WaitFor(request, torrent, watchablePercent)?.TotalSeconds);
+            return (request, view, torrent);
         }).ToList();
     }
 
@@ -46,17 +50,16 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, SettingsStore se
 
     public async Task<IReadOnlyList<AdminRequestView>> ShowToAdminAsync(
         IReadOnlyList<MovieRequest> requests, Language language, Caller caller, CancellationToken ct) =>
-        requests.Zip(
-            await ShowAsync(requests, language, caller, ct),
-            (request, view) => new AdminRequestView(
-                view,
-                request.Requesters,
-                request.TorrentName,
-                request.Failure,
-                request.ImportFailure,
-                request.FailureDetail,
-                request.TorrentHash,
-                request.IsExtra)).ToList();
+        (await ShowWithTorrentsAsync(requests, language, caller, ct)).Select(shown => new AdminRequestView(
+            shown.View,
+            shown.Request.Requesters,
+            shown.Request.TorrentName,
+            shown.Request.Failure,
+            shown.Request.ImportFailure,
+            shown.Request.FailureDetail,
+            shown.Request.TorrentHash,
+            shown.Torrent?.SizeBytes,
+            shown.Request.IsExtra)).ToList();
 
     /// <summary>
     /// By request. Holds only requests that are downloading, and none when qBittorrent does not answer: the requests

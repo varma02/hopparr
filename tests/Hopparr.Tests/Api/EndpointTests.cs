@@ -49,13 +49,13 @@ public sealed class EndpointTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("GET", "requests?lang=hu")]
+    [InlineData("GET", "requests?lang=hu&finished=50")]
     [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/approve?lang=hu")]
     [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/deny?lang=hu")]
     [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/allow?lang=hu")]
     [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/pause?lang=hu")]
     [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/resume?lang=hu")]
-    [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/stop?lang=hu")]
+    [InlineData("POST", "requests/7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11/stop?lang=hu", """{"deleteFiles":true}""")]
     [InlineData("GET", "movies?q=x")]
     [InlineData("GET", "movies/100/releases")]
     [InlineData("GET", "downloads")]
@@ -108,7 +108,7 @@ public sealed class EndpointTests : IAsyncLifetime
         Assert.Equal(created with { IsMine = false }, await other.GetFromJsonAsync<RequestView>($"/api/requests/{created.Id}?lang=hu"));
         await ErrorAsync(HttpStatusCode.NotFound, ErrorCode.RequestNotFound, await other.GetAsync($"/api/requests/{Guid.NewGuid()}?lang=hu"));
 
-        var seenByAdmin = Assert.Single((await admin.GetFromJsonAsync<AdminRequestView[]>("/api/admin/requests?lang=hu"))!);
+        var seenByAdmin = Assert.Single((await admin.GetFromJsonAsync<AdminRequests>("/api/admin/requests?lang=hu&finished=0"))!.Requests);
         Assert.Equal(("Kovács_Béla", "Some.Movie.2020.720p.BluRay.x264.HUN.ENG-A"), (Assert.Single(seenByAdmin.Requesters).UserName, seenByAdmin.TorrentName));
     }
 
@@ -135,9 +135,41 @@ public sealed class EndpointTests : IAsyncLifetime
             Assert.DoesNotContain("Kov", list);
             Assert.DoesNotContain(User.UserId.ToString(), list);
         }
-        var seenByAdmin = Assert.Single((await admin.GetFromJsonAsync<AdminRequestView[]>("/api/admin/requests?lang=hu"))!);
+        var seenByAdmin = Assert.Single((await admin.GetFromJsonAsync<AdminRequests>("/api/admin/requests?lang=hu&finished=0"))!.Requests);
         Assert.Equal([new(User.UserId, "Kovács_Béla"), new Requester(OtherUser.UserId, "Anna")], seenByAdmin.Requesters);
         Assert.False(seenByAdmin.Request.IsMine);
+    }
+
+    [Fact]
+    public async Task Admins_get_finished_requests_in_parts_and_all_others_at_once()
+    {
+        for (var id = 200; id < 206; id++)
+        {
+            server.Services.AddMovie(id, $"Film {id}");
+            await server.Requests.CreateAsync(id, Admin, default);
+            server.Clock.Advance(TimeSpan.FromMinutes(1));
+        }
+        foreach (var request in server.Store.GetAll())
+        {
+            if (request.Movie.TmdbId == 200) continue; // Not found, so it is open.
+            if (request.Movie.TmdbId == 202) server.Store.TrySave(request with { Status = RequestStatus.Ready });
+            else server.Requests.Deny(request.Id, null);
+            if (request.Movie.TmdbId is 203 or 204) server.Requests.Allow(request.Id);
+        }
+        using var admin = Client(Admin);
+
+        Assert.Equal("205 201 200 +", await SeenAsync(0));
+        Assert.Equal("205 204 203 201 200 +", await SeenAsync(2));
+        Assert.Equal("205 204 203 202 201 200", await SeenAsync(3));
+        server.Clock.Advance(TimeSpan.FromDays(90)); // The denials are over.
+        Assert.Equal("205 200 +", await SeenAsync(1));
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await admin.GetAsync("/api/admin/requests?finished=-1"));
+
+        async Task<string> SeenAsync(int finished)
+        {
+            var (requests, hasMore) = (await admin.GetFromJsonAsync<AdminRequests>($"/api/admin/requests?finished={finished}"))!;
+            return string.Join(' ', requests.Select(r => r.Request.TmdbId)) + (hasMore ? " +" : "");
+        }
     }
 
     [Fact]
@@ -388,11 +420,11 @@ public sealed class EndpointTests : IAsyncLifetime
 
         Assert.True((await ReadAsync<AdminRequestView>(await admin.PostAsync($"{path}/pause", null))).Request.IsPaused);
         var resumed = await ReadAsync<AdminRequestView>(await admin.PostAsync($"{path}/resume", null));
-        Assert.Equal((false, FakeServices.HashOf("good"), false), (resumed.Request.IsPaused, resumed.TorrentHash, resumed.IsExtra));
-        Assert.Equal(RequestStatus.Stopped, (await ReadAsync<AdminRequestView>(await admin.PostAsync($"{path}/stop", null))).Request.Status);
-        await ErrorAsync(HttpStatusCode.Conflict, ErrorCode.WrongStatus, await admin.PostAsync($"{path}/stop", null));
+        Assert.Equal((false, FakeServices.HashOf("good"), 0L, false), (resumed.Request.IsPaused, resumed.TorrentHash, resumed.SizeBytes, resumed.IsExtra));
+        Assert.Equal(RequestStatus.Stopped, (await ReadAsync<AdminRequestView>(await admin.PostAsJsonAsync($"{path}/stop", new StopDownload(DeleteFiles: true)))).Request.Status);
+        await ErrorAsync(HttpStatusCode.Conflict, ErrorCode.WrongStatus, await admin.PostAsJsonAsync($"{path}/stop", new StopDownload(DeleteFiles: true)));
         await ErrorAsync(HttpStatusCode.Conflict, ErrorCode.WrongStatus, await admin.PostAsync($"{path}/allow", null));
-        await ErrorAsync(HttpStatusCode.NotFound, ErrorCode.RequestNotFound, await admin.PostAsync($"/api/admin/requests/{Guid.NewGuid()}/stop", null));
+        await ErrorAsync(HttpStatusCode.NotFound, ErrorCode.RequestNotFound, await admin.PostAsJsonAsync($"/api/admin/requests/{Guid.NewGuid()}/stop", new StopDownload(DeleteFiles: true)));
 
         server.Services.Torrents.Add(new FakeTorrent("old", server.Folders.Downloads) { AddedOn = 1 });
         var torrent = new FakeTorrent("new", server.Folders.Downloads) { AddedOn = 2, State = "stalledUP" };

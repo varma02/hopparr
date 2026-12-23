@@ -1,3 +1,4 @@
+using Hopparr.Server.Downloads;
 using Hopparr.Server.Movies;
 
 namespace Hopparr.Server.Requests;
@@ -10,18 +11,36 @@ public static class EarlyWatching
 
     private static readonly TimeSpan UsualRunningTime = TimeSpan.FromMinutes(90);
 
+    /// <summary>
+    /// How much of a torrent can come after the part that is enough until the movie is linked, before that means that it
+    /// cannot be watched early. Its torrent is looked at every few seconds, and has other files as well.
+    /// </summary>
+    private const double Delay = 0.02;
+
     /// <param name="progress">Of the video file, 0 to 1.</param>
     /// <param name="percent">See <see cref="ServerSettings.WatchablePercent"/>.</param>
     public static bool IsEnough(double progress, int percent, Movie movie) =>
         progress * 100 >= percent && progress * RunningTime(movie) > ReadAhead;
 
-    /// <summary>How long to wait, so that the viewer never catches up with the download.</summary>
-    /// <param name="eta">Time until the download completes.</param>
-    public static TimeSpan WaitFor(TimeSpan eta, Movie movie)
+    /// <summary>
+    /// How long to wait until a movie that is downloading can be watched without catching up with the download. Null when
+    /// nobody can tell.
+    /// </summary>
+    /// <param name="percent">See <see cref="ServerSettings.WatchablePercent"/>.</param>
+    public static TimeSpan? WaitFor(MovieRequest request, TorrentStatus torrent, int? percent)
     {
-        var wait = eta - (RunningTime(movie) - ReadAhead);
-        return wait > TimeSpan.Zero ? wait : TimeSpan.Zero;
+        if (torrent is { State: TorrentState.Stopped } or { Eta: null }) return null;
+        var eta = torrent.Eta.Value;
+        var untilFastEnough = Max(eta - (RunningTime(request.Movie) - ReadAhead), TimeSpan.Zero);
+        if (request.VideoPath is not null) return untilFastEnough;
+
+        var enough = Math.Max((percent ?? 100) / 100d, ReadAhead / RunningTime(request.Movie));
+        if (!torrent.IsInOrder || enough >= 1 || torrent.Progress > enough + Delay) return eta;
+        var untilEnough = torrent.Progress < enough ? eta * ((enough - torrent.Progress) / (1 - torrent.Progress)) : TimeSpan.Zero;
+        return Max(untilEnough, untilFastEnough);
     }
+
+    private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
 
     private static TimeSpan RunningTime(Movie movie) =>
         movie.RuntimeMinutes is { } minutes ? TimeSpan.FromMinutes(minutes) : UsualRunningTime;

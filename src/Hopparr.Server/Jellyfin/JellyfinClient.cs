@@ -127,4 +127,4 @@ public sealed record ProviderIds(string? Imdb, string? Tmdb);
 public sealed record JellyfinMediaSource(string Id, string Path, long? Size, JellyfinMediaStream[] MediaStreams);
 
 /// <param name="Language">Three letters, such as "hun".</param>
-public sealed record JellyfinMediaStream(string Type, string? Language, int? Height, bool IsForced);
+public sealed record JellyfinMediaStream(string Type, string? Language, int? Width, int? Height, bool IsForced);

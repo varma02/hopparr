@@ -66,6 +66,10 @@ public sealed class RequestService(
     public async Task<MovieDetails> GetMovieAsync(int tmdbId, CancellationToken ct) =>
         await tmdb.GetMovieAsync(tmdbId, ct) ?? throw new ApiException(ErrorCode.MovieNotFound);
 
+    /// <summary>What admins see: see <see cref="AdminRequests"/>.</summary>
+    public (IReadOnlyList<MovieRequest> Requests, bool HasMore) GetNewest(int finished) => requests.GetNewest(
+        settings.Get().DenialDays is { } days ? clock.GetUtcNow().AddDays(-days) : DateTimeOffset.UnixEpoch, finished);
+
     /// <summary>For each of these movies the request that a new one would join, or the denied one that forbids a new one.</summary>
     public IReadOnlyList<MovieRequest> GetCurrent(IReadOnlySet<int> tmdbIds)
     {
@@ -132,10 +136,11 @@ public sealed class RequestService(
         return request;
     }
 
-    /// <summary>Ends a download and deletes what it has downloaded, even if the admin does not wait for the answer.</summary>
-    public async Task<MovieRequest> StopAsync(Guid id)
+    /// <summary>Ends a download, even if the admin does not wait for the answer.</summary>
+    /// <param name="deleteFiles">See <see cref="StopDownload"/>.</param>
+    public async Task<MovieRequest> StopAsync(Guid id, bool deleteFiles)
     {
-        await workflow.StopAsync(Get(id).Id, lifetime.ApplicationStopping);
+        await workflow.StopAsync(Get(id).Id, deleteFiles, lifetime.ApplicationStopping);
         return Get(id);
     }
 

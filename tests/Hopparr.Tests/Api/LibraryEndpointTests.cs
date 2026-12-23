@@ -42,7 +42,7 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
         var movie = Assert.Single(page.Movies);
         Assert.Equal((item.Id, "Vasrét", 2020, "tt0000100", MovieId), (movie.ItemId, movie.Title, movie.Year, movie.ImdbId, movie.TmdbId));
         Assert.Equal([(link, LibraryFileKind.Link), (real, LibraryFileKind.RealFile)], movie.Versions.Select(v => (v.Path, v.Kind)));
-        Assert.Equal((5_000_000_000, 720), (movie.Versions[0].SizeBytes, movie.Versions[0].Height));
+        Assert.Equal((5_000_000_000, 720), (movie.Versions[0].SizeBytes, movie.Versions[0].Resolution));
         Assert.Equal(["hu", "tlh"], movie.Versions[0].AudioLanguages);
         Assert.Equal(["en"], movie.Versions[0].SubtitleLanguages);
     }

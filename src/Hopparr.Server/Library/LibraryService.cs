@@ -2,6 +2,7 @@ using Hopparr.Server.Api;
 using Hopparr.Server.Downloads;
 using Hopparr.Server.Jellyfin;
 using Hopparr.Server.Movies;
+using Hopparr.Server.Releases;
 using Hopparr.Server.Sites;
 
 namespace Hopparr.Server.Library;
@@ -137,7 +138,7 @@ public sealed class LibraryService(
             source.Path,
             library.KindOf(source.Path),
             source.Size,
-            source.MediaStreams.FirstOrDefault(s => s.Type == "Video")?.Height,
+            source.MediaStreams.FirstOrDefault(s => s.Type == "Video") is { } video ? QualityResolver.ResolutionOf(video.Width, video.Height) : null,
             Languages(source, "Audio"),
             Languages(source, "Subtitle"))).ToList());
 

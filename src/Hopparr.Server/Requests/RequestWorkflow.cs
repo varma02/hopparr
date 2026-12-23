@@ -81,10 +81,11 @@ public sealed class RequestWorkflow(
     /// Ends a download for an admin. The torrent goes first, so that none is left running for a stopped request; it stays
     /// when another request needs it.
     /// </summary>
-    public Task StopAsync(Guid id, CancellationToken ct) => ChangeDownloadAsync(id, async request =>
+    /// <param name="deleteFiles">See <see cref="StopDownload"/>.</param>
+    public Task StopAsync(Guid id, bool deleteFiles, CancellationToken ct) => ChangeDownloadAsync(id, async request =>
     {
         if (request.TorrentHash is { } hash && !requests.GetActive().Any(r => r.Id != id && r.IsRunning && r.TorrentHash == hash))
-            await qBittorrent.RemoveAsync(hash, deleteFiles: true, ct);
+            await qBittorrent.RemoveAsync(hash, deleteFiles, ct);
         return request.Start(clock.GetUtcNow()) with
         {
             Status = RequestStatus.Stopped, NextStepAt = null, TorrentId = request.TorrentId, TorrentName = request.TorrentName,
