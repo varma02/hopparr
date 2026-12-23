@@ -117,12 +117,12 @@ public sealed class QBittorrentClientTests
     public async Task A_torrents_paths_are_its_files_and_their_folders()
     {
         server.Answer("torrents/info", HttpStatusCode.OK, Info("uploading"));
-        server.Answer("torrents/files", HttpStatusCode.OK, """[{"name":"Film/film.mkv","size":100,"progress":0.5},{"name":"Film/Subs/hu.srt","size":1,"progress":1},{"name":"film.nfo","size":1,"progress":1}]""");
+        server.Answer("torrents/files", HttpStatusCode.OK, """[{"index":0,"name":"Film/film.mkv","size":100,"progress":0.5,"priority":1},{"index":1,"name":"Film/Subs/hu.srt","size":1,"progress":1,"priority":1},{"index":2,"name":"film.nfo","size":1,"progress":1,"priority":1}]""");
 
         var torrent = Assert.Single(await client.GetAllAsync(default));
 
         Assert.Equal((7000, DateTimeOffset.FromUnixTimeSeconds(1700000000), true), (torrent.SizeBytes, torrent.AddedAt, torrent.IsInOrder));
-        Assert.Equal(new TorrentFile("Film/film.mkv", "/downloads/Film/film.mkv", 100, 0.5), (await client.GetFilesAsync(torrent, default))[0]);
+        Assert.Equal(new TorrentFile("Film/film.mkv", "/downloads/Film/film.mkv", 100, 0.5, true), (await client.GetFilesAsync(torrent, default))[0]);
         Assert.Equal(
             ["/downloads/Film", "/downloads/Film/Subs", "/downloads/Film/Subs/hu.srt", "/downloads/Film/film.mkv", "/downloads/film.nfo"],
             (await client.GetPathsAsync(torrent, default)).Order(StringComparer.Ordinal));
@@ -151,6 +151,68 @@ public sealed class QBittorrentClientTests
         await client.SetPausedAsync(Hash, isPaused, default);
 
         Assert.Equal($"hashes={Hash}", server.Requests[0].Body);
+    }
+
+    [Fact]
+    public async Task Add_stopped_waits_for_the_choice_of_files()
+    {
+        server.Answer("torrents/add", HttpStatusCode.OK, $$"""{"added_torrent_ids":["{{Hash}}"]}""");
+        server.Answer("torrents/info", HttpStatusCode.OK, Info("stoppedDL"));
+
+        Assert.Equal(Hash, await client.AddStoppedAsync([1], "/downloads", inOrder: true, default));
+
+        Assert.Contains("name=stopped\r\n\r\ntrue", server.Requests[0].Body);
+    }
+
+    [Fact]
+    public async Task Choosing_files_changes_only_what_is_different_and_starts_the_torrent()
+    {
+        foreach (var endpoint in new[] { "stop", "start", "filePrio" }) server.Answer($"torrents/{endpoint}", HttpStatusCode.OK, "");
+        server.Answer("torrents/info", HttpStatusCode.OK, Info("downloading"));
+        server.Answer("torrents/files", HttpStatusCode.OK, """
+            [{"index":0,"name":"a","size":1,"progress":1,"priority":1},{"index":1,"name":"b","size":1,"progress":0,"priority":0},
+             {"index":2,"name":"c","size":1,"progress":0,"priority":0},{"index":3,"name":"d","size":1,"progress":0,"priority":7},
+             {"index":4,"name":"e","size":1,"progress":0,"priority":6}]
+            """);
+
+        await client.SetWantedFilesAsync(Hash, new HashSet<string> { "a", "b", "c", "e" }, default);
+        Assert.Equal(
+            ["", $"hashes={Hash}", $"hash={Hash}&id=1%7C2&priority=1", $"hash={Hash}&id=3&priority=0", $"hashes={Hash}", ""],
+            server.Requests.Select(r => r.Body));
+
+        server.Requests.Clear();
+        await client.SetWantedFilesAsync(Hash, new HashSet<string> { "a", "d", "e" }, default);
+        Assert.Equal(["", $"hashes={Hash}", ""], server.Requests.Select(r => r.Body)); // Only started.
+
+        server.Requests.Clear();
+        await Assert.ThrowsAsync<ArgumentException>(() => client.SetWantedFilesAsync(Hash, new HashSet<string> { "a", "x" }, default));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.SetWantedFilesAsync(Hash, new HashSet<string>(), default));
+        Assert.Equal(2, server.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(5, "Unregistered torrent", true)]
+    [InlineData(5, "unregistered", true)]
+    [InlineData(5, "Torrent not registered with this tracker.", true)]
+    [InlineData(5, "Torrent is not found", true)]
+    [InlineData(5, "info_hash not found", true)]
+    [InlineData(5, "The torrent doesn't exist", true)]
+    [InlineData(5, "Unknown torrent", true)]
+    [InlineData(5, "Passkey not registered", false)]
+    [InlineData(5, "Your client is not registered", false)]
+    [InlineData(5, "Too many requests", false)]
+    [InlineData(2, "", false)]
+    [InlineData(1, "", false)]
+    [InlineData(3, "unregistered torrent", false)] // Being asked again.
+    [InlineData(4, "Host not found (authoritative)", false)]
+    [InlineData(4, "skipping tracker announce (unreachable)", false)]
+    public async Task Only_the_tracker_can_say_that_a_torrent_is_deleted(int status, string message, bool expected)
+    {
+        server.Answer("torrents/trackers", HttpStatusCode.OK, $$"""
+            [{"url":"** [DHT] **","tier":-1,"status":2,"msg":""},{"url":"http://tracker/announce","tier":0,"status":{{status}},"msg":"{{message}}"}]
+            """);
+
+        Assert.Equal(expected, await client.IsUnregisteredAsync(Hash, default));
     }
 
     private static string Info(string state, long eta = 8640000) =>

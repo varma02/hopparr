@@ -23,7 +23,7 @@ for volume in seed downloads media data; do podman volume create "hopparr-e2e-$v
 echo "== Videos (over 50 MB, because smaller ones count as samples)"
 podman run --rm --name hopparr-e2e-prepare --network none --entrypoint bash \
   -v hopparr-e2e-seed:/seed -v hopparr-e2e-media:/media docker.io/jellyfin/jellyfin:12.4 -euc '
-  mkdir -p /seed/torrents /media/movies
+  mkdir -p /seed/torrents /media/movies /media/series
   video() { # <name> <size> <seconds>
     /usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -f lavfi -i "testsrc2=size=$2:rate=25:duration=$3" \
       -vf "noise=alls=60:allf=t+u,format=yuv420p" -c:v libx264 -preset ultrafast -b:v 28M -metadata title="$1" "/seed/$1.mkv"
@@ -110,7 +110,7 @@ podman run -d --name hopparr-e2e-hopparr --network hopparr-e2e --user 1000:1000 
   -e HOPPARR_SECRET=e2e-secret -e HOPPARR_TMDB_KEY=fake \
   -e HOPPARR_JELLYFIN_URL=http://hopparr-e2e-jellyfin:8096 -e "HOPPARR_JELLYFIN_API_KEY=$jellyfin_key" \
   -e HOPPARR_QBITTORRENT_URL=http://hopparr-e2e-qbittorrent:8080 -e "HOPPARR_QBITTORRENT_API_KEY=$qbt_key" \
-  -e HOPPARR_DOWNLOADS_PATH=/downloads -e HOPPARR_LIBRARY_PATH=/media/movies \
+  -e HOPPARR_DOWNLOADS_PATH=/downloads -e HOPPARR_LIBRARY_PATH=/media/movies -e HOPPARR_SERIES_PATH=/media/series \
   -v hopparr-e2e-data:/data -v hopparr-e2e-downloads:/downloads:ro -v hopparr-e2e-media:/media \
   --security-opt label=disable -v "$PWD/$run/host:/e2e:ro" --mount type=volume,src=hopparr-e2e-seed,dst=/torrents,subpath=torrents,ro \
   -w /e2e --entrypoint dotnet localhost/hopparr-e2e host.dll

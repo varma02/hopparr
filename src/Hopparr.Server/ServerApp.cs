@@ -23,6 +23,8 @@ public static class ServerApp
         var statuses = new StatusStore(database);
         var settings = new SettingsStore(database);
         var alertText = new AlertText(settings);
+        // An episode is in the folder of its season, in the folder of its series.
+        var libraries = new LibraryFolders(new LibraryFolder(config.LibraryPath), new LibraryFolder(config.SeriesPath, foldersPerItem: 2));
 
         builder.Services
             .AddMemoryCache()
@@ -42,10 +44,12 @@ public static class ServerApp
             .AddSingleton(new QBittorrentClient(Client("qBittorrent"), new QBittorrentSettings(config.QBittorrentUrl, config.QBittorrentApiKey)))
             .AddSingleton(s => new DiscordClient(
                 new HttpClient(http), s.GetRequiredService<AccountStore>(), s.GetRequiredService<AlertStore>(), clock))
-            .AddSingleton(new LibraryFolder(config.LibraryPath))
-            .AddSingleton<MovieImporter>()
+            .AddSingleton(libraries)
+            .AddSingleton(new MovieImporter(libraries.Movies))
+            .AddSingleton(new SeriesImporter(libraries.Series))
             .AddSingleton<LibraryMonitor>()
             .AddSingleton<LibraryService>()
+            .AddSingleton<SeriesLibrary>()
             .AddSingleton<SiteMonitor>()
             .AddSingleton<ReleaseSearch>()
             .AddSingleton<RequestWorkflow>()
@@ -68,7 +72,9 @@ public static class ServerApp
         api.MapUserEndpoints();
         api.MapAdminEndpoints();
 
-        app.Services.GetRequiredService<LibraryMonitor>().Check();
+        var monitor = app.Services.GetRequiredService<LibraryMonitor>();
+        monitor.CheckMovies();
+        monitor.CheckSeries();
         return app;
 
         // Not from IHttpClientFactory: its logging would write addresses, and TMDB's and Discord's contain secrets.

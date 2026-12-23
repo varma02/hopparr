@@ -55,7 +55,7 @@ public sealed class QBittorrentLiveTests(ITestOutputHelper output)
         await client.AddAsync(torrent, SavePath, inOrder: true, default); // Without its data, so it stays a download.
         var download = await WaitForAsync(client, hash, TorrentState.Stalled);
         Assert.True(download.IsInOrder);
-        Assert.Equal([new TorrentFile(name, file, data.Length, 0)], await client.GetFilesAsync(download, default));
+        Assert.Equal([new TorrentFile(name, file, data.Length, 0, true)], await client.GetFilesAsync(download, default));
         await client.SetPausedAsync(hash, isPaused: true, default);
         Assert.Equal(TorrentState.Stopped, (await client.GetAsync([hash], default)).Single().State);
         await client.SetPausedAsync(hash, isPaused: false, default);

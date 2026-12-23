@@ -22,6 +22,7 @@ public sealed class TestServer : IAsyncDisposable
     public TestServer()
     {
         Services.LibraryFolder = Folders.Library;
+        Services.SeriesFolder = Folders.Series;
         Services.DownloadsFolder = Folders.Downloads;
         App = CreateApp();
         Accounts.SaveDiscordWebhook(new Uri("https://discord.com/api/webhooks/1/token"));
@@ -106,6 +107,7 @@ public sealed class TestServer : IAsyncDisposable
             QBittorrentApiKey = "qbittorrent-key",
             DownloadsPath = Folders.Downloads,
             LibraryPath = Folders.Library,
+            SeriesPath = Folders.Series,
             DataPath = data.FullName,
         };
         var app = ServerApp.Create(config, Site, Services, Clock);

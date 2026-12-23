@@ -40,23 +40,31 @@ public sealed partial record TorrentContent(TorrentFile Video, IReadOnlyList<Sub
 
     private static void RefuseUnsupported(IReadOnlyList<TorrentFile> files, List<TorrentFile> videos)
     {
-        if (files.Any(f => DiscFolder().IsMatch(f.Name)))
-            throw new ImportException(ImportFailure.DiscFolder, "the torrent is a DVD or Blu-ray folder");
-
-        // Compared by size, because packed releases can carry a plain sample and plain releases can carry packed subtitles.
         var videoSize = videos.Count > 0 ? videos[0].SizeBytes : 0;
-        if (files.Where(f => RarVolume().IsMatch(f.Name)).Sum(f => f.SizeBytes) > videoSize)
-            throw new ImportException(ImportFailure.RarArchive, "the torrent is packed in RAR files");
-        if (files.Where(f => DiscImage().IsMatch(f.Name)).Sum(f => f.SizeBytes) > videoSize)
-            throw new ImportException(ImportFailure.DiscImage, "the torrent is a disc image");
+        RefusePacked(files, videoSize);
         if (videos.Count == 0)
             throw new ImportException(ImportFailure.NoVideo, "the torrent has no video file of a supported type");
         if (videos.Count > 1 && videos[1].SizeBytes > videoSize / 2)
             throw new ImportException(ImportFailure.SeveralVideos, $"the torrent has several full-size videos, such as '{videos[0].Name}' and '{videos[1].Name}'");
     }
 
+    /// <summary>
+    /// Refuses discs and archives. They are compared by size with the plain videos, because packed releases can carry a plain
+    /// sample and plain releases can carry packed subtitles.
+    /// </summary>
+    /// <exception cref="ImportException"/>
+    public static void RefusePacked(IReadOnlyList<TorrentFile> files, long videoSize)
+    {
+        if (files.Any(f => DiscFolder().IsMatch(f.Name)))
+            throw new ImportException(ImportFailure.DiscFolder, "the torrent is a DVD or Blu-ray folder");
+        if (files.Where(f => RarVolume().IsMatch(f.Name)).Sum(f => f.SizeBytes) > videoSize)
+            throw new ImportException(ImportFailure.RarArchive, "the torrent is packed in RAR files");
+        if (files.Where(f => DiscImage().IsMatch(f.Name)).Sum(f => f.SizeBytes) > videoSize)
+            throw new ImportException(ImportFailure.DiscImage, "the torrent is a disc image");
+    }
+
     /// <summary>In a pack of movies, a subtitle is the video's when it is named after it, or nearer to it than to any other video.</summary>
-    private static bool BelongsTo(string subtitle, string video, List<TorrentFile> otherVideos)
+    public static bool BelongsTo(string subtitle, string video, IEnumerable<TorrentFile> otherVideos)
     {
         if (subtitle.StartsWith(Path.ChangeExtension(video, null) + ".", StringComparison.OrdinalIgnoreCase)) return true;
         var folder = Path.GetDirectoryName(subtitle)!;
@@ -66,7 +74,7 @@ public sealed partial record TorrentContent(TorrentFile Video, IReadOnlyList<Sub
     }
 
     /// <summary>Incomplete ones are left out only after all have their names, so that these do not change once they are complete.</summary>
-    private static List<Subtitle> FindSubtitles(IEnumerable<TorrentFile> files, TorrentFile video)
+    public static IReadOnlyList<Subtitle> FindSubtitles(IEnumerable<TorrentFile> files, TorrentFile video)
     {
         var filesByPath = files.ToDictionary(f => f.Path);
         return Subtitle.Find(filesByPath.Keys, video.Path).Where(s => filesByPath[s.Path].Progress >= 1).ToList();
@@ -77,6 +85,8 @@ public sealed partial record TorrentContent(TorrentFile Video, IReadOnlyList<Sub
     /// <summary>Whether a video or subtitle is a sample, trailer or bonus, judged by its file and folder names.</summary>
     public static bool IsExtra(string relativePath) =>
         ExtraFolder().IsMatch(relativePath) || ExtraFile().IsMatch(Path.GetFileNameWithoutExtension(relativePath));
+
+    public static bool IsSample(string relativePath) => IsExtra(relativePath) && SampleWord().IsMatch(relativePath);
 
     [GeneratedRegex(@"(^|/)(BDMV|VIDEO_TS)/|\.ifo$", RegexOptions.IgnoreCase)]
     private static partial Regex DiscFolder();
@@ -92,4 +102,7 @@ public sealed partial record TorrentContent(TorrentFile Video, IReadOnlyList<Sub
 
     [GeneratedRegex(@"^(sample|minta(vide\w+)?)([-._ ]|$)|[-._ ](sample|minta(vide\w+)?|trailer)$|-(featurette|behindthescenes|deleted(scene)?|interview)$", RegexOptions.IgnoreCase)]
     private static partial Regex ExtraFile();
+
+    [GeneratedRegex(@"(?<![a-z])(samples?|minta(vide\w+)?)(?![a-z])", RegexOptions.IgnoreCase)]
+    private static partial Regex SampleWord();
 }

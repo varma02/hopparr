@@ -50,7 +50,7 @@ download_plugin() {
 }
 
 setup() {
-  mkdir -p "$demo"/{jellyfin/config/plugins,jellyfin/cache,qbittorrent,downloads/samples,media/movies,hopparr}
+  mkdir -p "$demo"/{jellyfin/config/plugins,jellyfin/cache,qbittorrent,downloads/samples,media/movies,media/series,hopparr}
   chmod 700 "$demo"
   build
   install_plugin
@@ -127,6 +127,7 @@ HOPPARR_QBITTORRENT_URL=http://hopparr-demo-qbittorrent:8080
 HOPPARR_QBITTORRENT_API_KEY=$qbt_key
 HOPPARR_DOWNLOADS_PATH=/downloads
 HOPPARR_LIBRARY_PATH=/media/movies
+HOPPARR_SERIES_PATH=/media/series
 E
   )
   # So that the web plugins start with their configuration. The library comes last: a restart would interrupt its first scan.

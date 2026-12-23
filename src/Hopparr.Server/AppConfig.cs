@@ -16,6 +16,9 @@ public sealed class AppConfig
     /// <summary>The movie library's folder. The same path in every container.</summary>
     public required string LibraryPath { get; init; }
 
+    /// <summary>The series library's folder. The same path in every container.</summary>
+    public required string SeriesPath { get; init; }
+
     /// <summary>Holds the database and the nCore session.</summary>
     public required string DataPath { get; init; }
 
@@ -34,6 +37,7 @@ public sealed class AppConfig
             QBittorrentApiKey = Text("HOPPARR_QBITTORRENT_API_KEY"),
             DownloadsPath = Text("HOPPARR_DOWNLOADS_PATH"),
             LibraryPath = Text("HOPPARR_LIBRARY_PATH"),
+            SeriesPath = Text("HOPPARR_SERIES_PATH"),
             DataPath = Text("HOPPARR_DATA_PATH"),
         };
         if (config.DataPath != "" && !Directory.Exists(config.DataPath))

@@ -343,7 +343,7 @@
     "failedUnexpected": "❌ {movie}: váratlan hiba történt. A részletek az admin felületen vannak.",
     "loginRequired": "🔑 {site}: új bejelentkezés kell. Add meg a 2FA kódot az admin felületen; addig a keresések várnak.",
     "layoutChanged": "⚠️ {site}: az oldal váratlan választ adott, valószínűleg megváltozott. Amíg ez így van, nem tudok rajta keresni.",
-    "libraryBroken": "📁 A letöltéseket nem tudom betenni a könyvtárba: {detail}. Ellenőrizd a csatolt mappákat; addig a kész letöltések várnak.",
+    "libraryBroken": "📁 A letöltéseket nem tudom betenni a könyvtárba ({folder}): {detail}. Ellenőrizd a csatolt mappákat; addig a kész letöltések várnak.",
     "credentialsRefused": "🔒 {service}: elutasította a Hopparr API kulcsát. Ellenőrizd a beállítását; addig a kérések várnak.",
     "unreachable": "🔌 {service}: legalább fél órája nem érhető el. Addig a kérések várnak.",
     "reported": "🚩 **{title}**: {name} hibát jelentett ({problem}).{message}",

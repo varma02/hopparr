@@ -1,6 +1,7 @@
 using System.Net;
 using Hopparr.Server.Api;
 using Hopparr.Server.Downloads;
+using Hopparr.Server.Library;
 using Hopparr.Server.Requests;
 using Hopparr.Server.Sites;
 using Xunit;
@@ -455,6 +456,12 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         Directory.Move(server.Folders.Library + "-gone", server.Folders.Library);
         await server.PassAsync(TimeSpan.FromMinutes(1));
         Assert.Single(server.Folders.LibraryFiles());
+
+        // The series have a status of their own.
+        Directory.Delete(server.Folders.Series);
+        Assert.Equal(LibraryCheckStatus.Missing, server.Get<LibraryMonitor>().CheckSeries().Status);
+        Assert.Equal(LibraryCheckStatus.Ok, server.Get<LibraryMonitor>().CheckMovies().Status);
+        Assert.Contains(@"\/series)", (await server.AlertsAsync())[^1]);
     }
 
     [Theory]

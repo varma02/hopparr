@@ -133,7 +133,7 @@ public static class AdminEndpoints
 
         admin.MapGet("/library", (LibraryMonitor library) =>
         {
-            var check = library.Check();
+            var check = library.CheckMovies();
             return new LibraryView(check.Status, check.Detail);
         });
 
