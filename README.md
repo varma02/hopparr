@@ -1,6 +1,6 @@
 # Hopparr
 
-Hopparr lets the users of a Jellyfin server request movies that are not in the library yet. It searches nCore, picks a release by language and quality, downloads it with qBittorrent and links it into the library. It understands Hungarian titles, dubs and subtitles, and it replaces Radarr, Prowlarr and Seerr for movies.
+Hopparr lets the users of a Jellyfin server request movies and series that are not in the library yet. It searches nCore, picks a release by language and quality, downloads it with qBittorrent and links it into the library. It understands Hungarian titles, dubs and subtitles, and it replaces Radarr, Sonarr, Prowlarr and Seerr.
 
 It has two parts:
 - the **container** does the work. It has no user interface and is not reachable from outside;
@@ -18,7 +18,7 @@ It has two parts:
   - **Discord webhook:** Channel settings > Integrations > Webhooks. Everything that needs an admin is posted there.
 
 ## The same paths everywhere
-Hopparr does not copy movies. It puts symbolic links into the library that point into the downloads folder. A link only works where its target has the same path, so the downloads folder and the media folder must be mounted **at exactly the same paths** in the Jellyfin, qBittorrent and Hopparr containers:
+Hopparr does not copy videos. It puts symbolic links into the library that point into the downloads folder. A link only works where its target has the same path, so the downloads folder and the media folder must be mounted **at exactly the same paths** in the Jellyfin, qBittorrent and Hopparr containers:
 
 | On the host (example) | In all three containers |
 |---|---|
@@ -27,7 +27,7 @@ Hopparr does not copy movies. It puts symbolic links into the library that point
 
 Hopparr checks this when it starts and before each import, and reports a problem to Discord.
 
-> **Warning: qBittorrent's share limits.** The files in the downloads folder *are* your movies. If qBittorrent removes torrents together with their files when a ratio or seeding time is reached, those movies disappear from Jellyfin. In Options > BitTorrent > Seeding Limits, choose "Stop torrent" or "Remove torrent", never "Remove torrent and its files". The same goes for categories with their own limits and for deleting torrents by hand.
+> **Warning: qBittorrent's share limits.** The files in the downloads folder *are* your movies and series. If qBittorrent removes torrents together with their files when a ratio or seeding time is reached, those videos disappear from Jellyfin. In Options > BitTorrent > Seeding Limits, choose "Stop torrent" or "Remove torrent", never "Remove torrent and its files". The same goes for categories with their own limits and for deleting torrents by hand.
 
 ## Install the container
 1. Copy `example.env` to `hopparr.env`, fill it in, and run `chmod 600 hopparr.env`.
@@ -41,10 +41,18 @@ Hopparr checks this when it starts and before each import, and reports a problem
 4. Open Dashboard > Plugins > Hopparr. Enter `http://hopparr:8080` and the `HOPPARR_SECRET` from `hopparr.env`, test the connection, and save.
 5. In Hopparr's admin panel, open Settings. Log in to nCore with your user name, password and, if your account uses one, a 2FA code. Then save the Discord webhook.
 
-If your movie library is still empty, the first movie takes about two minutes longer to appear. Jellyfin ignores a library folder that was empty until its next full scan, which Hopparr then starts.
+Jellyfin needs a library of the type "Shows" with the folder of `HOPPARR_SERIES_PATH`. If a library is still empty, its first movie or episode takes about two minutes longer to appear. Jellyfin ignores a library folder that was empty until its next full scan, which Hopparr then starts.
+
+## Series
+Users request seasons. Hopparr prefers season packs, also those with several seasons, of which it downloads only the requested ones.
+
+- **While a season airs,** each episode is looked for every 15 minutes on its first day, hourly for a week, and then at the interval for retries. After a day, which you can change, a missing episode is reported to Discord.
+- **When it is over,** Hopparr looks for the season pack for 90 days and puts it in place of the single episodes. What you have watched stays marked. The old torrents are deleted with their files once they have seeded for as long as nCore requires, or when nCore has dropped them.
+- **Series from before Hopparr** are only changed by hand, in the panel.
+- **Not automatic:** specials, daily shows, and anime with absolute episode numbers.
 
 ## Watching while it downloads
-Users can start watching a movie when 30% of it is downloaded. You can change the percentage in the panel under Settings > Watching while downloading, or leave it empty to wait for the whole movie. Until then, users see in about how long they can watch it. After that, they see a warning when the download is slower than the movie plays.
+Users can start watching a movie, or an episode with a torrent of its own, when 30% of it is downloaded. You can change the percentage in the panel under Settings > Watching while downloading, or leave it empty to wait for the whole movie. Until then, users see in about how long they can watch it. After that, they see a warning when the download is slower than the movie plays.
 
 For this, Jellyfin's options "Throttle Transcodes" and "Delete segments" (Dashboard > Playback > Transcoding) should be on. Both are off in a new Jellyfin. The same card in the panel tells you when they are off, and can turn them on.
 
@@ -58,7 +66,7 @@ Nothing needs the .NET SDK on your machine; it runs in a container.
 docker build -t hopparr .   # the container image
 ./build-plugin.sh           # the plugin, in artifacts/
 ./dev.sh test               # unit tests
-dev/e2e/up.sh && dev/e2e/test.sh; dev/e2e/down.sh   # a whole request with real Jellyfin and qBittorrent (podman)
+dev/e2e/up.sh && dev/e2e/test.sh && dev/e2e/test-series.sh; dev/e2e/down.sh   # whole requests with real Jellyfin and qBittorrent (podman)
 dev/demo/demo.sh start      # a local demo with the real nCore and other web plugins (podman)
 ```
 

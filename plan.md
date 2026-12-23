@@ -98,7 +98,7 @@ Based on your `andrej-skill.md` and `tncr-skill.md`:
 7. **Trial beside Radarr**, then switch Radarr off. *Check: you are happy with its picks.*
 8. **Series**, then a trial beside Sonarr. After that Sonarr, Prowlarr, Seerr and Jellyfin Enhanced go.
    - TVDB data and release names. *Check: about 100 real nCore names and 10 series are read correctly.*
-   - Partial packs. *Check: nCore's activity page counts the seeding time of a pack with one season selected.*
+   - Partial packs. nCore allows them, seeding included.
    - Finished seasons. *Check: a season reaches Jellyfin end to end, then a second one from the same pack.*
    - Airing seasons. *Check: a simulated season runs from the first episode to the pack.*
    - Pages and admin panel, then the demo.
