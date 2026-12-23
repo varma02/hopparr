@@ -38,6 +38,8 @@ public sealed class FakeSite : ITorrentSite
     public void Add(string? imdbId, string id, string name, bool isHungarian = true, double gib = 5, int seeders = 20) => torrents.Add(new SiteTorrent(
         id, name, (long)(gib * (1L << 30)), seeders, Leechers: 0, DateTimeOffset.UnixEpoch, imdbId, isHungarian, TorrentFormat.Hd));
 
+    public void Remove(string id) => torrents.RemoveAll(t => t.Id == id);
+
     public async Task<IReadOnlyList<SiteTorrent>> SearchMovieAsync(MovieQuery movie, CancellationToken ct)
     {
         Searches++;

@@ -48,6 +48,9 @@ public sealed partial class FakeServices : HttpMessageHandler
     public List<SeriesItem> Series { get; } = [];
     public string SeriesFolder { get; set; } = "";
 
+    /// <summary>Whether a scan calls <see cref="ScanSeries"/>.</summary>
+    public bool FindsSeries { get; set; }
+
     /// <summary>What Jellyfin was asked to scan: an endpoint per scan.</summary>
     public List<string> Scans { get; } = [];
 
@@ -55,6 +58,9 @@ public sealed partial class FakeServices : HttpMessageHandler
 
     /// <summary>What qBittorrent has, last added last. Files are deleted with their torrent.</summary>
     public List<FakeTorrent> Torrents { get; } = [];
+
+    /// <summary>The files, in megabytes, of the releases of the <see cref="FakeSite"/>, by torrent ID. Without them a torrent starts empty.</summary>
+    public Dictionary<string, (string Name, int Megabytes)[]> Contents { get; } = [];
 
     /// <summary>The form of every torrent that Hopparr added.</summary>
     public List<string> AddedTorrents { get; } = [];
@@ -158,6 +164,7 @@ public sealed partial class FakeServices : HttpMessageHandler
                 });
             case "/Library/Refresh" or "/Items/movies/Refresh" or "/Items/series/Refresh":
                 Scans.Add(request.RequestUri.AbsolutePath);
+                if (FindsSeries && !Scans[^1].Contains("movies")) ScanSeries();
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             default:
                 return Json(new { Name = UserNames.GetValueOrDefault(Guid.Parse(request.RequestUri.Segments[^1]), "Kovács_Béla") });
@@ -200,13 +207,16 @@ public sealed partial class FakeServices : HttpMessageHandler
             case "add":
                 await AddDelay;
                 AddedTorrents.Add(body);
-                var hash = HashOf(AddedId().Match(body).Groups[1].Value);
+                var id = AddedId().Match(body).Groups[1].Value;
+                var hash = HashOf(id);
                 if (Torrents.Any(t => t.Hash == hash)) return new HttpResponseMessage(HttpStatusCode.Conflict);
-                Torrents.Add(new FakeTorrent(hash, DownloadsFolder) 
+                var added = new FakeTorrent(hash, DownloadsFolder)
                 {
                     IsInOrder = body.Contains("sequentialDownload") && body.Contains("firstLastPiecePrio"),
                     State = body.Contains("name=stopped\r\n\r\ntrue") ? "stoppedDL" : "downloading",
-                });
+                };
+                added.Files.AddRange(Contents.GetValueOrDefault(id, []).Select(f => (f.Name, f.Megabytes * 1_000_000L, 0d)));
+                Torrents.Add(added);
                 return Json(new { added_torrent_ids = new[] { hash } });
             case "parseMetadata":
                 return Json(new[] { new { hash = HashOf(AddedId().Match(body).Groups[1].Value) } });
@@ -237,7 +247,7 @@ public sealed partial class FakeServices : HttpMessageHandler
                 {
                     Torrents.Remove(torrent);
                     if (body.EndsWith("false")) break;
-                    foreach (var file in torrent.Files) File.Delete(Path.Combine(torrent.SavePath, file.Name));
+                    foreach (var path in torrent.Files.Select(f => Path.Combine(torrent.SavePath, f.Name)).Where(File.Exists)) File.Delete(path);
                 }
                 break;
             default:
@@ -333,6 +343,7 @@ public sealed class FakeTorrent(string hash, string savePath)
     public long Eta { get; set; } = 600;
     public long AddedOn { get; set; }
     public double Progress { get; set; } = 0.25;
+    public long SeedingSeconds { get; set; } = 3600;
 
     /// <summary>With names relative to the save path.</summary>
     public List<(string Name, long Size, double Progress)> Files { get; } = [];
@@ -358,7 +369,7 @@ public sealed class FakeTorrent(string hash, string savePath)
     {
         ["hash"] = Hash, ["name"] = Name, ["save_path"] = SavePath, ["content_path"] = ContentPath, ["state"] = State,
         ["progress"] = IsComplete ? 1 : Progress, ["eta"] = IsComplete ? 8640000 : Eta, ["dlspeed"] = 1, ["downloaded"] = 1000,
-        ["seeding_time"] = 3600, ["ratio"] = 0.5, ["size"] = Files.Where(f => !Unwanted.Contains(f.Name)).Sum(f => f.Size), ["added_on"] = AddedOn,
+        ["seeding_time"] = SeedingSeconds, ["ratio"] = 0.5, ["size"] = Files.Where(f => !Unwanted.Contains(f.Name)).Sum(f => f.Size), ["added_on"] = AddedOn,
         ["seq_dl"] = IsInOrder, ["f_l_piece_prio"] = IsInOrder,
     });
 }

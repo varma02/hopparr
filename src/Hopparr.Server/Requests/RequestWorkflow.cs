@@ -319,7 +319,7 @@ public sealed class RequestWorkflow(
         clock.GetUtcNow() + TimeSpan.FromHours(settings.Get().RetryHours) * (1 + Random.Shared.NextDouble() / 10);
 
     /// <summary>The service did not answer, or is overloaded or restarting.</summary>
-    private static bool IsTemporary(Exception e) => e
+    internal static bool IsTemporary(Exception e) => e
         is QBittorrentUnreachableException
         or TaskCanceledException
         or HttpRequestException { StatusCode: null or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError };

@@ -170,7 +170,7 @@ public sealed class RequestService(
     }
 
     /// <summary>For what Hopparr did not download itself: a torrent's folder or file is named after the release.</summary>
-    private static bool IsNamedAfter(string file, string release) =>
+    internal static bool IsNamedAfter(string file, string release) =>
         file.Split('/').Append(Path.GetFileNameWithoutExtension(file)).Contains(release, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Downloads a release that the admin picked, whether or not the profile accepts it.</summary>

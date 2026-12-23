@@ -157,8 +157,10 @@ public sealed record LibraryIndex(ILookup<string, Guid> ImdbIds, ILookup<string,
 public sealed record SeriesIndex(IReadOnlyList<JellyfinSeries> All)
 {
     /// <summary>Usually one, or none. Jellyfin can have a series in several folders.</summary>
-    public IReadOnlyList<JellyfinSeries> ItemsOf(Series series) => All
-        .Where(s => (series.ImdbId is not null && s.ProviderIds.Imdb == series.ImdbId) || s.ProviderIds.Tvdb == $"{series.TvdbId}")
+    public IReadOnlyList<JellyfinSeries> ItemsOf(Series series) => ItemsOf(series.TvdbId, series.ImdbId);
+
+    public IReadOnlyList<JellyfinSeries> ItemsOf(int tvdbId, string? imdbId) => All
+        .Where(s => (imdbId is not null && s.ProviderIds.Imdb == imdbId) || s.ProviderIds.Tvdb == $"{tvdbId}")
         .ToList();
 }
 

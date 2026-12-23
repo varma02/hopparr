@@ -1,13 +1,14 @@
 using Hopparr.Server.Alerts;
+using Hopparr.Server.Shows;
 
 namespace Hopparr.Server.Requests;
 
 /// <summary>
 /// Looks for due work every few seconds. Only the database is asked; other services are contacted when something is
-/// due. Searches and downloads run apart, so that a slow site does not hold up a finished download.
+/// due. Searches and downloads run apart, so that a slow site does not hold up a finished download, and so do movies and series.
 /// </summary>
 public sealed class Worker(
-    RequestWorkflow workflow, DiscordClient discord, TimeProvider clock, ILogger<Worker> logger)
+    RequestWorkflow workflow, SeasonWorkflow seasons, DiscordClient discord, TimeProvider clock, ILogger<Worker> logger)
     : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
@@ -16,6 +17,8 @@ public sealed class Worker(
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
         RepeatAsync(ct => workflow.RunDueAsync([RequestStatus.Searching, RequestStatus.NotFound], ct), stoppingToken),
         RepeatAsync(ct => workflow.RunDueAsync([RequestStatus.Downloading, RequestStatus.Importing], ct), stoppingToken),
+        RepeatAsync(ct => seasons.RunDueAsync(searches: true, ct), stoppingToken),
+        RepeatAsync(ct => seasons.RunDueAsync(searches: false, ct), stoppingToken),
         RepeatAsync(discord.SendAlertsAsync, stoppingToken));
 
     private async Task RepeatAsync(Func<CancellationToken, Task> work, CancellationToken ct)

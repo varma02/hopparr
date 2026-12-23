@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace Hopparr.Contracts;
 
 /// <summary>
-/// GET /api/series?q=...&amp;lang=hu returns a list of these: series that have started, unless the library has every aired
-/// episode. An IMDb ID or address as the query finds that series.
+/// GET /api/series?q=...&amp;lang=hu returns a list of these: series that have started, unless every season that has started is
+/// <see cref="SeasonState.InLibrary"/>. An IMDb ID or address as the query finds that series.
 /// </summary>
 /// <param name="TvdbId">Identifies a series in this API. TVDB is the source of all series data.</param>
 /// <param name="IsInLibrary">Some of its episodes are there.</param>
@@ -23,11 +23,14 @@ public sealed record SeasonView(
 [JsonConverter(typeof(JsonStringEnumConverter<SeasonState>))]
 public enum SeasonState
 {
-    /// <summary>Also when some of its episodes are in the library: a request brings the others.</summary>
+    /// <summary>
+    /// Also when some of its episodes are in the library: a request brings the others. While the season is not over, even when every
+    /// aired episode is there: a request then waits for the next ones.
+    /// </summary>
     Requestable,
     /// <summary>Nothing of it has aired.</summary>
     NotAired,
-    /// <summary>Every episode that has aired is there, and nobody follows the season.</summary>
+    /// <summary>The season is over, every episode is there, and no request is active.</summary>
     InLibrary,
     /// <summary>A request is active. A user who has not made or joined it can join.</summary>
     Requested,

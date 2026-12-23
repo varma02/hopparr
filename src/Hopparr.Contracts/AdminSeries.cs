@@ -4,7 +4,8 @@ namespace Hopparr.Contracts;
 /// GET /api/admin/series/requests?lang=hu&amp;finished=50, like <see cref="AdminRequests"/>. POST
 /// /api/admin/series/requests/{id}/approve, /deny (<see cref="DenyRequest"/>), /allow, /pause, /resume and /stop
 /// (<see cref="StopDownload"/>) work as for movies and answer with an <see cref="AdminSeasonRequestView"/>. Pausing, resuming and
-/// stopping are about everything that is downloading for the season; what is in the library stays there.
+/// stopping are about everything that is downloading for the season; what is in the library stays there. Stopping also works while
+/// the request is Airing, and ends the wait for the next episodes.
 /// </summary>
 /// <param name="Requests">Newest first.</param>
 /// <param name="HasMore">Whether there are more finished ones.</param>

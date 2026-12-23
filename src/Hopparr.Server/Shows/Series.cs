@@ -32,7 +32,21 @@ public sealed record Episode(int Season, int Number, string? Title, DateTimeOffs
 public sealed record SeriesDetails(
     Series Series, bool HasEnded, string? HungarianOverview, string? EnglishOverview, IReadOnlyList<Episode> Episodes)
 {
+    public SeriesHit ShowIn(Movies.Language language) => new(
+        Series.TvdbId,
+        Series.ImdbId,
+        Series.TitleIn(language),
+        Series.OriginalTitle,
+        Series.Year,
+        Episodes.Min(e => e.AirsAt) is { } first ? DateOnly.FromDateTime(first.UtcDateTime) : null,
+        language == Movies.Language.Hungarian ? HungarianOverview : EnglishOverview,
+        Series.PosterUrl);
+
     public IEnumerable<IGrouping<int, Episode>> Seasons => Episodes.GroupBy(e => e.Season);
+
+    /// <summary>How many episodes of each season have aired.</summary>
+    public IReadOnlyDictionary<int, int> EpisodeCounts(DateTimeOffset now) =>
+        Episodes.Where(e => e.HasAired(now)).GroupBy(e => e.Season).ToDictionary(s => s.Key, s => s.Count());
 
     /// <summary>TVDB does not mark every finale. No season takes a longer break without a date for its next episode.</summary>
     private static readonly TimeSpan LongestBreak = TimeSpan.FromDays(21);

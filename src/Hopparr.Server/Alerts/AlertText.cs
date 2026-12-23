@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Hopparr.Server.Movies;
 using Hopparr.Server.Requests;
+using Hopparr.Server.Shows;
 using Hopparr.Server.Storage;
 
 namespace Hopparr.Server.Alerts;
@@ -32,6 +33,18 @@ public sealed partial class AlertText(SettingsStore settings)
 
     public string Failed(MovieRequest request, FailureReason reason) => Text($"failed{reason}", ("movie", Movie(request)));
 
+    public string WaitingForApproval(SeasonRequest request) => Text("waitingForApproval", ("movie", Season(request)));
+
+    public string NotFound(SeasonRequest request) => Text("seasonNotFound", ("season", Season(request)));
+
+    public string Missing(SeasonRequest request, IEnumerable<int> episodes) => Text(
+        "episodesMissing",
+        ("season", Season(request)), ("episodes", string.Join(", ", episodes.Select(e => $"S{request.Season:00}E{e:00}"))));
+
+    public string Failed(SeasonRequest request, FailureReason reason) => reason == FailureReason.ImportFailed
+        ? Text("failedEpisodeImport", ("season", Season(request)))
+        : Text($"failed{reason}", ("movie", Season(request)));
+
     public string Reported(AdminReportView added)
     {
         var item = added.Report.Item;
@@ -56,9 +69,18 @@ public sealed partial class AlertText(SettingsStore settings)
     public string Unreachable(string service) => Text("unreachable", ("service", service));
 
     private string Movie(MovieRequest request) => Text("movie",
-        ("title", Escape(request.Movie.TitleIn(settings.Get().AlertLanguage == "hu" ? Language.Hungarian : Language.English))),
+        ("title", Escape(request.Movie.TitleIn(TitleLanguage))),
         ("year", $"{request.Movie.Year}"),
-        ("names", string.Join(", ", request.Requesters.Select(r => Escape(r.UserName)))));
+        ("names", Names(request.Requesters)));
+
+    private string Season(SeasonRequest request) => Text("season",
+        ("title", Escape(request.Series.TitleIn(TitleLanguage))),
+        ("number", $"S{request.Season:00}"),
+        ("names", Names(request.Requesters)));
+
+    private Language TitleLanguage => settings.Get().AlertLanguage == "hu" ? Language.Hungarian : Language.English;
+
+    private static string Names(IEnumerable<Requester> requesters) => string.Join(", ", requesters.Select(r => Escape(r.UserName)));
 
     /// <summary>In one pass, so that braces in a value are left alone.</summary>
     private string Text(string key, params (string Name, string Value)[] values)

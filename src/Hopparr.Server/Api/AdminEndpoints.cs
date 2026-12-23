@@ -2,6 +2,7 @@ using Hopparr.Server.Alerts;
 using Hopparr.Server.Downloads;
 using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
+using Hopparr.Server.Releases;
 using Hopparr.Server.Requests;
 using Hopparr.Server.Sites;
 using Hopparr.Server.Storage;
@@ -12,6 +13,8 @@ public static class AdminEndpoints
 {
     /// <summary>A century, which keeps the dates calculated from it valid.</summary>
     private const int MaxDenialDays = 36_500;
+
+    private const int MaxMissingEpisodeDays = 365;
 
     public static void MapAdminEndpoints(this IEndpointRouteBuilder api)
     {
@@ -66,7 +69,8 @@ public static class AdminEndpoints
 
         admin.MapGet("/movies/{tmdbId:int}/releases", async (
             int tmdbId, string? q, RequestService service, ITorrentSite site, CancellationToken ct) =>
-            (await service.SearchReleasesAsync(tmdbId, string.IsNullOrWhiteSpace(q) ? null : q, ct)).Select(found => Show(found, site)));
+            (await service.SearchReleasesAsync(tmdbId, string.IsNullOrWhiteSpace(q) ? null : q, ct))
+                .Select(found => Show(found.Candidate, found.Copy, found.IsDownloading, site)));
 
         admin.MapPost("/movies/{tmdbId:int}/download", async (
             int tmdbId, DownloadRelease body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
@@ -90,7 +94,9 @@ public static class AdminEndpoints
         {
             if (body.RetryHours < 1 || !IsValid(body.GlobalLimit) || !IsValid(body.Profile)
                 || !AlertText.Languages.Contains(body.AlertLanguage) || body.DenialDays is < 0 or > MaxDenialDays
-                || body.WatchablePercent is < 1 or > 99)
+                || body.WatchablePercent is < 1 or > 99
+                || !IsValid(body.SeriesProfile) || !AdminSeriesEndpoints.IsValid(body.GlobalSeriesLimit)
+                || body.MissingEpisodeDays is < 1 or > MaxMissingEpisodeDays)
                 throw new ApiException(ErrorCode.InvalidInput);
             settings.Save(body);
             return settings.Get();
@@ -131,10 +137,12 @@ public static class AdminEndpoints
 
         admin.MapPost("/discord/test", (DiscordClient discord, AlertText alertText, CancellationToken ct) => discord.SendAsync(alertText.Test, ct));
 
-        admin.MapGet("/library", (LibraryMonitor library) =>
+        admin.MapGet("/library", (LibraryMonitor library, AppConfig config) =>
         {
-            var check = library.CheckMovies();
-            return new LibraryView(check.Status, check.Detail);
+            var (movies, series) = (library.CheckMovies(), library.CheckSeries());
+            return movies.Status != LibraryCheckStatus.Ok ? new LibraryView(movies.Status, movies.Detail, config.LibraryPath)
+                : series.Status != LibraryCheckStatus.Ok ? new LibraryView(series.Status, series.Detail, config.SeriesPath)
+                : new LibraryView(LibraryCheckStatus.Ok, null);
         });
 
         var movies = admin.MapGroup("/library/movies");
@@ -149,6 +157,8 @@ public static class AdminEndpoints
         movies.MapPost("/{itemId:guid}/versions/{versionId:guid}/deletion", (
             Guid itemId, Guid versionId, DeleteLibraryFile body, LibraryService library, CancellationToken ct) =>
             library.DeleteAsync(itemId, versionId, body, ct));
+
+        admin.MapAdminSeriesEndpoints();
     }
 
     private static AdminReportView Close(Guid id, ReportStatus status, ReportStore reports)
@@ -158,24 +168,20 @@ public static class AdminEndpoints
         return isClosed ? report : throw new ApiException(ErrorCode.WrongStatus);
     }
 
-    private static ReleaseView Show(FoundRelease found, ITorrentSite site)
-    {
-        var (candidate, copy, isDownloading) = found;
-        return new ReleaseView(
-            candidate.Torrent.Id,
-            candidate.Torrent.Name,
-            candidate.Quality,
-            candidate.AudioLanguages,
-            candidate.SubtitleLanguages,
-            candidate.Torrent.SizeBytes,
-            candidate.Torrent.Seeders,
-            candidate.Rejections,
-            site.DetailsUrl(candidate.Torrent.Id),
-            candidate.Torrent.UploadedAt,
-            candidate.IsAudioGuessed,
-            copy,
-            isDownloading);
-    }
+    public static ReleaseView Show(Candidate candidate, LibraryCopy? copy, bool isDownloading, ITorrentSite site) => new(
+        candidate.Torrent.Id,
+        candidate.Torrent.Name,
+        candidate.Quality,
+        candidate.AudioLanguages,
+        candidate.SubtitleLanguages,
+        candidate.Torrent.SizeBytes,
+        candidate.Torrent.Seeders,
+        candidate.Rejections,
+        site.DetailsUrl(candidate.Torrent.Id),
+        candidate.Torrent.UploadedAt,
+        candidate.IsAudioGuessed,
+        copy,
+        isDownloading);
 
     /// <summary>Only Discord itself, so that a typo is noticed and nobody can point Hopparr at another host.</summary>
     private static Uri ParseWebhook(string text) =>

@@ -19,22 +19,30 @@ public static class EarlyWatching
 
     /// <param name="progress">Of the video file, 0 to 1.</param>
     /// <param name="percent">See <see cref="ServerSettings.WatchablePercent"/>.</param>
-    public static bool IsEnough(double progress, int percent, Movie movie) =>
-        progress * 100 >= percent && progress * RunningTime(movie) > ReadAhead;
+    public static bool IsEnough(double progress, int percent, Movie movie) => IsEnough(progress, percent, RunningTime(movie));
+
+    /// <inheritdoc cref="IsEnough(double, int, Movie)"/>
+    public static bool IsEnough(double progress, int percent, TimeSpan runningTime) =>
+        progress * 100 >= percent && progress * runningTime > ReadAhead;
 
     /// <summary>
     /// How long to wait until a movie that is downloading can be watched without catching up with the download. Null when
     /// nobody can tell.
     /// </summary>
     /// <param name="percent">See <see cref="ServerSettings.WatchablePercent"/>.</param>
-    public static TimeSpan? WaitFor(MovieRequest request, TorrentStatus torrent, int? percent)
+    public static TimeSpan? WaitFor(MovieRequest request, TorrentStatus torrent, int? percent) =>
+        WaitFor(torrent, RunningTime(request.Movie), request.VideoPath is not null, percent);
+
+    /// <inheritdoc cref="WaitFor(MovieRequest, TorrentStatus, int?)"/>
+    /// <param name="isLinked">The video is in the library already.</param>
+    public static TimeSpan? WaitFor(TorrentStatus torrent, TimeSpan runningTime, bool isLinked, int? percent)
     {
         if (torrent is { State: TorrentState.Stopped } or { Eta: null }) return null;
         var eta = torrent.Eta.Value;
-        var untilFastEnough = Max(eta - (RunningTime(request.Movie) - ReadAhead), TimeSpan.Zero);
-        if (request.VideoPath is not null) return untilFastEnough;
+        var untilFastEnough = Max(eta - (runningTime - ReadAhead), TimeSpan.Zero);
+        if (isLinked) return untilFastEnough;
 
-        var enough = Math.Max((percent ?? 100) / 100d, ReadAhead / RunningTime(request.Movie));
+        var enough = Math.Max((percent ?? 100) / 100d, ReadAhead / runningTime);
         if (!torrent.IsInOrder || enough >= 1 || torrent.Progress > enough + Delay) return eta;
         var untilEnough = torrent.Progress < enough ? eta * ((enough - torrent.Progress) / (1 - torrent.Progress)) : TimeSpan.Zero;
         return Max(untilEnough, untilFastEnough);

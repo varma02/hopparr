@@ -11,6 +11,9 @@ public sealed class LibraryFolder(string path, int foldersPerItem = 1)
 {
     public string Root { get; } = Path.GetFullPath(path).TrimEnd('/');
 
+    /// <summary>False while the disk is not mounted. No links are found then, which does not mean that there are none.</summary>
+    public bool HasContent => Directory.Exists(Root) && Directory.EnumerateFileSystemEntries(Root).Any();
+
     /// <param name="path">Any path, such as one that Jellyfin reports.</param>
     public LibraryFileKind KindOf(string path)
     {

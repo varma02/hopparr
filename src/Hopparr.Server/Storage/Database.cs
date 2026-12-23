@@ -79,6 +79,40 @@ public sealed class Database
             status TEXT NOT NULL
         ) STRICT
         """,
+        """
+        CREATE TABLE season_requests (
+            id TEXT PRIMARY KEY,
+            version INTEGER NOT NULL,
+            tvdb_id INTEGER NOT NULL,
+            season INTEGER NOT NULL,
+            series TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            next_step_at INTEGER,
+            next_search_at INTEGER,
+            searched_at INTEGER,
+            problems INTEGER NOT NULL,
+            downloads TEXT NOT NULL,         -- JSON, because they are always read and saved together with their request.
+            rejected_torrents TEXT NOT NULL, -- JSON
+            alerted_episodes TEXT NOT NULL,  -- JSON
+            library_scan_at INTEGER,
+            full_scan_at INTEGER,
+            failure TEXT,
+            import_failure TEXT,
+            failure_detail TEXT,
+            denial_reason TEXT,
+            denied_at INTEGER
+        ) STRICT;
+        CREATE UNIQUE INDEX one_active_season_request ON season_requests (tvdb_id, season) WHERE status NOT IN ('Ready', 'Denied');
+        CREATE TABLE season_requesters (
+            request_id TEXT NOT NULL REFERENCES season_requests (id),
+            user_id TEXT NOT NULL,
+            user_name TEXT NOT NULL,
+            counted_at INTEGER, -- Like that of the requesters of movies.
+            PRIMARY KEY (request_id, user_id)
+        ) STRICT;
+        CREATE TABLE user_series_limits (user_id TEXT PRIMARY KEY, mode TEXT NOT NULL, seasons INTEGER, days INTEGER) STRICT;
+        """,
     ];
 
     private readonly string connectionString;
