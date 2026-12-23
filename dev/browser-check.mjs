@@ -568,7 +568,8 @@ async function reporting() {
     await openRequests(page);
     await appears('my reports', page.locator('.hopparrReportsTitle').getByText('My reports'));
     const titles = await page.locator('.hopparrReportsTitle ~ div .hopparrRowTitle').allInnerTexts();
-    check('newest first, with their numbers', /^Long Night · S01E02 · Episode 2\|Long Night · S01\|Long Night( \(\d+\))?\|Winter Sun .*\(2017\)$/.test(titles.join('|')), titles.join('|'));
+    // Without metadata Jellyfin calls the episode one or the other.
+    check('newest first, with their numbers', /^Long Night · S01E02 · (Episode 2|Long Night S01E02)\|Long Night · S01\|Long Night( \(\d+\))?\|Winter Sun .*\(2017\)$/.test(titles.join('|')), titles.join('|'));
     await appears('status', row(page, 'Winter Sun').getByText('Waiting for the admin'));
     await appears('the message as text', row(page, 'Winter Sun').getByText('It ends early'));
     check('nothing in it ran', !(await page.title()).includes('hacked') && await row(page, 'Winter Sun').locator('img[src="x"]').count() === 0);
