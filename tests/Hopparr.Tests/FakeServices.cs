@@ -213,7 +213,8 @@ public sealed partial class FakeServices : HttpMessageHandler
                 var added = new FakeTorrent(hash, DownloadsFolder)
                 {
                     IsInOrder = body.Contains("sequentialDownload") && body.Contains("firstLastPiecePrio"),
-                    State = body.Contains("name=stopped\r\n\r\ntrue") ? "stoppedDL" : "downloading",
+                    // The real one lists a stopped torrent like this for a second or two, and then as "stoppedDL".
+                    State = body.Contains("name=stopped\r\n\r\ntrue") ? "checkingResumeData" : "downloading",
                 };
                 added.Files.AddRange(Contents.GetValueOrDefault(id, []).Select(f => (f.Name, f.Megabytes * 1_000_000L, 0d)));
                 Torrents.Add(added);

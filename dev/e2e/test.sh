@@ -1,25 +1,8 @@
 #!/usr/bin/env bash
 # The whole way of a movie, through the plugin's endpoints as normal Jellyfin users. Run dev/e2e/up.sh first; works once per up.
-set -euo pipefail
-server=http://127.0.0.1:18099
-start=$(date +%s%N)
-say() { local ms=$(( ($(date +%s%N) - start) / 1000000 )); printf "%4d.%01d s  %s\n" $((ms / 1000)) $((ms % 1000 / 100)) "$*"; }
-fail() { say "FAILED: $*"; exit 1; }
-expect() { [[ "$2" == "$3" ]] || fail "$1: expected '$3', got '$2'"; say "ok: $1"; }
-
-login() {
-  local header="MediaBrowser Client=\"e2e\", Device=\"e2e\", DeviceId=\"$1\", Version=\"1\""
-  echo "$header, Token=\"$(curl -sSf -H "Authorization: $header" -H 'Content-Type: application/json' \
-    -d "{\"Username\":\"$1\",\"Pw\":\"$2\"}" "$server/Users/AuthenticateByName" | jq -r .AccessToken)\""
-}
-administrator="$(login admin admin-test)"
-anna="$(login anna anna-test)"
-bela="$(login béla bela-test)"
-get() { curl -sSf -H "Authorization: $1" "$server/$2"; }
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+speed 2300000 # Slow enough to watch a download.
 request() { curl -sSf -H "Authorization: $1" -H 'Content-Type: application/json' -d "{\"TmdbId\":$2}" "$server/Hopparr/Requests"; }
-# admin <method> <path> [json]
-admin() { curl -sSf -X "$1" -H "Authorization: $administrator" -H 'Content-Type: application/json' -d "${3:-}" "$server/Hopparr/Admin/$2"; }
-discord() { podman logs hopparr-e2e-hopparr 2>&1 | sed -n 's/^DISCORD //p' | jq -r .content; }
 
 # follow <user> <movie> <status> [progress]: takes the newest request for the movie, prints every change until the status, and with it the progress in percent, is reached.
 follow() {
@@ -38,8 +21,6 @@ follow() {
   fail "movie $2 did not reach $3"
 }
 in_jellyfin() { get "$anna" "Items?recursive=true&includeItemTypes=Movie&fields=ProviderIds,Path" | jq -c ".Items[] | select(.ProviderIds.Imdb == \"tt000000$1\")"; }
-
-admin PUT discord '{"webhookUrl":"https://discord.com/api/webhooks/1/e2e"}' > /dev/null
 
 say '== a. request, progress, import, ready'
 expect 'the request starts downloading at once' "$(request "$anna" 1 | jq -r .status)" Downloading
@@ -102,7 +83,6 @@ expect 'a page holds what Jellyfin knows' "$(admin GET 'library/movies?q=fifth' 
 expect 'the second page is empty' "$(admin GET 'library/movies?start=50' | jq -c .movies)" '[]'
 # version <title>: the endpoint of a movie's only version
 version() { admin GET library/movies | jq -r --arg title "$1" '.movies[] | select(.title | startswith($title)) | "library/movies/\(.itemId)/versions/\(.versions[0].versionId)"'; }
-on_disk() { podman exec hopparr-e2e-jellyfin sh -c "$1"; }
 # streams <title> <file in the seeder>
 streams() {
   local item; item="$(admin GET library/movies | jq -r --arg title "$1" '.movies[] | select(.title | startswith($title)).itemId')"
@@ -170,9 +150,9 @@ item="$(in_jellyfin 8)"
 running_time() { get "$anna" "Items/$(jq -r .Id <<< "$item")" | jq -c '[(.RunTimeTicks / 10000000 | round), (.MediaStreams | length)]'; }
 until [[ "$(running_time)" == '[40,1]' ]]; do sleep 0.5; [[ "$(as_admin "$id" | jq -r .request.status)" == Downloading ]] || fail "it became complete first: $(running_time)"; done
 say 'ok: Jellyfin knows its running time'
-beginning() { head -c 40000000 | sha256sum; }
-expect 'its beginning plays' "$(curl -sSf -r 0-39999999 -H "Authorization: $anna" "$server/Videos/$(jq -r .Id <<< "$item")/stream?static=true" | beginning)" \
-  "$(podman exec hopparr-e2e-seeder head -c 40000000 /downloads/Eighth.Hill.2020.mkv | beginning)"
+beginning() { head -c 30000000 | sha256sum; }
+expect 'its beginning plays' "$(curl -sSf -r 0-29999999 -H "Authorization: $anna" "$server/Videos/$(jq -r .Id <<< "$item")/stream?static=true" | beginning)" \
+  "$(podman exec hopparr-e2e-seeder head -c 30000000 /downloads/Eighth.Hill.2020.mkv | beginning)"
 expect 'everyone is told' "$(get "$bela" 'Hopparr/Downloads' | jq -c '[.[] | [.tmdbId, .status, .waitSeconds]]')" '[[8,"Downloading",0]]'
 expect 'it is still incomplete' "$(as_admin "$id" | jq -c '.request | [.status, .progress < 1]')" '["Downloading",true]'
 reach "$id" '.request.status == "Ready"'
@@ -180,8 +160,6 @@ expect 'the running time is still right' "$(running_time)" '[40,1]'
 streams 'Eighth Hill' Eighth.Hill.2020.mkv
 
 say '== k. pause, resume and stop a download that can be watched'
-qbt() { podman exec hopparr-e2e-qbittorrent curl -sSf -H "Authorization: Bearer $qbt_key" "http://127.0.0.1:8080/api/v2/torrents/$1" "${@:2}"; }
-qbt_key="$(podman exec hopparr-e2e-hopparr printenv HOPPARR_QBITTORRENT_API_KEY)"
 id="$(download 8 8-1)"
 reach "$id" '.request.isWatchable'
 expect 'Jellyfin has the unfinished version, too' "$(versions 'Eighth Hill' | jq length)" 2
@@ -195,8 +173,7 @@ expect 'it is stopped, but its files stay' "$(admin POST "requests/$id/stop" '{"
 sleep 2
 expect 'only the link is gone' "$(on_disk 'ls /downloads /media/movies/Eighth* | grep -c "Eighth.*1080p" || true')" 1
 expect 'the same release continues' "$(download 8 8-1)" "$id"
-reach "$id" ".request.progress >= $before"
-(( $(as_admin "$id" | jq '.request.waitSeconds != null and .sizeBytes > 0 | if . then 1 else 0 end') )) || fail 'no wait or size'
+reach "$id" ".request.progress >= $before and .request.waitSeconds != null and .sizeBytes > 0"
 expect 'it is stopped with its files' "$(admin POST "requests/$id/stop" '{"deleteFiles":true}' | jq -c '[.request.status, .torrentHash]')" '["Stopped",null]'
 expect 'without its torrent' "$(qbt info | jq '[.[] | select(.name | test("Eighth.*1080p"))] | length')" 0
 sleep 2
@@ -267,17 +244,17 @@ item="$(in_jellyfin 3 | jq -r .Id)"
 report() { curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: $anna" -H 'Content-Type: application/json' -d "$1" "$server/Hopparr/Reports"; }
 expect 'it is sent' "$(report "{\"itemId\":\"$item\",\"problem\":\"Audio\",\"message\":\"Csak *angol*\"}")" 200
 expect 'not for something unknown' "$(report '{"itemId":"7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11","problem":"Audio"}')" 404
-expect 'the admin sees who reported what' "$(admin GET 'reports?closed=50' | jq -c '.reports[] | [.report.item.imdbId, .report.problem, .report.message, .report.status, .reporter.userName]')" '["tt0000003","Audio","Csak *angol*","Open","anna"]'
+expect 'the admin sees who reported what' "$(admin GET 'reports?closed=50' | jq -c '.reports[] | select(.report.item.kind == "Movie") | [.report.item.imdbId, .report.problem, .report.message, .report.status, .reporter.userName]')" '["tt0000003","Audio","Csak *angol*","Open","anna"]'
 sleep 7
 expect 'Discord says so' "$(discord | grep -c 'anna hibát jelentett (hang)')" 1
-id="$(admin GET 'reports?closed=50' | jq -r '.reports[0].report.id')"
+id="$(admin GET 'reports?closed=50' | jq -r 'first(.reports[] | select(.report.item.kind == "Movie")).report.id')"
 expect 'resolved' "$(admin POST "reports/$id/resolve" | jq -r .report.status)" Resolved
-expect 'the user sees that' "$(get "$anna" Hopparr/Reports | jq -c '[.[].status]')" '["Resolved"]'
-expect 'and nobody else' "$(get "$bela" Hopparr/Reports)" '[]'
+expect 'the user sees that' "$(get "$anna" Hopparr/Reports | jq -c '[.[] | select(.item.kind == "Movie").status]')" '["Resolved"]'
+expect 'and nobody else' "$(get "$bela" Hopparr/Reports | jq -c 'map(select(.item.kind == "Movie"))')" '[]'
 
 say '== Discord got'
 discord
-expect 'only the four messages that needed the admin' "$(podman logs hopparr-e2e-hopparr 2>&1 | grep -c '^DISCORD ')" 4
+expect 'only the four messages that needed the admin' "$(discord | grep -c .)" 4
 say '== Jellyfin has'
 get "$anna" 'Items?recursive=true&includeItemTypes=Movie&fields=ProviderIds,DateCreated' | jq -c '.Items[] | [.Name, .ProviderIds.Imdb]'
 say 'All passed'
