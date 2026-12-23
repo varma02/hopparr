@@ -186,7 +186,7 @@ before="$(episodes 'Copper Lane')"
 gaps="$(mktemp)"
 ( while true; do episodes 'Copper Lane' | jq -c 'map([.[2], .[5]])' >> "$gaps" 2> /dev/null || echo unanswered >> "$gaps"; sleep 0.3; done ) &
 watcher=$!
-trap 'kill "$watcher" 2> /dev/null; rm -f "$gaps"' EXIT
+trap 'kill "$watcher" 2> /dev/null || true; rm -f "$gaps"' EXIT
 copper="$(on_disk 'ls /media/series | grep Copper')"
 from_pack() { on_disk "find '/media/series/$copper' -type l -printf '%l\n' | grep -c '^/downloads/Copper.Lane.S01.$tags/' || true"; }
 began=$(now_ms)
