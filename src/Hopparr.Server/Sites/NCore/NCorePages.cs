@@ -23,6 +23,19 @@ internal static partial class NCorePages
         ["dvd9_hun"] = (TorrentFormat.DvdImage, true),
     };
 
+    private static readonly Dictionary<string, (TorrentFormat Format, bool IsHungarian)> SeriesCategories = new()
+    {
+        ["xvidser"] = (TorrentFormat.Sd, false),
+        ["xvidser_hun"] = (TorrentFormat.Sd, true),
+        ["hdser"] = (TorrentFormat.Hd, false),
+        ["hdser_hun"] = (TorrentFormat.Hd, true),
+        ["dvdser"] = (TorrentFormat.DvdImage, false),
+        ["dvdser_hun"] = (TorrentFormat.DvdImage, true),
+    };
+
+    /// <summary>Restricts a listing to series.</summary>
+    public static readonly string SeriesFilter = $"tipus=kivalasztottak_kozott&kivalasztott_tipus={string.Join(',', SeriesCategories.Keys)}";
+
     public static bool IsLoginPage(IDocument page) => page.Title == "nCore";
 
     /// <summary>The secret that authorises downloads. It must not reach logs or exception messages.</summary>
@@ -33,20 +46,25 @@ internal static partial class NCorePages
         page.QuerySelector($"#pager_bottom a[href*='oldal={number}&']") is not null;
 
     /// <summary>The movie torrents on a listing page; other categories are left out.</summary>
-    public static List<SiteTorrent> Movies(IDocument page)
+    public static List<SiteTorrent> Movies(IDocument page) => Torrents(page, MovieCategories);
+
+    /// <summary>The same for series.</summary>
+    public static List<SiteTorrent> Series(IDocument page) => Torrents(page, SeriesCategories);
+
+    private static List<SiteTorrent> Torrents(IDocument page, Dictionary<string, (TorrentFormat Format, bool IsHungarian)> categories)
     {
         var rows = page.QuerySelectorAll("div.box_torrent");
         if (rows.Length == 0 && page.QuerySelector("div.lista_mini_error")?.TextContent.Trim() != "Nincs találat!")
             throw new SiteLayoutException(SiteId, "neither torrents nor \"Nincs találat!\" in the listing");
 
-        var movies = new List<SiteTorrent>();
+        var torrents = new List<SiteTorrent>();
         foreach (var row in rows)
         {
             var category = Match(CategoryPattern(), Attribute(row, ".box_alap_img a", "href"));
-            if (MovieCategories.TryGetValue(category, out var kind))
-                movies.Add(Movie(row, kind.Format, kind.IsHungarian));
+            if (categories.TryGetValue(category, out var kind))
+                torrents.Add(Torrent(row, kind.Format, kind.IsHungarian));
         }
-        return movies;
+        return torrents;
     }
 
     /// <summary>The NFO or tech info as plain text; null when the torrent has none.</summary>
@@ -56,7 +74,7 @@ internal static partial class NCorePages
         return string.IsNullOrWhiteSpace(text) || text.Contains("nem tartozik NFO") ? null : text;
     }
 
-    private static SiteTorrent Movie(IElement row, TorrentFormat format, bool isHungarian)
+    private static SiteTorrent Torrent(IElement row, TorrentFormat format, bool isHungarian)
     {
         const string nameLink = "[class^=torrent_txt] > a[title]";
         var imdbLink = row.QuerySelector("a.infolink")?.GetAttribute("href") ?? "";

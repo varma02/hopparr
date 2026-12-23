@@ -5,16 +5,20 @@ public sealed class AppConfig
 {
     public required string Secret { get; init; }
     public required string TmdbKey { get; init; }
+    public required string TvdbKey { get; init; }
     public required Uri JellyfinUrl { get; init; }
     public required string JellyfinApiKey { get; init; }
     public required Uri QBittorrentUrl { get; init; }
     public required string QBittorrentApiKey { get; init; }
 
-    /// <summary>Where qBittorrent saves movies. The same path in every container.</summary>
+    /// <summary>Where qBittorrent saves movies and series. The same path in every container.</summary>
     public required string DownloadsPath { get; init; }
 
     /// <summary>The movie library's folder. The same path in every container.</summary>
     public required string LibraryPath { get; init; }
+
+    /// <summary>The series library's folder. The same path in every container.</summary>
+    public required string SeriesPath { get; init; }
 
     /// <summary>Holds the database and the nCore session.</summary>
     public required string DataPath { get; init; }
@@ -28,12 +32,14 @@ public sealed class AppConfig
         {
             Secret = Text("HOPPARR_SECRET"),
             TmdbKey = Text("HOPPARR_TMDB_KEY"),
+            TvdbKey = Text("HOPPARR_TVDB_KEY"),
             JellyfinUrl = Url("HOPPARR_JELLYFIN_URL"),
             JellyfinApiKey = Text("HOPPARR_JELLYFIN_API_KEY"),
             QBittorrentUrl = Url("HOPPARR_QBITTORRENT_URL"),
             QBittorrentApiKey = Text("HOPPARR_QBITTORRENT_API_KEY"),
             DownloadsPath = Text("HOPPARR_DOWNLOADS_PATH"),
             LibraryPath = Text("HOPPARR_LIBRARY_PATH"),
+            SeriesPath = Text("HOPPARR_SERIES_PATH"),
             DataPath = Text("HOPPARR_DATA_PATH"),
         };
         if (config.DataPath != "" && !Directory.Exists(config.DataPath))

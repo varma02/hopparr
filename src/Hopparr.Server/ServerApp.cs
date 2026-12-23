@@ -6,6 +6,7 @@ using Hopparr.Server.Jellyfin;
 using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
 using Hopparr.Server.Requests;
+using Hopparr.Server.Shows;
 using Hopparr.Server.Sites;
 using Hopparr.Server.Storage;
 using Microsoft.Extensions.Caching.Memory;
@@ -14,7 +15,7 @@ namespace Hopparr.Server;
 
 public static class ServerApp
 {
-    /// <param name="http">Carries all calls to TMDB, Jellyfin, qBittorrent and Discord.</param>
+    /// <param name="http">Carries all calls to TMDB, TVDB, Jellyfin, qBittorrent and Discord.</param>
     public static WebApplication Create(AppConfig config, ITorrentSite site, HttpMessageHandler http, TimeProvider clock)
     {
         var builder = WebApplication.CreateBuilder();
@@ -37,9 +38,11 @@ public static class ServerApp
             .AddSingleton<AccountStore>()
             .AddSingleton<AlertStore>()
             .AddSingleton(statuses)
-            .AddSingleton(s => new TmdbClient(Client("TMDB"), config.TmdbKey, s.GetRequiredService<IMemoryCache>()))
-            .AddSingleton(new JellyfinClient(Client("Jellyfin"), config.JellyfinUrl, config.JellyfinApiKey, clock))
-            .AddSingleton(new QBittorrentClient(Client("qBittorrent"), new QBittorrentSettings(config.QBittorrentUrl, config.QBittorrentApiKey)))
+            .AddSingleton(s => new TmdbClient(Client("TMDB", http), config.TmdbKey, s.GetRequiredService<IMemoryCache>()))
+            .AddSingleton(s => new TvdbClient(
+                Client("TVDB", new TvdbLogin(config.TvdbKey, http)), s.GetRequiredService<TmdbClient>(), s.GetRequiredService<IMemoryCache>()))
+            .AddSingleton(new JellyfinClient(Client("Jellyfin", http), config.JellyfinUrl, config.JellyfinApiKey, clock))
+            .AddSingleton(new QBittorrentClient(Client("qBittorrent", http), new QBittorrentSettings(config.QBittorrentUrl, config.QBittorrentApiKey)))
             .AddSingleton(s => new DiscordClient(
                 new HttpClient(http), s.GetRequiredService<AccountStore>(), s.GetRequiredService<AlertStore>(), clock))
             .AddSingleton(new LibraryFolder(config.LibraryPath))
@@ -47,7 +50,9 @@ public static class ServerApp
             .AddSingleton<LibraryMonitor>()
             .AddSingleton<LibraryService>()
             .AddSingleton<SiteMonitor>()
+            .AddSingleton<TechInfoReader>()
             .AddSingleton<ReleaseSearch>()
+            .AddSingleton<SeriesReleaseSearch>()
             .AddSingleton<RequestWorkflow>()
             .AddSingleton<RequestService>()
             .AddSingleton<RequestViews>()
@@ -72,7 +77,8 @@ public static class ServerApp
         return app;
 
         // Not from IHttpClientFactory: its logging would write addresses, and TMDB's and Discord's contain secrets.
-        HttpClient Client(string service) => new(new ServiceMonitor(service, statuses, alertText, clock, http)) { Timeout = TimeSpan.FromSeconds(30) };
+        HttpClient Client(string service, HttpMessageHandler handler) =>
+            new(new ServiceMonitor(service, statuses, alertText, clock, handler)) { Timeout = TimeSpan.FromSeconds(30) };
     }
 
     public static HttpMessageHandler CreateHttpHandler() => new SocketsHttpHandler

@@ -14,6 +14,7 @@ It has two parts:
   - **Jellyfin API key:** Dashboard > API Keys
   - **qBittorrent API key:** Options > WebUI
   - **TMDB API key:** the short "API Key" from [your TMDB settings](https://www.themoviedb.org/settings/api), not the "Read Access Token"
+  - **TVDB API key:** [sign up for the API](https://thetvdb.com/api-information/signup) for a personal project, and copy the v4 key. A key that also needs a subscriber's PIN does not work.
   - **Discord webhook:** Channel settings > Integrations > Webhooks. Everything that needs an admin is posted there.
 
 ## The same paths everywhere
@@ -69,6 +70,9 @@ Every text is in `translations/`, one file per language: `user` is what everybod
 3. Build the plugin and the container image again.
 
 Users get the language they chose in Jellyfin, and English if it has no file here. The language of the Discord messages is chosen in the admin panel. Movie titles and descriptions exist only in Hungarian and English.
+
+## Where the metadata comes from
+Series metadata is provided by [TheTVDB](https://thetvdb.com). Please consider adding missing information or [subscribing](https://thetvdb.com/subscribe). Movie metadata, and Hungarian texts of series that TheTVDB lacks, come from [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Your data
 The `/data` volume holds the database, with your settings, nCore password and webhook, and the nCore session. Only Hopparr's own user can read these files. Keep backups of it private.

@@ -24,6 +24,10 @@ public enum Quality
 [JsonConverter(typeof(JsonStringEnumConverter<RejectionReason>))]
 public enum RejectionReason
 {
-    WrongMovie, ExtrasOnly, QualityUnknown, QualityNotAllowed, TooSmall, TooLarge, TooFewSeeders, BlockedWord,
+    /// <summary>Or another series.</summary>
+    WrongMovie,
+    /// <summary>Has nothing of the season, or its name does not tell what it has.</summary>
+    WrongSeason,
+    ExtrasOnly, QualityUnknown, QualityNotAllowed, TooSmall, TooLarge, TooFewSeeders, BlockedWord,
     LanguageNotAccepted,
 }

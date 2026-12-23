@@ -8,10 +8,15 @@ using Xunit;
 
 namespace Hopparr.Tests;
 
-/// <summary>TMDB, Jellyfin, qBittorrent and Discord behind one HTTP handler.</summary>
+/// <summary>TMDB, TVDB, Jellyfin, qBittorrent and Discord behind one HTTP handler.</summary>
 public sealed partial class FakeServices : HttpMessageHandler
 {
     private readonly Dictionary<int, string> movies = [];
+
+    public FakeTvdb Tvdb { get; } = new();
+
+    /// <summary>What TMDB knows of series in Hungarian: title and overview by IMDb ID.</summary>
+    public Dictionary<string, (string Title, string Overview)> HungarianTexts { get; } = [];
 
     /// <summary>The hosts that were called.</summary>
     public ConcurrentQueue<string> Calls { get; } = [];
@@ -92,6 +97,7 @@ public sealed partial class FakeServices : HttpMessageHandler
         return uri.Host switch
         {
             "api.themoviedb.org" => Tmdb(uri),
+            "api4.thetvdb.com" => Tvdb.Answer(request, body),
             "jellyfin" => Jellyfin(request),
             "qbittorrent" => await QBittorrentAsync(uri, body),
             "discord.com" => Discord(body),
@@ -104,7 +110,11 @@ public sealed partial class FakeServices : HttpMessageHandler
         if (uri.AbsolutePath.StartsWith("/3/find/"))
         {
             Assert.Contains("external_source=imdb_id", uri.Query);
-            return Json(new { movie_results = movies.Keys.Where(id => ImdbId(id) == uri.Segments[^1]).Select(id => new { id }) });
+            return Json(new
+            {
+                movie_results = movies.Keys.Where(id => ImdbId(id) == uri.Segments[^1]).Select(id => new { id }),
+                tv_results = HungarianTexts.Where(t => t.Key == uri.Segments[^1]).Select(t => new { name = t.Value.Title, overview = t.Value.Overview }),
+            });
         }
         if (uri.AbsolutePath == "/3/search/movie")
             return Text($$"""{"results": [{{string.Join(',', movies.Values)}}]}""");

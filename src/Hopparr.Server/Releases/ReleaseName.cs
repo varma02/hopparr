@@ -49,19 +49,18 @@ public sealed partial record ReleaseName(
         ("de", Tag("german(?! ?sub)")),
     ];
 
-    public static ReleaseName Parse(string name)
-    {
-        var tags = TagsOf(Normalize(name));
-        return new ReleaseName(
-            tags,
-            Sources.FirstOrDefault(s => s.Pattern.IsMatch(tags)).Source,
-            ResolutionIn(tags),
-            Audio.Where(a => a.Pattern.IsMatch(tags)).Select(a => a.Language).ToHashSet(),
-            HungarianSubtitles().IsMatch(tags) ? new HashSet<string> { "hu" } : [],
-            DualLanguage().IsMatch(tags),
-            Proper().IsMatch(tags),
-            Extras().IsMatch(tags));
-    }
+    public static ReleaseName Parse(string name) => FromTags(TagsOf(Normalize(name)));
+
+    /// <param name="tags">Normalized, without the title.</param>
+    public static ReleaseName FromTags(string tags) => new(
+        tags,
+        Sources.FirstOrDefault(s => s.Pattern.IsMatch(tags)).Source,
+        ResolutionIn(tags),
+        Audio.Where(a => a.Pattern.IsMatch(tags)).Select(a => a.Language).ToHashSet(),
+        HungarianSubtitles().IsMatch(tags) ? new HashSet<string> { "hu" } : [],
+        DualLanguage().IsMatch(tags),
+        Proper().IsMatch(tags),
+        Extras().IsMatch(tags));
 
     /// <summary>Makes titles, names and words comparable: "Élősködők" and "Eloskodok" become equal.</summary>
     public static string Normalize(string text)
