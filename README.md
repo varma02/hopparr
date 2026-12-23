@@ -38,12 +38,12 @@ Hopparr checks this when it starts and before each import, and reports a problem
 2. Run `./build-plugin.sh`, and copy the folder it makes in `artifacts/` into the `plugins` folder of Jellyfin's config folder.
 3. Restart Jellyfin.
 4. Open Dashboard > Plugins > Hopparr. Enter `http://hopparr:8080` and the `HOPPARR_SECRET` from `hopparr.env`, test the connection, and save.
-5. In Hopparr's admin panel, enter your nCore user name and password and the Discord webhook, then log in to nCore with a 2FA code if your account uses one.
+5. In Hopparr's admin panel, open Settings. Log in to nCore with your user name, password and, if your account uses one, a 2FA code. Then save the Discord webhook.
 
 If your movie library is still empty, the first movie takes about two minutes longer to appear. Jellyfin ignores a library folder that was empty until its next full scan, which Hopparr then starts.
 
 ## Watching while it downloads
-Users can start watching a movie when 30% of it is downloaded. You can change the percentage in the panel under Settings > Watching while downloading, or leave it empty to wait for the whole movie. Users see a warning when the download is slower than the movie plays.
+Users can start watching a movie when 30% of it is downloaded. You can change the percentage in the panel under Settings > Watching while downloading, or leave it empty to wait for the whole movie. Until then, users see in about how long they can watch it. After that, they see a warning when the download is slower than the movie plays.
 
 For this, Jellyfin's options "Throttle Transcodes" and "Delete segments" (Dashboard > Playback > Transcoding) should be on. Both are off in a new Jellyfin. The same card in the panel tells you when they are off, and can turn them on.
 
