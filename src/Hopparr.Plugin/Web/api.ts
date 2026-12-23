@@ -22,7 +22,7 @@ export interface RequestView {
     isPaused: boolean;
     /** Only while downloading: Jellyfin has the movie already, and its beginning can be played. */
     isWatchable: boolean;
-    /** How much longer to wait, so that playing it doesn't catch up with the download; null when nobody can tell. */
+    /** Only while downloading: how much longer to wait, so that playing it doesn't catch up with the download; null when nobody can tell. */
     waitSeconds: number | null;
 }
 

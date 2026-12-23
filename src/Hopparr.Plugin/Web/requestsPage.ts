@@ -1,6 +1,5 @@
 import { findInLibrary, getMovie, type RequestView } from './api';
-import { card } from './card';
-import { element, progressBar } from './dom';
+import { element, poster, progressBar } from './dom';
 import { openMovieDialog, showItem } from './movieDialog';
 import { keepUpdated, own, refreshRequests } from './requests';
 import { isPlayable, requestStatus } from './requestStatus';
@@ -12,13 +11,13 @@ export const REQUESTS_ROUTE = '#/hopparr';
 export function showRequestsPage(fallbackPage: HTMLElement) {
     fallbackPage.dataset.title = text('myRequests');
     fallbackPage.classList.add('hopparrPage');
-    const list = element('div', 'itemsContainer vertical-wrap');
+    const list = element('div', 'itemsContainer vertical-list');
     fallbackPage.append(element('div', 'hopparrRequests padded-left padded-right padded-bottom-page',
         element('h1', '', text('myRequests')),
         list));
 
-    // Cards stay while the list is the same, so that posters don't reload and clicks are not swallowed.
-    const cards = new Map<string, HTMLElement>();
+    // Rows stay while the list is the same, so that posters don't reload and clicks are not swallowed.
+    const rows = new Map<string, HTMLElement>();
     let shown: string | undefined;
     const draw = () => {
         const now = own?.map(request => request.id).join() ?? 'unavailable';
@@ -28,8 +27,8 @@ export function showRequestsPage(fallbackPage: HTMLElement) {
         else if (own.length === 0) list.replaceChildren(element('p', '', text('noRequests')));
         else {
             list.replaceChildren(...own.map(request => {
-                if (!cards.has(request.id)) cards.set(request.id, requestCard(request));
-                return cards.get(request.id)!;
+                if (!rows.has(request.id)) rows.set(request.id, requestRow(request));
+                return rows.get(request.id)!;
             }));
         }
     };
@@ -37,16 +36,21 @@ export function showRequestsPage(fallbackPage: HTMLElement) {
     void refreshRequests().then(() => keepUpdated(list, draw));
 }
 
-function requestCard(first: RequestView) {
+function requestRow(first: RequestView) {
     let request = first;
-    const status = element('div', 'cardText cardTextCentered hopparrStatus');
-    const footer = element('div', '');
+    const status = element('div', '');
     keepUpdated(status, () => {
         request = own?.find(r => r.id === first.id) ?? request;
-        status.replaceChildren(...requestStatus(request));
-        footer.replaceChildren(...request.status === 'Downloading' ? [progressBar(request.progress ?? 0)] : []);
+        status.replaceChildren(
+            ...requestStatus(request),
+            ...request.status === 'Downloading' ? [progressBar(request.progress ?? 0)] : []);
     });
-    return card({ title: request.title, subtitle: `${request.year}`, posterUrl: request.posterUrl, onOpen: () => void openRequest(request), footer, status });
+    const row = element('button', 'listItem listItem-border listItem-button hopparrRow',
+        element('div', 'listItemImage', poster(request.posterUrl)),
+        element('div', 'listItemBody', element('div', 'hopparrRowTitle', `${request.title} (${request.year})`), status));
+    row.type = 'button';
+    row.addEventListener('click', () => void openRequest(request));
+    return row;
 }
 
 /** A movie that can be watched opens as Jellyfin opens it. Everything else, also one deleted since, opens our dialog. */

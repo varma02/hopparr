@@ -1,7 +1,7 @@
 import { getDownloads, type RequestView } from './api';
 import { element, progressBar } from './dom';
 import { watchWarning } from './requestStatus';
-import { fill, language, text } from './texts';
+import { fill, language, percent, text } from './texts';
 
 const POLL = 5_000;
 let latest = 0;
@@ -32,9 +32,8 @@ export async function showDownloadNotice(page: HTMLElement) {
 
 function content(download: RequestView) {
     const progress = download.progress ?? 0;
-    const percent = new Intl.NumberFormat(language(), { style: 'percent' }).format(progress);
     return [
-        element('div', '', `${fill(text('stillDownloading'), { percent })}${download.isPaused ? ` · ${text('paused')}` : ''}`),
+        element('div', '', `${fill(text('stillDownloading'), { percent: percent(progress) })}${download.isPaused ? ` · ${text('paused')}` : ''}`),
         progressBar(progress),
         ...watchWarning(download),
     ];
