@@ -1,6 +1,6 @@
 import { createReport, findInLibrary, getReports, type ReportedItem, type ReportProblem, type ReportView } from './api';
 import { button, closeButton, element, poster } from './dom';
-import { showItem } from './movieDialog';
+import { showItem } from './mediaDialog';
 import { text } from './texts';
 
 const REPORTABLE = ['Movie', 'Series', 'Season', 'Episode'];

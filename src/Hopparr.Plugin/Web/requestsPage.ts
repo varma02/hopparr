@@ -1,9 +1,13 @@
-import { findInLibrary, getMovie, type RequestView } from './api';
-import { element, poster, progressBar } from './dom';
-import { openMovieDialog, showItem } from './movieDialog';
+import { findInLibrary, findSeriesInLibrary, getMovie, type RequestView, type SeasonRequestView } from './api';
+import { element, poster, type PosterIcon, progressBar } from './dom';
+import { showItem } from './mediaDialog';
+import { openMovieDialog } from './movieDialog';
 import { reportsSection } from './reports';
-import { keepUpdated, own, refreshRequests } from './requests';
+import { keepUpdated, own, ownSeasons, refreshRequests } from './requests';
 import { isPlayable, requestStatus } from './requestStatus';
+import { seasonStatus } from './seasonStatus';
+import { seasonTitle } from './seasonTitle';
+import { openSeries } from './seriesDialog';
 import { language, text } from './texts';
 
 export const REQUESTS_ROUTE = '#/hopparr';
@@ -23,17 +27,18 @@ export function showRequestsPage(fallbackPage: HTMLElement) {
     const rows = new Map<string, HTMLElement>();
     let shown: string | undefined;
     const draw = () => {
-        const now = own?.map(request => request.id).join() ?? 'unavailable';
+        const requests = [...own ?? [], ...ownSeasons ?? []].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        const isComplete = own !== undefined && ownSeasons !== undefined;
+        const now = `${isComplete} ${requests.map(request => request.id)}`;
         if (now === shown) return;
         shown = now;
-        if (!own) list.replaceChildren(element('p', 'hopparrNote secondary', text('unavailable')));
-        else if (own.length === 0) list.replaceChildren(element('p', '', text('noRequests')));
-        else {
-            list.replaceChildren(...own.map(request => {
-                if (!rows.has(request.id)) rows.set(request.id, requestRow(request));
-                return rows.get(request.id)!;
-            }));
+        for (const request of requests) {
+            if (!rows.has(request.id)) rows.set(request.id, 'season' in request ? seasonRow(request) : movieRow(request));
         }
+        list.replaceChildren(
+            ...isComplete ? [] : [element('p', 'hopparrNote secondary', text('unavailable'))],
+            ...requests.map(request => rows.get(request.id)!));
+        if (isComplete && requests.length === 0) list.replaceChildren(element('p', '', text('noRequests')));
     };
     // Drawn only after the first answer: until then the list may belong to whoever was logged in before.
     void refreshRequests().then(() => keepUpdated(list, draw));
@@ -41,20 +46,41 @@ export function showRequestsPage(fallbackPage: HTMLElement) {
     void reportsSection().then(section => reports.replaceChildren(...section), () => {});
 }
 
-function requestRow(first: RequestView) {
+const movieRow = (first: RequestView) => requestRow(first, () => own, {
+    title: `${first.title} (${first.year})`,
+    icon: 'movie',
+    describe: requestStatus,
+    onOpen: openRequest,
+});
+
+const seasonRow = (first: SeasonRequestView) => requestRow(first, () => ownSeasons, {
+    title: seasonTitle(first),
+    icon: 'tv',
+    describe: seasonStatus,
+    onOpen: openSeasonRequest,
+});
+
+interface RowContent<T> {
+    title: string;
+    icon: PosterIcon;
+    describe: (request: T) => HTMLElement[];
+    onOpen: (request: T) => Promise<void>;
+}
+
+function requestRow<T extends RequestView | SeasonRequestView>(first: T, all: () => T[] | undefined, { title, icon, describe, onOpen }: RowContent<T>) {
     let request = first;
     const status = element('div', '');
     keepUpdated(status, () => {
-        request = own?.find(r => r.id === first.id) ?? request;
+        request = all()?.find(r => r.id === first.id) ?? request;
         status.replaceChildren(
-            ...requestStatus(request),
+            ...describe(request),
             ...request.status === 'Downloading' ? [progressBar(request.progress ?? 0)] : []);
     });
     const row = element('button', 'listItem listItem-border listItem-button hopparrRow',
-        element('div', 'listItemImage', poster(request.posterUrl)),
-        element('div', 'listItemBody', element('div', 'hopparrRowTitle', `${request.title} (${request.year})`), status));
+        element('div', 'listItemImage', poster(request.posterUrl, icon)),
+        element('div', 'listItemBody', element('div', 'hopparrRowTitle', title), status));
     row.type = 'button';
-    row.addEventListener('click', () => void openRequest(request));
+    row.addEventListener('click', () => void onOpen(request));
     return row;
 }
 
@@ -75,4 +101,14 @@ async function openRequest(request: RequestView) {
     } finally {
         Dashboard.hideLoadingMsg();
     }
+}
+
+/** A series of which something is there opens as Jellyfin opens it, everything else in our dialog. */
+async function openSeasonRequest(request: SeasonRequestView) {
+    Dashboard.showLoadingMsg();
+    const [itemId] = request.inLibrary > 0 ? await findSeriesInLibrary(request).catch(() => []) : [];
+    if (itemId) {
+        Dashboard.hideLoadingMsg();
+        showItem(itemId);
+    } else await openSeries(request.tvdbId);
 }

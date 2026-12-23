@@ -24,12 +24,15 @@ export function closeButton(onClick: () => void) {
     return created;
 }
 
-export function poster(url: string | null): HTMLElement {
-    if (!url) return element('span', 'cardImageIcon material-icons movie');
+/** Names of Jellyfin's icons for what has no picture. */
+export type PosterIcon = 'movie' | 'tv';
+
+export function poster(url: string | null, icon: PosterIcon = 'movie'): HTMLElement {
+    if (!url) return element('span', `cardImageIcon material-icons ${icon}`);
     const image = element('img', 'hopparrPoster');
     image.src = url;
     image.alt = '';
-    image.addEventListener('error', () => image.replaceWith(poster(null)));
+    image.addEventListener('error', () => image.replaceWith(poster(null, icon)));
     return image;
 }
 

@@ -7,8 +7,8 @@
 #searchPage > .hopparrSearch { order: 2; padding-bottom: 5em; }
 /* After a dialog closes, Jellyfin's "no results" would show up next to the one KefinTweaks replaces it with. */
 #searchPage:has(> .kefin-noItemsMessage) > .noItemsMessage:not(.kefin-noItemsMessage) { display: none; }
-/* The library has no match, but there may be, or are, movies to request. */
-#searchPage:has(> .hopparrSearch > :is(.hopparrLoading, .itemsContainer)) > .noItemsMessage { display: none; }
+/* The library has no match, but there may be, or are, some to request. */
+#searchPage:has(> .hopparrSearch :is(.hopparrLoading, .itemsContainer)) > .noItemsMessage { display: none; }
 .hopparrNote { font-size: 0.9em; }
 
 .hopparrPoster { width: 100%; height: 100%; object-fit: cover; }
@@ -26,11 +26,12 @@
 .hopparrSpinner { width: 1.4em; height: 1.4em; border: 0.2em solid; border-right-color: transparent; border-radius: 50%; animation: hopparrSpin 1s linear infinite; }
 @keyframes hopparrSpin { to { transform: rotate(360deg); } }
 
-.hopparrDialog { width: 40em; max-width: calc(100vw - 2em); }
+.hopparrDialog { width: 40em; max-width: calc(100vw - 2em); max-height: calc(100dvh - 2em); }
 .hopparrDialogContent { display: flex; gap: 1.5em; padding: 1.5em; }
 .hopparrDialogPoster { display: flex; align-items: center; justify-content: center; flex: 0 0 30%; align-self: flex-start; aspect-ratio: 2 / 3; }
 .hopparrDialogText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.hopparrDialogClose { position: absolute; z-index: 1; top: 0.5em; inset-inline-end: 0.5em; }
+/* Stays in the corner while the rest scrolls, and takes no room. */
+.hopparrDialogClose { position: sticky; z-index: 1; top: 0.5em; float: inline-end; margin: 0.5em 0.5em -5em; background-color: inherit; }
 .hopparrDialogText h2 { margin-top: 0; padding-inline-end: 1.5em; }
 .hopparrLinks { display: flex; gap: 1em; margin-top: 0.5em; }
 .hopparrLinks > a { margin: 0; padding: 0; }
@@ -50,6 +51,10 @@
 .hopparrRow > .listItemBody { gap: 0.2em; }
 .hopparrRowTitle { font-size: 1.1em; font-weight: 600; }
 .hopparrRow .secondary { font-size: 0.9em; }
+/* Jellyfin loads the looks of its progress bars only with the pages that have some. */
+:where(.itemProgressBar) { position: relative; height: 0.28em; background: rgba(51, 51, 51, 0.8); }
+:where(.itemProgressBarForeground) { position: absolute; top: 0; bottom: 0; inset-inline-start: 0; background: var(--jf-palette-primary-main); }
+.hopparrDetail { display: inline-block; }
 .hopparrRow .itemProgressBar { max-width: 30em; margin-top: 0.5em; }
 
 .hopparrPage > :not(.hopparrRequests) { display: none; }
@@ -67,3 +72,23 @@
 .hopparrSelect { position: relative; }
 .hopparrSelect > .material-icons { position: absolute; top: 50%; inset-inline-end: 0.3em; transform: translateY(-50%); pointer-events: none; }
 .hopparrReportForm textarea { resize: vertical; font: inherit; }
+
+.hopparrKind { margin: 0 0 0.5em; font-size: 1.1em; font-weight: inherit; }
+
+.hopparrSeasons { padding: 0 1.5em; }
+.hopparrSeason { display: flex; align-items: center; justify-content: space-between; gap: 1em; min-height: 1.83em; padding: 0.6em 0; border-top: 1px solid var(--jf-palette-divider); }
+.hopparrSeason:has(input:enabled) { cursor: pointer; }
+.hopparrSeasonState { font-size: 0.9em; color: var(--jf-palette-text-secondary); }
+/* Like Jellyfin's own, which loads the looks of its checkboxes only with the pages that have some. */
+.hopparrSeason > input { appearance: none; flex: none; display: flex; align-items: center; justify-content: center; width: 1.83em; height: 1.83em; margin: 0; border: 0.14em solid; border-radius: 0.14em; font: inherit; color: inherit; cursor: inherit; }
+.hopparrSeason > input[hidden] { display: none; }
+.hopparrSeason > input:disabled { opacity: 0.5; }
+.hopparrSeason > input:is(:checked, :indeterminate) { border-color: var(--jf-palette-primary-main); background: var(--jf-palette-primary-main); color: #fff; }
+.hopparrSeason > input:is(:checked, :indeterminate)::before { content: "\e5ca"; font: 1.6em/1 "Material Icons"; }
+.hopparrSeason > input:indeterminate::before { content: "\e15b"; }
+.hopparrSeason > input:focus-visible { outline: 0.14em solid var(--jf-palette-primary-main); outline-offset: 0.14em; }
+/* Stays in view below a long list. */
+.hopparrSeasonsAction { position: sticky; bottom: 0; justify-content: space-between; min-height: 3em; padding: 1em 1.5em; background: inherit; }
+.hopparrSeasonsAction .hopparrLoading { flex-direction: row; }
+.hopparrSeasonsAction .raised:disabled { opacity: 0.5; }
+.hopparrCredit { margin-inline-start: auto; font-size: 0.8em; color: var(--jf-palette-text-secondary); }

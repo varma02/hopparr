@@ -62,6 +62,24 @@ public sealed class HopparrController(
     [HttpGet("Downloads")]
     public Task<IActionResult> Downloads() => Forward("downloads");
 
+    [HttpGet("Series")]
+    public Task<IActionResult> SearchSeries() => Forward("series");
+
+    [HttpGet("Series/{tvdbId:int}")]
+    public Task<IActionResult> GetSeries(int tvdbId) => Forward($"series/{tvdbId}");
+
+    [HttpPost("Series/{tvdbId:int}/Requests")]
+    public Task<IActionResult> RequestSeasons(int tvdbId) => Forward($"series/{tvdbId}/requests");
+
+    [HttpGet("Series/Requests")]
+    public Task<IActionResult> SeasonRequests() => Forward("series/requests");
+
+    [HttpGet("Series/Requests/{id:guid}")]
+    public Task<IActionResult> GetSeasonRequest(Guid id) => Forward($"series/requests/{id}");
+
+    [HttpGet("Series/Downloads")]
+    public Task<IActionResult> EpisodeDownloads() => Forward("series/downloads");
+
     [HttpGet("Reports")]
     public Task<IActionResult> Reports() => Forward("reports");
 
@@ -88,12 +106,18 @@ public sealed class HopparrController(
 
     /// <summary>The library's items for a movie, as far as this user may see them. Jellyfin's own API can't search by these IDs.</summary>
     [HttpGet("Library/{tmdbId:int}")]
-    public async Task<IEnumerable<Guid>> FindInLibrary(int tmdbId, string? imdbId)
+    public Task<IEnumerable<Guid>> FindInLibrary(int tmdbId, string? imdbId) => FindInLibrary(BaseItemKind.Movie, Provider.Tmdb, tmdbId, imdbId);
+
+    /// <summary>The same for a series.</summary>
+    [HttpGet("Library/Series/{tvdbId:int}")]
+    public Task<IEnumerable<Guid>> FindSeriesInLibrary(int tvdbId, string? imdbId) => FindInLibrary(BaseItemKind.Series, Provider.Tvdb, tvdbId, imdbId);
+
+    private async Task<IEnumerable<Guid>> FindInLibrary(BaseItemKind kind, Provider provider, int id, string? imdbId)
     {
-        var ids = new Dictionary<string, string> { [nameof(Provider.Tmdb)] = $"{tmdbId}" };
+        var ids = new Dictionary<string, string> { [$"{provider}"] = $"{id}" };
         if (imdbId is not null) ids[nameof(Provider.Imdb)] = imdbId;
         return libraryManager
-            .GetItemList(new InternalItemsQuery(await GetCaller()) { IncludeItemTypes = [BaseItemKind.Movie], HasAnyProviderId = ids, Recursive = true })
+            .GetItemList(new InternalItemsQuery(await GetCaller()) { IncludeItemTypes = [kind], HasAnyProviderId = ids, Recursive = true })
             .Select(item => item.Id);
     }
 

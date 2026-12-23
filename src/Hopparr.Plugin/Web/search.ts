@@ -1,18 +1,25 @@
-import { type MovieResult, searchMovies } from './api';
+import { type MovieResult, searchMovies, searchSeries, type SeriesResult } from './api';
 import { card } from './card';
-import { element } from './dom';
+import { button, element } from './dom';
 import { openMovieDialog, subtitle } from './movieDialog';
 import { refreshRequests } from './requests';
 import { briefStatus, requestAction, spinner } from './requestStatus';
+import { openSeries } from './seriesDialog';
 import { language, text } from './texts';
 
 /** The same delay as Jellyfin's own search. */
 const DEBOUNCE = 500;
 
+/** Listed separately, as Jellyfin lists its own results. */
+const KINDS = [
+    { title: 'movies', library: 'movies', find: async (query: string) => (await searchMovies(query, language())).map(movieCard) },
+    { title: 'series', library: 'tvshows', find: async (query: string) => (await searchSeries(query, language())).map(seriesCard) },
+] as const;
+
 let section: HTMLElement | undefined;
 let timer: number | undefined;
-/** The query whose results are shown; undefined when the last search failed. */
-let shownQuery: string | undefined;
+/** The address of the search whose results are shown; undefined when a part of it failed. */
+let shown: string | undefined;
 
 export function showSearchSection(searchPage: HTMLElement) {
     section = element('div', 'hopparrSearch');
@@ -26,45 +33,64 @@ export function searchIfChanged() {
     if (!section?.isConnected) return;
     clearTimeout(timer);
     timer = window.setTimeout(() => {
-        if (currentQuery() !== shownQuery) void search();
+        if (currentSearch().address !== shown) void search();
     }, DEBOUNCE);
 }
 
 /** The search page keeps its query and library filter in the URL. */
-function currentQuery() {
+function currentSearch() {
     const parameters = new URLSearchParams(location.hash.split('?')[1]);
-    const library = parameters.get('collectionType') ?? 'movies';
-    return library === 'movies' ? (parameters.get('query') ?? '').trim() : '';
+    const query = (parameters.get('query') ?? '').trim();
+    const library = parameters.get('collectionType');
+    return { address: `${library}?${query}`, query, kinds: query ? KINDS.filter(kind => !library || library === kind.library) : [] };
 }
 
 async function search() {
-    const target = section!;
-    const query = currentQuery();
-    if (!query) {
-        shownQuery = query;
-        target.replaceChildren();
+    const { address, query, kinds } = currentSearch();
+    if (kinds.length === 0) {
+        shown = address;
+        section!.replaceChildren();
         return;
     }
-    target.replaceChildren(spinner('searching'));
-    const movies = await searchMovies(query, language()).catch(() => undefined);
-    if (query !== currentQuery()) return;
-    shownQuery = movies ? query : undefined;
-    target.replaceChildren(...movies ? results(movies) : [
-        element('p', 'hopparrNote secondary padded-left padded-right', text('unavailable')),
-    ]);
-}
-
-function results(movies: MovieResult[]) {
-    if (movies.length === 0) return [];
-    return [
-        element('h2', 'sectionTitle sectionTitle-cards padded-left padded-right', text('notInLibrary')),
-        element('div', 'itemsContainer vertical-wrap padded-left padded-right', ...movies.map(movieCard)),
-    ];
+    const heading = element('h2', 'sectionTitle sectionTitle-cards padded-left padded-right hide', text('notInLibrary'));
+    const lists = kinds.map(() => element('div', ''));
+    const outcome = element('div', '', spinner('searching'));
+    // A newer search replaces all of this, and what this one still finds is not seen.
+    section!.replaceChildren(heading, ...lists, outcome);
+    const answers = await Promise.all(kinds.map(async ({ title, find }, i) => {
+        const cards = await find(query).catch(() => undefined);
+        if (cards?.length) {
+            heading.classList.remove('hide');
+            lists[i]!.append(
+                element('h3', 'hopparrKind secondary padded-left padded-right', text(title)),
+                element('div', 'itemsContainer vertical-wrap padded-left padded-right', ...cards));
+        }
+        return cards;
+    }));
+    const failures = answers.filter(cards => !cards).length;
+    outcome.replaceChildren(...failures ? [
+        element('p', 'hopparrNote secondary padded-left padded-right', text(failures === kinds.length ? 'unavailable' : 'partlySearched')),
+    ] : []);
+    if (address === currentSearch().address) shown = failures ? undefined : address;
 }
 
 function movieCard(movie: MovieResult) {
     const onOpen = () => openMovieDialog(movie);
     const { status, choice } = requestAction(movie, briefStatus, onOpen);
     status.classList.add('cardText', 'cardTextCentered');
-    return card({ title: movie.title, subtitle: subtitle(movie), posterUrl: movie.posterUrl, onOpen, overlay: choice, status });
+    return card({ title: movie.title, subtitle: subtitle(movie), posterUrl: movie.posterUrl, icon: 'movie', onOpen, overlay: choice, status });
+}
+
+/** Its button opens the dialog too: that is where the seasons are chosen. */
+function seriesCard(series: SeriesResult) {
+    const onOpen = () => void openSeries(series.tvdbId);
+    return card({
+        title: series.title,
+        subtitle: subtitle(series),
+        posterUrl: series.posterUrl,
+        icon: 'tv',
+        onOpen,
+        overlay: element('div', 'hopparrChoice', button('button-submit', text('request'), onOpen)),
+        status: element('div', 'hopparrStatus cardText cardTextCentered', series.isInLibrary ? text('partlyInLibrary') : ''),
+    });
 }
