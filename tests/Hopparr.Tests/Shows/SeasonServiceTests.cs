@@ -242,7 +242,7 @@ public sealed class SeasonServiceTests : SeasonScenario
         Server.AddFile(foreign, "Mixed/first part.mkv");
         Server.AddFile(foreign, "Mixed/S01E02.mkv");
         Server.AddFile(foreign, "Mixed/other.mkv");
-        foreign.Unwanted.Add("Mixed/other.mkv");
+        foreign.Priorities["Mixed/other.mkv"] = 0;
         foreign.State = "stoppedUP";
         Assert.Equal(
             [("Mixed/S01E02.mkv", 1, 2), ("Mixed/first part.mkv", null, null), ("Mixed/other.mkv", null, null)],
@@ -261,6 +261,7 @@ public sealed class SeasonServiceTests : SeasonScenario
         await ImportAsync(new EpisodeFileChoice("Mixed/other.mkv", 2));
         await PassAsync(3);
         Assert.Empty(foreign.Unwanted);
+        Assert.Equal((1, 6), (foreign.PriorityOf("Mixed/first part.mkv"), foreign.PriorityOf("Mixed/other.mkv"))); // The first one is complete.
         Assert.Equal(["S01E01 Mixed", "S01E02 Mixed", "S01E03 Mixed"], Links());
         Assert.Equal(SeasonStatus.Ready, Find(request).Status);
 

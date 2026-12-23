@@ -111,6 +111,60 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         Assert.Equal([SeasonStatus.Ready, SeasonStatus.Ready, SeasonStatus.Airing], requests.Select(r => Find(r).Status));
     }
 
+    [Fact]
+    public async Task The_first_two_episodes_of_each_season_come_first()
+    {
+        AddPack("three", 1, 3, episodes: 4);
+        // Two episodes in a file are one video, and samples are none.
+        Server.Services.Contents["three"] =
+        [
+            .. Server.Services.Contents["three"].Where(f => f.Name != FileOf("three", 1, 1) && f.Name != FileOf("three", 1, 2)),
+            ("three/S01/the.show.s01e01-e02.mkv", 200), ("three/S01/Sample/sample-the.show.s01e01.mkv", 1),
+        ];
+
+        await RequestAsync([1, 2]);
+        string[] both =
+        [
+            "S01/Sample/sample-the.show.s01e01.mkv 1", "S01/the.show.s01e01-e02.mkv 7", "S01/the.show.s01e03.mkv 6", "S01/the.show.s01e04.mkv 1",
+            "S02/the.show.s02e01.mkv 7", "S02/the.show.s02e02.mkv 6", "S02/the.show.s02e03.mkv 1", "S02/the.show.s02e04.mkv 1",
+        ];
+        Assert.Equal(both, Priorities("three", 1, 2));
+        Assert.All(Priorities("three", 3), f => Assert.EndsWith(" 0", f));
+
+        // What an admin changes in qBittorrent stays, also when another season is added.
+        Torrent("three").Priorities[FileOf("three", 2, 4)] = 7;
+        await PassAsync();
+        await RequestAsync(3);
+        both[^1] = "S02/the.show.s02e04.mkv 7";
+        Assert.Equal(both, Priorities("three", 1, 2));
+        Assert.Equal(
+            ["S03/the.show.s03e01.mkv 7", "S03/the.show.s03e02.mkv 6", "S03/the.show.s03e03.mkv 1", "S03/the.show.s03e04.mkv 1"], Priorities("three", 3));
+    }
+
+    [Fact]
+    public async Task A_single_video_is_downloaded_from_its_beginning_on()
+    {
+        AddEpisode("e1", 3, 1);
+
+        await RequestAsync(3);
+
+        Assert.Equal(["S03/the.show.s03e01.mkv 1"], Priorities("e1", 3));
+    }
+
+    [Fact]
+    public async Task Episodes_of_a_torrent_that_runs_already_are_put_in_order_without_a_stop()
+    {
+        AddPack("pack", 1, 1);
+        var running = new FakeTorrent(FakeServices.HashOf("pack"), Server.Folders.Downloads);
+        running.Files.AddRange(Server.Services.Contents["pack"].Select(f => (f.Name, f.Megabytes * 1_000_000L, 0.1)));
+        Server.Services.Torrents.Add(running);
+
+        await RequestAsync(1);
+
+        Assert.Equal(["S01/the.show.s01e01.mkv 7", "S01/the.show.s01e02.mkv 6", "S01/the.show.s01e03.mkv 1"], Priorities("pack", 1));
+        Assert.Equal(0, running.Stops);
+    }
+
     [Theory]
     [InlineData(1, 2)]
     [InlineData(2, 1)]
@@ -315,7 +369,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         {
             Downloads = [Find(request).Downloads[0] with { Hash = null, IsStarted = false }], NextStepAt = Server.Clock.GetUtcNow(),
         });
-        Torrent("both").Unwanted.Clear();
+        Torrent("both").Priorities.Clear();
         Torrent("both").State = "stoppedDL";
         await Server.RestartAsync();
         await PassAsync(1);

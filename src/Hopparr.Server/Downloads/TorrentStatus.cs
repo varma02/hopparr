@@ -34,8 +34,20 @@ public sealed record TorrentStatus(
 /// <param name="Name">The path in the torrent, with its folder.</param>
 /// <param name="Path">The absolute path once the torrent is complete, as qBittorrent sees it.</param>
 /// <param name="Progress">0 to 1. A file that is not wanted can have some, because pieces reach into the files next to them.</param>
-/// <param name="IsWanted">False when it is not downloaded.</param>
-public sealed record TorrentFile(string Name, string Path, long SizeBytes, double Progress, bool IsWanted);
+public sealed record TorrentFile(string Name, string Path, long SizeBytes, double Progress, FilePriority Priority)
+{
+    /// <summary>False when it is not downloaded.</summary>
+    public bool IsWanted => Priority != FilePriority.None;
+}
+
+/// <summary>How soon a file is downloaded, with qBittorrent's numbers.</summary>
+public enum FilePriority
+{
+    None = 0,
+    Normal = 1,
+    High = 6,
+    Maximum = 7,
+}
 
 public enum TorrentState
 {

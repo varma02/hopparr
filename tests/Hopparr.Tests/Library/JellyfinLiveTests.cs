@@ -56,7 +56,7 @@ public sealed class JellyfinLiveTests(ITestOutputHelper output)
     private void Import(string download)
     {
         var path = Path.Combine("/downloads", download);
-        var file = new TorrentFile(download, path, new FileInfo(path).Length, 1, IsWanted: true);
+        var file = new TorrentFile(download, path, new FileInfo(path).Length, 1, FilePriority.Normal);
         output.WriteLine($"{importer.Import(Assert.Single(EpisodeContent.Read([file], "Show")), Show, [])} -> {path}");
     }
 

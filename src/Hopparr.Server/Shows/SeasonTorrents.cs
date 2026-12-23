@@ -62,12 +62,17 @@ public sealed class SeasonTorrents(
             Links = d.IsChosen ? d.Links.Where(l => LibraryFolder.TargetOf(l.VideoPath) == l.Target).ToList() : d.Links,
         });
         // What it has or downloads already stays: someone else may have added the torrent.
-        var wanted = NeededFiles(HoldersOf(request, hash), files);
+        var holders = HoldersOf(request, hash);
+        var wanted = NeededFiles(holders, files);
         wanted.UnionWith(files.Where(f => f.IsWanted && f.Progress > 0).Select(f => f.Name));
+        var priorities = PrioritiesOf(wanted, files);
+        PutInOrder(priorities, holders.Where(h => h.Request.Season == request.Season).SelectMany(h => VideosOf(h.Download, request.Season, files)));
         // One that was added stopped is listed as being checked for the first second or two.
         var isRunning = torrent.State is not (TorrentState.Stopped or TorrentState.Checking);
         if (!wanted.SetEquals(WantedNow(files)) || (!isRunning && download.TorrentId is not null))
-            await qBittorrent.SetWantedFilesAsync(hash, wanted, ct);
+            await qBittorrent.SetWantedFilesAsync(hash, priorities, ct);
+        else
+            await qBittorrent.SetPrioritiesAsync(hash, priorities, ct);
         return request;
     }
 
@@ -143,7 +148,7 @@ public sealed class SeasonTorrents(
         var files = await qBittorrent.GetFilesAsync(torrent, ct);
         var wanted = NeededFiles(holders, files);
         wanted.UnionWith(files.Where(f => linked.Contains(f.Path)).Select(f => f.Name));
-        if (wanted.Count > 0 && !wanted.SetEquals(WantedNow(files))) await qBittorrent.SetWantedFilesAsync(hash, wanted, ct);
+        if (wanted.Count > 0 && !wanted.SetEquals(WantedNow(files))) await qBittorrent.SetWantedFilesAsync(hash, PrioritiesOf(wanted, files), ct);
     }
 
     /// <summary>Whether a replaced download is settled: its torrent is deleted, or something else needs it.</summary>
@@ -181,6 +186,21 @@ public sealed class SeasonTorrents(
     }
 
     private static IEnumerable<string> WantedNow(IEnumerable<TorrentFile> files) => files.Where(f => f.IsWanted).Select(f => f.Name);
+
+    /// <summary>The files to download with the priorities that they have, because an admin may have changed those.</summary>
+    private static Dictionary<string, FilePriority> PrioritiesOf(HashSet<string> wanted, IReadOnlyList<TorrentFile> files) =>
+        files.Where(f => wanted.Contains(f.Name)).ToDictionary(f => f.Name, f => f.IsWanted ? f.Priority : FilePriority.Normal);
+
+    /// <summary>Has the first video of a season come first, and then the second one.</summary>
+    /// <param name="wanted">All files that the torrent downloads.</param>
+    private static void PutInOrder(Dictionary<string, FilePriority> wanted, IEnumerable<EpisodeVideo> season)
+    {
+        // The pieces of a file with the maximum priority come in any order, but a single video can be watched while it downloads.
+        if (wanted.Keys.Count(f => TorrentContent.IsVideo(f) && !TorrentContent.IsExtra(f)) == 1) return;
+        var videos = season.Select(v => (v.Video.Name, First: v.Episodes[0])).Where(v => wanted.ContainsKey(v.Name)).OrderBy(v => v.First).Select(v => v.Name);
+        foreach (var (index, name) in videos.Distinct().Index())
+            wanted[name] = index switch { 0 => FilePriority.Maximum, 1 => FilePriority.High, _ => FilePriority.Normal };
+    }
 
     /// <summary>
     /// The names of the files that all these requests need together. That is everything as soon as every season in the torrent is

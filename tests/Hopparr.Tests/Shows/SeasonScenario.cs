@@ -80,6 +80,13 @@ public abstract class SeasonScenario : IAsyncLifetime
     protected string[] Wanted(string id) =>
         Torrent(id).Files.Select(f => f.Name).Except(Torrent(id).Unwanted).Select(n => n[(n.IndexOf('/') + 1)..]).Order().ToArray();
 
+    /// <summary>The files in the folders of these seasons with their priorities: "S01/the.show.s01e01.mkv 7".</summary>
+    protected string[] Priorities(string id, params int[] seasons) => Torrent(id).Files
+        .Select(f => $"{f.Name[(f.Name.IndexOf('/') + 1)..]} {Torrent(id).PriorityOf(f.Name)}")
+        .Where(f => seasons.Any(s => f.StartsWith($"S0{s}/")))
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
     protected async Task<SeasonRequest> RequestAsync(int season, Caller? caller = null) => (await RequestAsync([season], caller))[0];
 
     protected Task<IReadOnlyList<SeasonRequest>> RequestAsync(int[] seasons, Caller? caller = null) =>
