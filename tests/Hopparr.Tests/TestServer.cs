@@ -3,6 +3,7 @@ using Hopparr.Server;
 using Hopparr.Server.Alerts;
 using Hopparr.Server.Api;
 using Hopparr.Server.Requests;
+using Hopparr.Server.Shows;
 using Hopparr.Server.Storage;
 using Hopparr.Tests.Library;
 using Microsoft.AspNetCore.Builder;
@@ -35,6 +36,7 @@ public sealed class TestServer : IAsyncDisposable
     public WebApplication App { get; private set; }
 
     public RequestService Requests => Get<RequestService>();
+    public SeasonService Seasons => Get<SeasonService>();
     public RequestStore Store => Get<RequestStore>();
     public SettingsStore Settings => Get<SettingsStore>();
     public AccountStore Accounts => Get<AccountStore>();
@@ -54,6 +56,8 @@ public sealed class TestServer : IAsyncDisposable
     {
         Clock.Advance(time);
         await Get<RequestWorkflow>().RunDueAsync(Enum.GetValues<RequestStatus>(), default);
+        await Get<SeasonWorkflow>().RunDueAsync(searches: false, default);
+        await Get<SeasonWorkflow>().RunDueAsync(searches: true, default);
         await Get<DiscordClient>().SendAlertsAsync(default);
     }
 

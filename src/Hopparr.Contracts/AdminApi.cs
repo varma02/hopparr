@@ -202,9 +202,10 @@ public enum SiteStatus { Ok, LoginRequired, LayoutChanged }
 /// <summary>POST /api/admin/site/login.</summary>
 public sealed record SiteLogin(string? TwoFactorCode);
 
-/// <summary>GET /api/admin/library checks now whether downloads can be linked into the library.</summary>
+/// <summary>GET /api/admin/library checks now whether downloads can be linked into the libraries: the movies' and the series'.</summary>
 /// <param name="Detail">Technical text for the admin, not translated. Null when all is well.</param>
-public sealed record LibraryView(LibraryCheckStatus Status, string? Detail);
+/// <param name="Folder">The library that the status is about when it is not Ok; the movies' when both are broken.</param>
+public sealed record LibraryView(LibraryCheckStatus Status, string? Detail, string? Folder = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<LibraryCheckStatus>))]
 public enum LibraryCheckStatus { Ok, Missing, DownloadsNotReadable, CannotLink }

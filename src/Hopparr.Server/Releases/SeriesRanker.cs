@@ -6,8 +6,14 @@ namespace Hopparr.Server.Releases;
 /// <param name="IsOver">Every episode has aired. Before that, no pack is taken automatically.</param>
 /// <param name="EpisodeCounts">How many episodes each season has. A pack's size is divided by those it covers.</param>
 /// <param name="MaxLanguageTier">The worst tier that is still good enough, when a pack is to replace episodes; null for any.</param>
+/// <param name="Excluded">IDs of torrents that turned out not to have what their names promise.</param>
 public sealed record SeasonNeed(
-    int Season, IReadOnlySet<int> Missing, bool IsOver, IReadOnlyDictionary<int, int> EpisodeCounts, int? MaxLanguageTier = null);
+    int Season,
+    IReadOnlySet<int> Missing,
+    bool IsOver,
+    IReadOnlyDictionary<int, int> EpisodeCounts,
+    int? MaxLanguageTier = null,
+    IReadOnlyCollection<string>? Excluded = null);
 
 /// <summary>What to download for a season: a pack, or else releases for as many of the missing episodes as possible.</summary>
 public sealed record SeasonPick(PickedRelease? Pack, IReadOnlyList<PickedRelease> Episodes);
@@ -39,7 +45,7 @@ public sealed class SeriesRanker
         this.profile = need.MaxLanguageTier is { } worst
             ? profile with { LanguageTiers = profile.LanguageTiers.Take(worst + 1).ToList() }
             : profile;
-        releases = torrents.ToDictionary(t => t.Id, t => Read(t, series, need));
+        releases = torrents.Where(t => need.Excluded?.Contains(t.Id) != true).ToDictionary(t => t.Id, t => Read(t, series, need));
     }
 
     /// <summary>Only the packs. To use like <see cref="ReleaseRanker.Rank(IEnumerable{Release}, QualityProfile, string, IReadOnlyDictionary{string, TechInfo?})"/>.</summary>

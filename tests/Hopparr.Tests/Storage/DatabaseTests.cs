@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hopparr.Server.Movies;
+using Hopparr.Server.Shows;
 using Hopparr.Server.Storage;
 using Microsoft.Data.Sqlite;
 using Xunit;
@@ -57,6 +58,48 @@ public sealed class DatabaseTests : IDisposable
                 ("$failure", importFailure is null ? null : "ImportFailed"), ("$importFailure", importFailure), ("$replaces", replaces));
             connection.Execute("INSERT INTO requesters VALUES ($id, $user, 'Béla', 1000)", ("$id", id), ("$user", Guid.NewGuid()));
         }
+    }
+
+    [Fact]
+    public void Seasons_can_be_requested_after_an_update_from_the_schema_without_series()
+    {
+        var file = Path.Combine(folder.FullName, "hopparr.db");
+        var movie = new Movie(100, "tt0000100", "Vasrét", "Iron Meadow", "Eredeti cím", "en", 2020, 100, null);
+        var (user, now) = (new Requester(Guid.NewGuid(), "Béla"), DateTimeOffset.UnixEpoch.AddDays(1));
+        var kept = new Server.Requests.MovieRequest(Guid.NewGuid(), movie, [user], now, RequestStatus.Searching, null);
+        var limit = new UserLimit(user.UserId, UserLimitMode.Custom, new RequestLimit(2, 7));
+        new RequestStore(new Database(file), alertText: null!).CreateOrJoin(kept, limit: null);
+        new SettingsStore(new Database(file)).SaveUserLimit(limit);
+        using (var connection = new SqliteConnection($"Data Source={file}"))
+        {
+            connection.Open();
+            connection.Execute(
+                "DROP TABLE season_requesters; DROP TABLE season_requests; DROP TABLE user_series_limits; PRAGMA user_version = 6");
+        }
+
+        var database = new Database(file);
+
+        Assert.Equal((movie, now), (new RequestStore(database, alertText: null!).Find(kept.Id)!.Movie, kept.CreatedAt));
+        Assert.Equal([limit], new SettingsStore(database).GetUserLimits());
+        Assert.Empty(new SettingsStore(database).GetUserSeriesLimits());
+        var store = new SeasonStore(database, alertText: null!);
+        var series = new Series(42, null, "A sorozat", "The Show", "The Show", "en", null, null);
+        var saved = Assert.Single(store.CreateOrJoin([new SeasonRequest(Guid.NewGuid(), series, 1, [user], now, SeasonStatus.Searching)], limit: null));
+        var download = new SeasonTorrent("1", "The.Show.S01", IsPack: true, [1, 2])
+        {
+            Hash = "abc", LanguageTier = 1, IsStarted = true, Files = [new("a.mkv", 1)],
+            Links = [new LinkedEpisode([1], "/media/a.mkv", "/downloads/a.mkv", IsComplete: true, IsListed: false)],
+        };
+        Assert.True(store.TrySave(saved with { Downloads = [download], RejectedTorrents = ["2"], AlertedEpisodes = [3], SearchedAt = now, FullScanAt = now }));
+        Assert.False(store.TrySave(saved)); // It has been changed since.
+
+        var read = store.Find(saved.Id)!;
+        Assert.Equal((series, now, now, 1), (read.Series, read.SearchedAt, read.FullScanAt, read.Version));
+        Assert.Equal(("abc", 1, true, "files of abc"), (read.Downloads[0].Hash, read.Downloads[0].LanguageTier, read.Downloads[0].IsPack, read.Downloads[0].Key));
+        Assert.Equal([1], read.Downloads[0].Delivered);
+        Assert.Equal([2], read.Downloads[0].Pending);
+        Assert.Equal(["2"], read.RejectedTorrents);
+        Assert.Equal([3], read.AlertedEpisodes);
     }
 
     /// <summary>What Hopparr made before downloads could be watched early and movies could have versions.</summary>

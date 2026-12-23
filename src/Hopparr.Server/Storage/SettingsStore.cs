@@ -46,4 +46,27 @@ public sealed class SettingsStore(Database database)
                 """,
                 ("$user", limit.UserId), ("$mode", limit.Mode), ("$movies", limit.Limit?.Movies), ("$days", limit.Limit?.Days));
     }
+
+    /// <summary>Like <see cref="GetUserLimits"/>, for series.</summary>
+    public IReadOnlyList<UserSeriesLimit> GetUserSeriesLimits()
+    {
+        using var connection = database.Open();
+        return connection.Query(
+            "SELECT user_id, mode, seasons, days FROM user_series_limits",
+            r => new UserSeriesLimit(
+                r.GetGuid(0),
+                Enum.Parse<UserLimitMode>(r.GetString(1)),
+                r.IsDBNull(2) ? null : new SeasonLimit(r.GetInt32(2), r.GetInt32(3))));
+    }
+
+    public void SaveUserSeriesLimit(UserSeriesLimit limit)
+    {
+        using var connection = database.Open();
+        if (limit.Mode == UserLimitMode.Global)
+            connection.Execute("DELETE FROM user_series_limits WHERE user_id = $user", ("$user", limit.UserId));
+        else
+            connection.Execute(
+                "INSERT OR REPLACE INTO user_series_limits (user_id, mode, seasons, days) VALUES ($user, $mode, $seasons, $days)",
+                ("$user", limit.UserId), ("$mode", limit.Mode), ("$seasons", limit.Limit?.Seasons), ("$days", limit.Limit?.Days));
+    }
 }

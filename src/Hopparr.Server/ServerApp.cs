@@ -34,6 +34,7 @@ public static class ServerApp
             .AddSingleton(clock)
             .AddSingleton(database)
             .AddSingleton<RequestStore>()
+            .AddSingleton<SeasonStore>()
             .AddSingleton<ReportStore>()
             .AddSingleton(settings)
             .AddSingleton(alertText)
@@ -60,6 +61,11 @@ public static class ServerApp
             .AddSingleton<RequestWorkflow>()
             .AddSingleton<RequestService>()
             .AddSingleton<RequestViews>()
+            .AddSingleton<SeasonTorrents>()
+            .AddSingleton<SeasonDownloads>()
+            .AddSingleton<SeasonWorkflow>()
+            .AddSingleton<SeasonService>()
+            .AddSingleton<SeasonViews>()
             .AddHostedService<Worker>()
             .Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true)
             .ConfigureHttpJsonOptions(o =>
@@ -75,6 +81,7 @@ public static class ServerApp
             .Use(ErrorAnswers.HandleAsync));
         var api = app.MapGroup("/api");
         api.MapUserEndpoints();
+        api.MapSeriesEndpoints();
         api.MapAdminEndpoints();
 
         var monitor = app.Services.GetRequiredService<LibraryMonitor>();
