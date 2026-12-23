@@ -52,21 +52,21 @@ async function search() {
         section!.replaceChildren();
         return;
     }
-    const heading = element('h2', 'sectionTitle sectionTitle-cards padded-left padded-right hide', text('notInLibrary'));
-    const lists = kinds.map(() => element('div', ''));
-    const outcome = element('div', '', spinner('searching'));
+    const heading = element('h2', 'sectionTitle sectionTitle-cards padded-left padded-right', text('notInLibrary'));
+    // Each says at its own place that it is still being searched.
+    const lists = kinds.map(({ title }) => element('div', '',
+        element('h3', 'hopparrKind secondary padded-left padded-right', text(title)),
+        element('div', 'hopparrSearching padded-left padded-right', spinner('searching'))));
+    const outcome = element('div', '');
     // A newer search replaces all of this, and what this one still finds is not seen.
     section!.replaceChildren(heading, ...lists, outcome);
-    const answers = await Promise.all(kinds.map(async ({ title, find }, i) => {
+    const answers = await Promise.all(kinds.map(async ({ find }, i) => {
         const cards = await find(query).catch(() => undefined);
-        if (cards?.length) {
-            heading.classList.remove('hide');
-            lists[i]!.append(
-                element('h3', 'hopparrKind secondary padded-left padded-right', text(title)),
-                element('div', 'itemsContainer vertical-wrap padded-left padded-right', ...cards));
-        }
+        if (cards?.length) lists[i]!.lastElementChild!.replaceWith(element('div', 'itemsContainer vertical-wrap padded-left padded-right', ...cards));
+        else lists[i]!.remove();
         return cards;
     }));
+    heading.classList.toggle('hide', !answers.some(cards => cards?.length));
     const failures = answers.filter(cards => !cards).length;
     outcome.replaceChildren(...failures ? [
         element('p', 'hopparrNote secondary padded-left padded-right', text(failures === kinds.length ? 'unavailable' : 'partlySearched')),

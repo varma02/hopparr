@@ -184,6 +184,7 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrMovie:hover { border-color: var(--primary-text); }
 .hopparrMovie > .hopparrThumb { width: 100%; height: auto; margin-bottom: 0.25rem; aspect-ratio: 2 / 3; font-size: 3rem; }
 .hopparrMovie > .hopparrBadges { margin-top: auto; }
+.hopparrMovies > .hopparrSearchingCard { align-items: center; justify-content: center; min-height: 14rem; color: var(--muted); text-align: center; }
 .hopparrMovieHeader { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: repeat(3, auto) 1fr; gap: 1rem 1.5rem; }
 .hopparrMovieHeader > .hopparrThumb { grid-row: 1 / span 4; width: 13rem; height: 19.5rem; font-size: 4rem; }
 .hopparrMovieHeader > .hp-btn { justify-self: start; }

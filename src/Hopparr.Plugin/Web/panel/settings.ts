@@ -1,7 +1,7 @@
 import { element } from '../dom';
 import { type DiscordView, get, type LibraryView, post, put, saveSettings, sendDiscordTest, type ServerSettings, type SiteView } from './api';
 import { type Configuration, saveConfiguration, savedConfiguration, testConnection } from './connection';
-import { actionButton, field, form, input, loadedSection, numberInput, select } from './forms';
+import { actionButton, checkbox, field, form, input, loadedSection, numberInput, select } from './forms';
 import { languageName } from './languages';
 import { texts, TRANSLATIONS } from './texts';
 import { alert, card, confirmed, toast } from './ui';
@@ -58,7 +58,7 @@ async function containerSettings(onChange: () => void) {
     const [site, discord, settings, library, encoding] = await Promise.all([
         get<SiteView>('site'), get<DiscordView>('discord'), get<ServerSettings>('settings'), get<LibraryView>('library'), encodingOptions(),
     ]);
-    return [siteForm(site, onChange), discordForm(discord, settings, onChange), retryForm(settings), denialForm(settings), watchingForm(settings, encoding), libraryPart(library)];
+    return [siteForm(site, onChange), discordForm(discord, settings, onChange), retryForm(settings), denialForm(settings), watchingForm(settings, encoding), torrentForm(settings), libraryPart(library)];
 }
 
 function siteForm(site: SiteView, onChange: () => void) {
@@ -198,6 +198,17 @@ function watchingForm(settings: ServerSettings, encoding: EncodingOptions) {
             toast(texts().saved);
         },
         [field(texts().watchablePercent, percent, texts().watchablePercentHelp), warning]);
+}
+
+function torrentForm(settings: ServerSettings) {
+    const reconnects = checkbox(texts().reconnectsFaster, texts().reconnectsFasterHelp);
+    reconnects.input.checked = settings.addsUnreachablePeer;
+    return form('swap_vert', 'qBittorrent', texts().save,
+        async () => {
+            await saveSettings({ addsUnreachablePeer: reconnects.input.checked });
+            toast(texts().saved);
+        },
+        [reconnects.root]);
 }
 
 function libraryPart(library: LibraryView) {

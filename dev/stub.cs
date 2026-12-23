@@ -259,10 +259,15 @@ admin.MapPost("/reports/{id:guid}/{action:regex(^(resolve|ignore)$)}", (Guid id,
 app.MapPost("/stub/reports/{count:int}", (int count) => reports.InsertRange(0, Enumerable.Range(1, count).Select(n => (new ReportView(Guid.NewGuid(),
     new ReportedItem(Guid.NewGuid(), ReportedKind.Movie, $"Old Movie {n:000}", 1900 + n, null, null, null, Guid.NewGuid(), null, null), ReportProblem.Audio, null,
     ReportStatus.Resolved, DateTimeOffset.UtcNow.AddDays(n - count - 1)), Guid.Empty.ToString()))));
-admin.MapGet("/movies", (string q, string lang) => movies
-    .Concat(libraryMovies.Where(movie => movie.TmdbId is { } id && movies.All(known => known.TmdbId != id)).Select(movie => Find(movie.TmdbId!.Value)!))
-    .Where(movie => movie.Title.Contains(q.Replace(" late", ""), StringComparison.OrdinalIgnoreCase) || movie.OriginalTitle.Contains(q.Replace(" late", ""), StringComparison.OrdinalIgnoreCase) || movie.ImdbId == q)
-    .Select(movie => new AdminMovie(movie.TmdbId, movie.ImdbId, Title(movie, lang), movie.OriginalTitle, movie.Year, movie.PosterUrl, IsInLibrary(movie.TmdbId))));
+admin.MapGet("/movies", async (string q, string lang) =>
+{
+    if (q.EndsWith(" slow")) await Task.Delay(3000);
+    var term = q.Replace(" slow", "").Replace(" late", "");
+    return movies
+        .Concat(libraryMovies.Where(movie => movie.TmdbId is { } id && movies.All(known => known.TmdbId != id)).Select(movie => Find(movie.TmdbId!.Value)!))
+        .Where(movie => movie.Title.Contains(term, StringComparison.OrdinalIgnoreCase) || movie.OriginalTitle.Contains(term, StringComparison.OrdinalIgnoreCase) || movie.ImdbId == q)
+        .Select(movie => new AdminMovie(movie.TmdbId, movie.ImdbId, Title(movie, lang), movie.OriginalTitle, movie.Year, movie.PosterUrl, IsInLibrary(movie.TmdbId)));
+});
 admin.MapGet("/movies/{tmdbId:int}/releases", async (int tmdbId, string? q) =>
 {
     if (site.Status == SiteStatus.LoginRequired) return Error(503, ErrorCode.SiteLoginRequired);

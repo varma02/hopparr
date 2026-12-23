@@ -3,15 +3,16 @@ import { type AllowedQuality, get, type LanguageTier, QUALITIES, type Quality, t
 import { field, loadedSection, longForm, numberInput, select, textarea } from './forms';
 import { languageName, LANGUAGES, ORIGINAL } from './languages';
 import { texts } from './texts';
-import { button, card, icon, iconButton, toast } from './ui';
+import { button, card, cardTitle, icon, iconButton, toast } from './ui';
 
 /** One profile for movies and one for series, of which one is shown. Each keeps what was typed into it. */
 export const profileSection = () => loadedSection(async () => {
     const { profile, seriesProfile } = await get<ServerSettings>('settings');
-    const kinds = [
-        { name: texts().movies, form: profileForm(profile, texts().qualitiesHelp, changed => saveSettings({ profile: changed })) },
-        { name: texts().series, form: profileForm(seriesProfile, `${texts().qualitiesHelp} ${texts().episodeSizesHelp}`, changed => saveSettings({ seriesProfile: changed })) },
-    ];
+    const movies: ProfileForm = profileForm(profile, texts().qualitiesHelp, texts().sameAsSeries, () => series,
+        changed => saveSettings({ profile: changed }));
+    const series: ProfileForm = profileForm(seriesProfile, `${texts().qualitiesHelp} ${texts().episodeSizesHelp}`, texts().sameAsMovies, () => movies,
+        changed => saveSettings({ seriesProfile: changed }));
+    const kinds = [{ name: texts().movies, form: movies.root }, { name: texts().series, form: series.root }];
     const shown = element('div', '');
     const buttons = kinds.map(({ name, form }) => {
         const created = element('button', 'hp-tab', name);
@@ -26,7 +27,14 @@ export const profileSection = () => loadedSection(async () => {
     return [element('div', 'hp-tabs hopparrSwitch', ...buttons), shown];
 });
 
-function profileForm(profile: QualityProfile, qualitiesHelp: string, save: (profile: QualityProfile) => Promise<unknown>) {
+/** With what the other form copies from it: as it is shown now, saved or not. */
+interface ProfileForm {
+    root: HTMLElement;
+    languageTiers: LanguageTier[];
+    rules: (HTMLInputElement | HTMLTextAreaElement)[];
+}
+
+function profileForm(profile: QualityProfile, qualitiesHelp: string, copyLabel: string, other: () => ProfileForm, save: (profile: QualityProfile) => Promise<unknown>): ProfileForm {
     const qualities = rankedList(profile.qualities, qualityRow);
     const addQuality = adder(texts().addQuality,
         () => (Object.keys(QUALITIES) as Quality[])
@@ -39,8 +47,12 @@ function profileForm(profile: QualityProfile, qualitiesHelp: string, save: (prof
     minSeeders.classList.add('hopparrShort');
     const preferredWords = textarea(profile.preferredWords.join('\n'));
     const blockedWords = textarea(profile.blockedWords.join('\n'));
+    const rules = [minSeeders, preferredWords, blockedWords];
+    const copyableCard = (iconName: string, title: string, copy: () => void, ...content: Node[]) => element('section', 'hp-card',
+        element('div', 'hopparrTitleRow', cardTitle(iconName, title), button(copyLabel, copy, '', 'content_copy')),
+        ...content);
 
-    return longForm(
+    const root = longForm(
         async () => {
             await save({
                 ...profile,
@@ -54,15 +66,16 @@ function profileForm(profile: QualityProfile, qualitiesHelp: string, save: (prof
             element('p', 'hopparrHelp', qualitiesHelp),
             qualities.root,
             addQuality),
-        card('translate', texts().languages,
+        copyableCard('translate', texts().languages, () => tiers.replace(structuredClone(other().languageTiers)),
             element('p', 'hopparrHelp', texts().languagesHelp),
             tiers.root,
             button(texts().addTier, () => tiers.add({ audio: [], subtitles: [] }), 'hopparrAdder', 'add')),
-        card('tune', texts().otherRules,
+        copyableCard('tune', texts().otherRules, () => other().rules.forEach(({ value }, i) => { rules[i]!.value = value; }),
             field(texts().minSeeders, minSeeders),
             element('div', 'hopparrColumns',
                 field(texts().preferredWords, preferredWords, texts().preferredWordsHelp),
                 field(texts().blockedWords, blockedWords, texts().blockedWordsHelp))));
+    return { root, languageTiers: profile.languageTiers, rules };
 }
 
 const lines = (words: HTMLTextAreaElement) => words.value.split('\n').map(word => word.trim()).filter(word => word);
@@ -163,6 +176,11 @@ function rankedList<T extends object>(items: T[], drawItem: (item: T) => Node) {
         add: (item: T) => {
             items.push(item);
             addRow(item);
+            draw();
+        },
+        replace: (others: T[]) => {
+            items.splice(0, items.length, ...others);
+            items.forEach(addRow);
             draw();
         },
     };
