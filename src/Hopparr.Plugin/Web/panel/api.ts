@@ -212,6 +212,8 @@ export interface ServerSettings {
     watchablePercent: number | null;
     /** Discord is told about an episode that is still missing this long after it aired. */
     missingEpisodeDays: number;
+    /** See ServerSettings.AddsUnreachablePeer. */
+    addsUnreachablePeer: boolean;
 }
 
 export type UserLimitMode = 'Global' | 'Custom' | 'Unlimited' | 'Blocked';
@@ -273,8 +275,12 @@ export interface LibrarySeriesView {
     year: number | null;
     imdbId: string | null;
     tvdbId: number | null;
-    /** How many of them are in the library. */
+    /** How many have an episode in the library, without the specials. */
+    seasons: number;
+    /** How many files there are, specials included. */
     episodes: number;
+    /** Of all these files. */
+    sizeBytes: number;
 }
 
 export interface LibrarySeriesPage {

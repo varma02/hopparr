@@ -102,5 +102,7 @@ public sealed class SeriesLibrary(
         series.ProductionYear,
         string.IsNullOrEmpty(series.ProviderIds.Imdb) ? null : series.ProviderIds.Imdb,
         int.TryParse(series.ProviderIds.Tvdb, out var tvdbId) ? tvdbId : null,
-        episodes);
+        Seasons: 0,
+        episodes,
+        SizeBytes: 0);
 }

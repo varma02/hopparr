@@ -62,8 +62,11 @@ public sealed record EpisodeFileChoice(string Path, int Episode);
 /// <summary>GET /api/admin/library/series?q=...&amp;sort=...&amp;start=0 lists the series in Jellyfin, 50 at a time, like the movies.</summary>
 public sealed record LibrarySeriesPage(IReadOnlyList<LibrarySeriesView> Series, int Total);
 
-/// <param name="Episodes">How many of them are in the library.</param>
-public sealed record LibrarySeriesView(Guid ItemId, string Title, int? Year, string? ImdbId, int? TvdbId, int Episodes);
+/// <param name="Seasons">How many have an episode in the library, without the specials.</param>
+/// <param name="Episodes">How many files there are, specials included.</param>
+/// <param name="SizeBytes">Of all these files.</param>
+public sealed record LibrarySeriesView(
+    Guid ItemId, string Title, int? Year, string? ImdbId, int? TvdbId, int Seasons, int Episodes, long SizeBytes);
 
 /// <summary>GET /api/admin/library/series/{itemId} returns the seasons of one series, specials included, with every episode's file.</summary>
 public sealed record LibrarySeasonView(int Number, IReadOnlyList<LibraryEpisodeView> Episodes);

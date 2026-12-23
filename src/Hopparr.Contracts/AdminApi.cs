@@ -174,6 +174,12 @@ public sealed record ServerSettings(
     /// <summary>Discord is told about an episode that is still missing this long after it aired. At least 1.</summary>
     public int MissingEpisodeDays { get; init; } = 1;
 
+    /// <summary>
+    /// Whether a complete torrent that is given more files also gets a peer that nobody can reach. qBittorrent 5.2 sometimes does not
+    /// connect again to the seeds that it knows, for up to half an hour, and any new peer makes it do so.
+    /// </summary>
+    public bool AddsUnreachablePeer { get; init; }
+
     public static ServerSettings Default { get; } = new(QualityProfile.Default, GlobalLimit: null, RetryHours: 6);
 }
 

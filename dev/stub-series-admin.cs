@@ -192,7 +192,8 @@ static class StubSeriesAdmin
             var found = library.Where(s => s.Episodes.Count > 0 && (s.Title.Contains(q ?? "", StringComparison.OrdinalIgnoreCase) || s.ImdbId == q)).ToList();
             if (sort == LibrarySort.TitleDescending) found.Reverse();
             if (sort == LibrarySort.Newest) found = found.OrderByDescending(s => s.Year).ToList();
-            return new LibrarySeriesPage([.. found.Skip(start ?? 0).Take(50).Select(s => new LibrarySeriesView(s.ItemId, s.Title, s.Year, s.ImdbId, s.TvdbId, s.Episodes.Count))], found.Count);
+            return new LibrarySeriesPage([.. found.Skip(start ?? 0).Take(50).Select(s => new LibrarySeriesView(s.ItemId, s.Title, s.Year, s.ImdbId, s.TvdbId,
+                s.Episodes.Select(e => e.Season).Where(n => n > 0).Distinct().Count(), s.Episodes.Count, s.Episodes.Sum(e => e.File.SizeBytes ?? 0)))], found.Count);
         });
         // Empty for the series that only the test server's Jellyfin has.
         series.MapGet("/{itemId:guid}", (Guid itemId) => library.Where(s => s.ItemId == itemId).SelectMany(s => s.Episodes)
