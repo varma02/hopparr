@@ -55,7 +55,7 @@
     .hp-btn:not(:disabled):hover { background: color-mix(in oklab, var(--btn), var(--content) 12%); }
     .hp-btn-ghost:not(:disabled):hover { background: color-mix(in oklab, var(--color, var(--content)) 12%, transparent); }
 }
-.hopparrUi :is(.hp-btn, .hp-tab, .hp-alert, .hp-radio, .hp-checkbox, .hopparrMovie, .hopparrChoice, a):focus-visible { outline: 2px solid var(--primary-text); outline-offset: 2px; }
+.hopparrUi :is(.hp-btn, .hp-tab, .hp-alert, .hp-radio, .hp-checkbox, .hopparrMovie, .hopparrChoice, .hopparrDisclosure, a):focus-visible { outline: 2px solid var(--primary-text); outline-offset: 2px; }
 
 .hp-tabs { display: flex; gap: 0.25rem; padding: 0.3rem; border: 1px solid var(--line); border-radius: var(--radius-box); background: var(--surface); overflow-x: auto; scrollbar-width: none; }
 .hp-tab {
@@ -64,7 +64,7 @@
     font: inherit; font-size: 0.95rem; font-weight: 500; white-space: nowrap; cursor: pointer; transition: color 0.2s, background-color 0.2s;
 }
 .hp-tab:hover { color: var(--content); }
-.hp-tab[aria-current="true"] { background: color-mix(in oklab, var(--primary) 20%, transparent); color: var(--content); }
+.hp-tab:is([aria-current="true"], [aria-pressed="true"]) { background: color-mix(in oklab, var(--primary) 20%, transparent); color: var(--content); }
 .hp-tab[aria-current="true"] > .hp-icon { color: var(--primary-text); }
 .hopparrUi .hp-tab:focus-visible { outline-offset: -3px; }
 
@@ -170,9 +170,11 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrFact { display: flex; align-items: flex-start; gap: 0.4rem; min-width: 0; color: var(--muted); font-size: 0.9rem; }
 .hopparrFact > .hp-icon { margin-top: 0.1em; }
 .hopparrFact.hopparrProblem { color: var(--color); }
+.hopparrOwnLine { flex-basis: 100%; }
 .hopparrPath:empty { display: none; }
 .hopparrPath { color: var(--muted); font-family: ui-monospace, monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
 .hopparrUi ul.hopparrPath { padding: 0.6rem 0.9rem; border-radius: var(--radius-field); background: var(--inset); list-style: none; }
+.hopparrModalContent > ul.hopparrPath { flex-shrink: 0; max-height: 10rem; overflow-y: auto; }
 
 .hopparrSearchForm { display: flex; flex-flow: row wrap; align-items: flex-end; gap: 1rem; }
 .hopparrSearchForm > .hp-fieldset { flex: 1 1 14rem; }
@@ -181,11 +183,12 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrMovies > .hopparrMovie { gap: 0.4rem; padding: 0.75rem; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; transition: border-color 0.2s; }
 .hopparrMovie:hover { border-color: var(--primary-text); }
 .hopparrMovie > .hopparrThumb { width: 100%; height: auto; margin-bottom: 0.25rem; aspect-ratio: 2 / 3; font-size: 3rem; }
-.hopparrMovie > .hp-badge { margin-top: auto; }
+.hopparrMovie > .hopparrBadges { margin-top: auto; }
 .hopparrMovieHeader { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: repeat(3, auto) 1fr; gap: 1rem 1.5rem; }
 .hopparrMovieHeader > .hopparrThumb { grid-row: 1 / span 4; width: 13rem; height: 19.5rem; font-size: 4rem; }
 .hopparrMovieHeader > .hp-btn { justify-self: start; }
-.hopparrMovieHeader > .hp-fieldset { width: 14rem; }
+.hopparrChoices { display: flex; gap: 1rem; }
+.hopparrChoices > .hp-fieldset { width: 14rem; }
 .hopparrMovieName > .hp-btn { margin-inline-start: -0.75rem; padding-inline: 0.75rem; }
 .hopparrUi .hopparrMovieName > .hopparrHeading { margin-top: 0; font-size: 1.5rem; }
 .hopparrReleaseAction { display: flex; flex-direction: column; align-items: stretch; align-self: center; gap: 0.5rem; flex: 0 0 13rem; }
@@ -196,6 +199,25 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 
 .hopparrVersion { display: flex; gap: 1rem; }
 .hopparrVersion + .hopparrVersion { padding-top: 0.75rem; border-top: 1px dashed var(--line); }
+
+.hopparrDisclosure { display: flex; align-items: center; gap: 0.5rem; min-width: 0; min-height: var(--size); margin: 0; padding: 0; border: 0; border-radius: var(--radius-field); background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.hopparrTitleRow > .hopparrDisclosure { flex: 1 1 14rem; }
+.hopparrDisclosure > .hp-icon { top: 0; color: var(--muted); font-size: 1.6rem; transition: rotate 0.2s; }
+.hopparrDisclosure:not([aria-expanded="true"]) > .hp-icon { rotate: -90deg; }
+.hopparrLibrarySeries { align-items: center; }
+.hopparrLibrarySeries:has(.hopparrSeasonList) { align-items: flex-start; }
+.hopparrSeasonList { display: flex; flex-direction: column; }
+.hopparrSeasonPart { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.hopparrSeasonPart > .hopparrFacts { padding-inline-start: 2.1rem; }
+.hopparrSeasonName { margin-inline-end: 0.4rem; font-weight: 600; }
+.hopparrEpisodes { display: flex; flex-direction: column; gap: 0.75rem; margin: 0.5rem 0 0.25rem 2.1rem; padding: 0.9rem 1rem; border-radius: var(--radius-field); background: var(--inset); }
+.hopparrEpisodes:empty { display: none; }
+.hopparrEpisodeName { margin-inline-end: 0.4rem; font-weight: 600; }
+
+.hopparrEpisodeFile { display: flex; align-items: center; flex-shrink: 0; gap: 1rem; padding: 0.6rem 0.9rem; border: 1px solid var(--line); border-radius: var(--radius-field); font-size: 0.95rem; }
+.hopparrEpisodeFile .hopparrRowBody { gap: 0.1rem; }
+.hopparrEpisodeFile > .hp-input { flex-shrink: 0; width: 5rem; }
+.hp-input[aria-invalid="true"] { border-color: var(--jf-palette-error-main); outline: 1px solid var(--jf-palette-error-main); }
 .hopparrFiles { display: flex; flex-direction: column; gap: 0.5rem; max-height: 50vh; overflow-y: auto; }
 .hopparrFiles > .hopparrChoice { flex-shrink: 0; }
 .hopparrChoice { display: flex; background: none; color: inherit; font: inherit; text-align: start; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-field); cursor: pointer; }
@@ -229,14 +251,16 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrChip { padding-inline-end: 0.15rem; }
 .hopparrChip > .hp-btn { --size: 1.5rem; }
 
-.hopparrLimit { display: flex; align-items: center; gap: 1rem; }
+.hopparrLimit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 1.5rem; }
+.hopparrLimit:has(> .hopparrUser) { grid-template-columns: 12rem repeat(2, minmax(0, 1fr)); }
+.hopparrLimit > .hp-badge { grid-column: 2 / -1; align-self: center; }
 .hp-card > .hopparrLimit + .hopparrLimit { padding-top: 1rem; border-top: 1px solid var(--line); }
-.hopparrLimit > .hp-fieldset { flex: 1; max-width: 24rem; }
-.hopparrLimit > .hp-avatar ~ .hp-fieldset { flex-direction: row; align-items: center; justify-content: space-between; max-width: none; }
-.hopparrLimit > .hp-avatar ~ .hp-fieldset > select { width: 14rem; }
-.hopparrLimitNumbers > .hp-fieldset { width: 9rem; }
-.hopparrLimit:has(> .hp-avatar) > .hopparrLimitNumbers { margin-top: -1.8rem; }
-.hopparrUserName { flex: 1 1 5rem; min-width: 0; overflow-wrap: anywhere; }
+.hopparrLimitEditor { display: flex; flex-direction: column; gap: 0.75rem; }
+.hopparrLimitNumbers > .hp-fieldset { flex: 1; justify-content: space-between; }
+.hopparrUser { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+/* Beside the select, not its label. */
+.hopparrUser:has(~ .hopparrLimitEditor) { height: var(--size); margin-top: 1.85rem; }
+.hopparrUserName { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 
 .hopparrSettings { columns: 28rem; column-gap: 1.25rem; }
 .hopparrSettings > .hopparrStack { display: contents; }
@@ -259,17 +283,22 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
     .hopparrMovieHeader > .hopparrThumb { grid-row: auto; width: 5.5rem; height: 8.25rem; font-size: 2rem; }
     .hopparrMovieHeader > :not(.hopparrThumb, .hopparrMovieName) { grid-column: 1 / -1; }
     .hopparrRank { align-items: flex-start; gap: 0.6rem; }
-    .hopparrQuality, .hopparrLimit { flex-wrap: wrap; }
+    .hopparrQuality { flex-wrap: wrap; }
     .hopparrQuality { gap: 0.25rem; }
     .hopparrQualityName { flex-basis: 100%; min-height: 1.8rem; }
     .hopparrSizes { flex: 1; }
-    .hopparrSizes > .hp-fieldset, .hopparrLimitNumbers > .hp-fieldset { flex: 1; width: auto; }
+    .hopparrSizes > .hp-fieldset, .hopparrChoices > .hp-fieldset { flex: 1; width: auto; }
     .hopparrSizes .hp-label { font-size: 0.75rem; }
     .hopparrRankButtons { flex-direction: column; }
-    .hopparrLimit > .hp-badge { flex: 0 1 60%; }
-    .hopparrLimit > .hopparrLimitNumbers { flex-basis: 100%; margin-top: 0 !important; }
-    .hopparrLimit > .hp-avatar ~ .hp-fieldset > select { width: 11rem; }
+    .hopparrLimit, .hopparrLimit:has(> .hopparrUser) { grid-template-columns: minmax(0, 1fr); }
+    .hopparrLimit > .hp-badge { grid-column: auto; }
+    .hopparrUser:has(~ .hopparrLimitEditor) { height: auto; margin-top: 0; }
+    /* The seasons need the whole width. */
+    .hopparrLibrarySeries:has(.hopparrSeasonList) > .hopparrThumb { display: none; }
+    .hopparrSeasonPart > .hopparrFacts { padding-inline-start: 0; }
+    .hopparrEpisodes { margin-inline-start: 0; padding: 0.75rem; }
 }
 
+.hopparrSwitch { align-self: flex-start; }
 .hopparrMessage { white-space: pre-line; }
 .hopparrUi .hopparrRowTitle > a { color: inherit; }

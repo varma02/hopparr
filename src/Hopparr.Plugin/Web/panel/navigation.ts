@@ -7,11 +7,22 @@ export interface MovieToFind {
     posterUrl: string | null;
 }
 
-/** What the panel shows. In the manual search it may be the result of a movie search, or the releases of a movie found by it. */
+export interface SeriesToFind {
+    tvdbId: number;
+    imdbId: string | null;
+    title: string;
+    year: number | null;
+    posterUrl: string | null;
+}
+
+/** What the panel shows. In the manual search it may be the result of a search, or the releases of a movie or series found by it. */
 export interface View {
     tab: Tab;
     query?: string;
     movie?: MovieToFind;
+    series?: SeriesToFind;
+    /** Of the series. */
+    season?: number;
 }
 
 const viewOfEntry = () => (history.state as { hopparr?: View } | null)?.hopparr;

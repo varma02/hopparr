@@ -11,20 +11,33 @@ import { badge, button, emptyState, harmlessButton, modal, problemAlert, toast, 
 /** Every word has to be somewhere in the name: release names have dots instead of spaces, and the year in between. */
 const matches = (name: string, typed: string) => typed.toLowerCase().split(/\s+/).every(word => name.toLowerCase().includes(word));
 
+/** What is shown of a chosen torrent. */
+export interface TorrentContent {
+    files: Node[];
+    /** Sends the choice. After it the dialog closes. */
+    use: HTMLButtonElement;
+}
+
 /**
- * Lets the admin use a file of a torrent in qBittorrent as this movie, whatever its name is. With a hash it starts at that
- * torrent's files. Tells whether one was chosen.
+ * Lets the admin choose a torrent in qBittorrent, and then what of it to use, whatever its name is. With a hash it starts at that
+ * torrent. Tells whether something was chosen.
+ * @param showFiles Gets what to call when the choice was sent.
  */
-export async function chooseFile(movie: MovieToFind, hash?: string) {
+export async function chooseFromTorrent<T>(title: string, kind: 'videos' | 'episodes', showFiles: (files: T[], torrentHash: string, onUsed: () => void) => TorrentContent, hash?: string) {
     const dialog = modal();
-    const heading = `${texts().fileFromQBittorrent}: ${titleOf(movie)}`;
+    const heading = `${texts().fileFromQBittorrent}: ${title}`;
     const cancel = () => harmlessButton(texts().cancel, dialog.close);
     let isChosen = false;
+    const onUsed = () => {
+        toast(texts().importStarted);
+        isChosen = true;
+        dialog.close();
+    };
 
-    const load = async <T>(path: string, actions: Node[], show: (loaded: T) => void) => {
+    const load = async <L>(path: string, actions: Node[], show: (loaded: L) => void) => {
         dialog.show(heading, [waiting()], [cancel(), ...actions]);
         try {
-            show(await get<T>(path));
+            show(await get<L>(path));
         } catch (error) {
             dialog.show(heading, [problemAlert(await explain(error))], [cancel(), ...actions]);
         }
@@ -48,30 +61,32 @@ export async function chooseFile(movie: MovieToFind, hash?: string) {
             element('span', '', torrent.name),
             element('span', 'hopparrBadges', badge(size(torrent.sizeBytes)), badge(percent(torrent.progress), torrent.progress === 1 ? 'success' : 'info'))));
         created.type = 'button';
-        created.addEventListener('click', () => void showVideos(torrent.hash));
+        created.addEventListener('click', () => void showTorrent(torrent.hash));
         return created;
     };
 
-    const showVideos = (hash: string) => {
+    const showTorrent = (hash: string) => {
         const others = button(texts().otherTorrents, () => void showTorrents());
-        return load<DownloadedVideo[]>(`downloads/${hash}/videos`, [others], videos => {
-            const choices = videos.map(({ path, sizeBytes }) => ({ path, ...choice('hopparrVideo', path, badge(size(sizeBytes))) }));
-            const use = actionButton(texts().useFile, async () => {
-                const { path } = choices.find(({ input }) => input.checked)!;
-                await post(`movies/${movie.tmdbId}/import`, { hash, path });
-                toast(texts().importStarted);
-                isChosen = true;
-                dialog.close();
-            }, 'hp-btn-primary', 'check');
-            use.disabled = true;
-            for (const { input } of choices) input.addEventListener('change', () => { use.disabled = false; });
-            dialog.show(heading,
-                videos.length > 0 ? [element('div', 'hopparrFiles', ...choices.map(({ root }) => root))] : [emptyState(texts().noVideos, 'videocam_off')],
-                [cancel(), others, use]);
+        return load<T[]>(`downloads/${hash}/${kind}`, [others], found => {
+            const { files, use } = showFiles(found, hash, onUsed);
+            dialog.show(heading, found.length > 0 ? files : [emptyState(texts().noVideos, 'videocam_off')], [cancel(), others, use]);
         });
     };
 
-    void (hash ? showVideos(hash) : showTorrents());
+    void (hash ? showTorrent(hash) : showTorrents());
     await dialog.open();
     return isChosen;
 }
+
+/** Lets the admin use a video of a torrent as this movie. */
+export const chooseFile = (movie: MovieToFind, hash?: string) => chooseFromTorrent<DownloadedVideo>(titleOf(movie), 'videos', (videos, hash, onUsed) => {
+    const choices = videos.map(({ path, sizeBytes }) => ({ path, ...choice('hopparrVideo', path, badge(size(sizeBytes))) }));
+    const use = actionButton(texts().useFile, async () => {
+        const { path } = choices.find(({ input }) => input.checked)!;
+        await post(`movies/${movie.tmdbId}/import`, { hash, path });
+        onUsed();
+    }, 'hp-btn-primary', 'check');
+    use.disabled = true;
+    for (const { input } of choices) input.addEventListener('change', () => { use.disabled = false; });
+    return { files: [element('div', 'hopparrFiles', ...choices.map(({ root }) => root))], use };
+}, hash);

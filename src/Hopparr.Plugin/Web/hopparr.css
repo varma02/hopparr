@@ -27,12 +27,13 @@
 @keyframes hopparrSpin { to { transform: rotate(360deg); } }
 
 .hopparrDialog { width: 40em; max-width: calc(100vw - 2em); max-height: calc(100dvh - 2em); }
-.hopparrDialogContent { display: flex; gap: 1.5em; padding: 1.5em; }
+.hopparrDialogContent { display: flex; gap: 1.5em; padding: 0.25em 1.5em 1.5em; }
 .hopparrDialogPoster { display: flex; align-items: center; justify-content: center; flex: 0 0 30%; align-self: flex-start; aspect-ratio: 2 / 3; }
 .hopparrDialogText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-/* Stays in the corner while the rest scrolls, and takes no room. */
-.hopparrDialogClose { position: sticky; z-index: 1; top: 0.5em; float: inline-end; margin: 0.5em 0.5em -5em; background-color: inherit; }
-.hopparrDialogText h2 { margin-top: 0; padding-inline-end: 1.5em; }
+/* Stays in view, and the rest disappears behind it as it scrolls. */
+.hopparrDialogTop { position: sticky; z-index: 1; top: 0; display: flex; justify-content: flex-end; padding: 0.35em 0.5em 0; background: inherit; }
+.hopparrDialogClose { margin: 0; }
+.hopparrDialogText h2 { margin-top: 0; }
 .hopparrLinks { display: flex; gap: 1em; margin-top: 0.5em; }
 .hopparrLinks > a { margin: 0; padding: 0; }
 .hopparrAction { display: flex; flex-wrap: wrap; align-items: center; gap: 1em; }
@@ -64,8 +65,8 @@
 }
 
 .hopparrReportsTitle { margin: 1.5em 0 0.5em; }
-.hopparrReportForm { padding: 1.5em; }
-.hopparrReportForm h2 { margin-top: 0; padding-inline-end: 1.5em; }
+.hopparrReportForm { padding: 0.25em 1.5em 1.5em; }
+.hopparrReportForm h2 { margin-top: 0; }
 .hopparrReportForm label { display: block; margin-bottom: 1.2em; }
 .hopparrReportForm label > *, .hopparrSelect > select { display: block; width: 100%; }
 .hopparrReportForm label > * { margin-top: 0.4em; }

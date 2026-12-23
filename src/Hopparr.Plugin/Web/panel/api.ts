@@ -1,8 +1,8 @@
-import type { RefusalReason, ReportView, RequestView } from '../api';
+import type { RefusalReason, ReportView, RequestView, SeasonRequestView } from '../api';
 import { language } from '../texts';
 import { texts } from './texts';
 
-/* Mirrors Hopparr.Contracts/AdminApi.cs, as the container writes it. */
+/* Mirrors Hopparr.Contracts/AdminApi.cs and AdminSeries.cs, as the container writes it. */
 
 /** Newest first: all that are open or denied for now, and as many finished ones as were asked for. */
 export interface AdminRequests {
@@ -31,6 +31,32 @@ export interface AdminRequestView {
     isExtra: boolean;
 }
 
+export interface AdminSeasonRequests {
+    requests: AdminSeasonRequestView[];
+    hasMore: boolean;
+}
+
+export interface AdminSeasonRequestView {
+    request: SeasonRequestView;
+    requesters: { userName: string }[];
+    /** Episodes that have aired and are neither in the library nor downloading. */
+    missing: number[];
+    downloads: SeasonDownload[];
+    failure: FailureReason | null;
+    importFailure: ImportFailure | null;
+    failureDetail: string | null;
+}
+
+export interface SeasonDownload {
+    name: string;
+    hash: string | null;
+    /** Of this season, that it is downloaded for. */
+    episodes: number[];
+    /** Of the wanted files. */
+    sizeBytes: number | null;
+    progress: number | null;
+}
+
 /** Newest first: all that are open, and as many closed ones as were asked for. */
 export interface AdminReports {
     reports: AdminReportView[];
@@ -44,7 +70,7 @@ export interface AdminReportView {
 }
 
 export type RejectionReason =
-    'WrongMovie' | 'ExtrasOnly' | 'QualityUnknown' | 'QualityNotAllowed' | 'TooSmall' | 'TooLarge' | 'TooFewSeeders'
+    'WrongMovie' | 'WrongSeason' | 'ExtrasOnly' | 'QualityUnknown' | 'QualityNotAllowed' | 'TooSmall' | 'TooLarge' | 'TooFewSeeders'
     | 'BlockedWord' | 'LanguageNotAccepted';
 
 export interface ReleaseView {
@@ -63,6 +89,18 @@ export interface ReleaseView {
     /** The library's version that was downloaded from this release. */
     copy: LibraryCopy | null;
     isDownloading: boolean;
+}
+
+export interface SeriesReleaseView {
+    release: ReleaseView;
+    /** Null when the name does not tell what the release covers, like lastSeason. */
+    firstSeason: number | null;
+    lastSeason: number | null;
+    /** Empty for whole seasons. */
+    episodes: number[];
+    bytesPerEpisode: number | null;
+    /** How many of the season's episodes in the library come from this release. */
+    inLibrary: number;
 }
 
 /** Identifies a version in the library. */
@@ -92,6 +130,12 @@ export interface DownloadedVideo {
     /** In the torrent. */
     path: string;
     sizeBytes: number;
+}
+
+/** A video of a torrent, with what its name says. */
+export interface DownloadedEpisode extends DownloadedVideo {
+    season: number | null;
+    episode: number | null;
 }
 
 /** Every quality with its name on screen, best known first. */
@@ -148,9 +192,17 @@ export interface RequestLimit {
     days: number;
 }
 
+export interface SeasonLimit {
+    seasons: number;
+    days: number;
+}
+
 export interface ServerSettings {
     profile: QualityProfile;
+    /** Its sizes are for one episode. */
+    seriesProfile: QualityProfile;
     globalLimit: RequestLimit | null;
+    globalSeriesLimit: SeasonLimit | null;
     retryHours: number;
     /** Of the Discord messages. */
     alertLanguage: string;
@@ -158,14 +210,16 @@ export interface ServerSettings {
     denialDays: number | null;
     /** From how much of the file on a movie can be watched while it still downloads; null means only when it is complete. */
     watchablePercent: number | null;
+    /** Discord is told about an episode that is still missing this long after it aired. */
+    missingEpisodeDays: number;
 }
 
 export type UserLimitMode = 'Global' | 'Custom' | 'Unlimited' | 'Blocked';
 
-export interface UserLimit {
+export interface UserLimit<L extends RequestLimit | SeasonLimit> {
     userId: string;
     mode: UserLimitMode;
-    limit: RequestLimit | null;
+    limit: L | null;
 }
 
 export interface SiteView {
@@ -212,8 +266,36 @@ export interface LibraryPage {
     total: number;
 }
 
+export interface LibrarySeriesView {
+    itemId: string;
+    title: string;
+    year: number | null;
+    imdbId: string | null;
+    tvdbId: number | null;
+    /** How many of them are in the library. */
+    episodes: number;
+}
+
+export interface LibrarySeriesPage {
+    series: LibrarySeriesView[];
+    total: number;
+}
+
+export interface LibrarySeasonView {
+    /** 0 for specials. */
+    number: number;
+    episodes: LibraryEpisodeView[];
+}
+
+export interface LibraryEpisodeView {
+    /** Several for a file with several episodes; empty when Jellyfin could not tell any. */
+    numbers: number[];
+    title: string | null;
+    file: LibraryVersion;
+}
+
 export interface DeletionPreview {
-    /** Null when the library holds the data itself. */
+    /** Null when the library holds the data itself, and always for episodes. */
     linkTarget: string | null;
     files: string[];
     torrents: { hash: string; name: string; requiredSeedSeconds: number }[];
@@ -226,7 +308,7 @@ export interface DeletionResult {
 }
 
 export type ErrorCode =
-    'InvalidInput' | 'MovieNotFound' | 'RequestNotFound' | 'ReportNotFound' | 'WrongStatus' | 'SiteLoginRequired' | 'SiteCredentialsMissing'
+    'InvalidInput' | 'MovieNotFound' | 'SeriesNotFound' | 'RequestNotFound' | 'ReportNotFound' | 'WrongStatus' | 'SiteLoginRequired' | 'SiteCredentialsMissing'
     | 'SiteLoginRejected' | 'SiteLayoutChanged' | 'DiscordWebhookMissing' | 'LibraryFileUntouchable' | 'LibraryChanged'
     | 'LibraryNotWritable' | 'ServiceUnavailable';
 
@@ -242,6 +324,8 @@ export const get = <T>(path: string, query?: Record<string, string>) =>
 export let changes = 0;
 export const post = <T>(path: string, body?: object) =>
     ApiClient.fetch<T>({ ...request('POST', path, body), dataType: 'json' }).finally(() => { changes++; });
+/** For a question that has a body. */
+export const ask = <T>(path: string, body: object) => ApiClient.fetch<T>({ ...request('POST', path, body), dataType: 'json' });
 export const put = <T>(path: string, body: object) => ApiClient.fetch<T>({ ...request('PUT', path, body), dataType: 'json' });
 
 /** Answers without a body. */

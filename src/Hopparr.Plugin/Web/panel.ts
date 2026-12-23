@@ -1,7 +1,8 @@
 import { element } from './dom';
 import { attentionList } from './panel/attention';
 import type { Section } from './panel/forms';
-import { librarySection } from './panel/library';
+import { libraryMoviesSection } from './panel/libraryMovies';
+import { librarySeriesSection } from './panel/librarySeries';
 import { manualSearchSection } from './panel/manualSearch';
 import { navigation, type View } from './panel/navigation';
 import panelCss from './panel/panel.css' with { type: 'text' };
@@ -14,7 +15,8 @@ import { icon, problemAlert, toasts } from './panel/ui';
 import { usersSection } from './panel/users';
 
 const ICONS: Record<Tab, string> = {
-    requests: 'inbox', reports: 'flag', search: 'search', library: 'movie', profile: 'high_quality', users: 'group', settings: 'settings',
+    requests: 'inbox', reports: 'flag', search: 'search', movies: 'movie', series: 'tv', profile: 'high_quality', users: 'group',
+    settings: 'settings',
 };
 
 /** Jellyfin calls this with the panel's page each time it is opened. */
@@ -26,7 +28,8 @@ export default function (page: HTMLElement) {
         requests: requestsSection(view => go(view), requestCount.show),
         reports: reportsSection(view => go(view), reportCount.show),
         search: manualSearchSection(view => go(view)),
-        library: librarySection(view => go(view)),
+        movies: libraryMoviesSection(view => go(view)),
+        series: librarySeriesSection(view => go(view)),
         profile: profileSection(),
         users: usersSection(),
         settings: settingsSection(() => void attention.refresh()),
