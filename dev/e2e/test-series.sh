@@ -226,7 +226,8 @@ hopparr 'echo 1 > /data/e2e-seed-seconds'
 later 3700
 wait_for 'the others are deleted after their time' 30 eval '[[ -z "$(old)" ]]'
 hopparr 'rm /data/e2e-seed-seconds'
-expect 'with their files' "$(on_disk 'ls /downloads | grep Copper')" "Copper.Lane.S01.$tags"
+# qBittorrent deletes the files a moment after it no longer lists the torrent.
+wait_for 'with their files' 10 eval '[[ "$(on_disk "ls /downloads | grep Copper")" == "Copper.Lane.S01.$tags" ]]'
 expect 'and the season stays' "$(season 102 1 | jq -c '[.request.status, .request.inLibrary, .missing]')" '["Ready",3,[]]'
 expect 'nobody was alerted' "$(discord)" ''
 
@@ -370,7 +371,7 @@ ids="$(versions 'true')"
 shown="$(preview "$ids")"
 expect 'the rest goes with the torrent' "$(delete "$ids" "$shown" "$torrent" '[]' | jq -c '[(.deleted | length), .leftBehind]')" '[4,[]]'
 wait_for 'the series is gone from Jellyfin' 40 is_listed 'Silver Harbor' ''
-expect 'and from the disk' "$(on_disk 'ls /downloads /media/series | grep -c Silver || true') $(torrents Silver)" '0 []'
+wait_for 'and from the disk' 10 eval '[[ "$(on_disk "ls /downloads /media/series | grep -c Silver || true") $(torrents Silver)" == "0 []" ]]'
 
 say '== n. limits, approval, joining and denial'
 bela_id="$(get "$bela" Users/Me | jq -r .Id)"
