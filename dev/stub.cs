@@ -1,8 +1,10 @@
+#!/usr/bin/env dotnet
 #:sdk Microsoft.NET.Sdk.Web
 #:project ../src/Hopparr.Contracts/Hopparr.Contracts.csproj
 #:property PublishAot=false
+#:include stub-series.cs
 
-// A stand-in for the Hopparr container, with invented movies: ./dev.sh run dev/stub.cs
+// A stand-in for the Hopparr container, with invented movies: ./dev.sh run dev/stub.cs. The series are in stub-series.cs.
 // Each movie's request walks through the statuses listed for it, one step every few seconds.
 // The admin's side starts with every problem there is: no nCore login, no webhook, and a request in each state that needs the admin.
 // POST /stub/site/{status}, /stub/library/{status}, /stub/empty/{isEmpty} and /stub/requests/{tmdbId}/{status} set the states that no
@@ -160,7 +162,7 @@ app.Use((context, next) =>
 app.MapGet("/api/search", async (string q, string lang, HttpContext context) =>
 {
     if (q.EndsWith("slow")) await Task.Delay(3000);
-    var term = q.Replace("slow", "").Trim();
+    var term = q.Replace("slow", "").Replace("late", "").Trim();
     return movies
         .Select(movie => movie with { Title = Title(movie, lang) })
         .Where(movie => movie.Title.Contains(term, StringComparison.OrdinalIgnoreCase) || movie.OriginalTitle.Contains(term, StringComparison.OrdinalIgnoreCase) || movie.ImdbId == term)
@@ -186,6 +188,8 @@ app.MapGet("/api/downloads", (string lang, HttpContext context) =>
     requests.Values.Select(request => View(request, lang, User(context))).Where(view => view.IsWatchable));
 app.MapGet("/api/requests/{id:guid}", (Guid id, string lang, HttpContext context) =>
     requests.TryGetValue(id, out var request) ? Results.Ok(View(request, lang, User(context))) : Results.NotFound());
+
+StubSeries.Map(app, step, () => settings.DenialDays);
 
 app.MapGet("/api/reports", (HttpContext context) => reports.Where(r => r.User == User(context)).Select(r => r.Report).Reverse());
 app.MapPost("/api/reports", (CreateReport body, HttpContext context) =>

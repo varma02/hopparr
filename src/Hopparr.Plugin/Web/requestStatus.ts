@@ -1,4 +1,4 @@
-import type { MovieResult, RequestStatus, RequestView } from './api';
+import type { MovieResult, RequestStatus, RequestView, SeasonRequestView } from './api';
 import { button, element } from './dom';
 import { duration } from './duration';
 import { keepUpdated, own, sending, sendRequest } from './requests';
@@ -30,7 +30,7 @@ export function requestAction(movie: MovieResult, describe = requestStatus, onRe
         if (label === shownLabel) return;
         shownLabel = label;
         choice.replaceChildren(...label ? [button('button-submit', text(label), onRequest)] : []);
-    }, movie);
+    }, { movie });
     return { status, choice };
 }
 
@@ -49,13 +49,7 @@ export const spinner = (label: 'sending' | 'searching') =>
 
 export function requestStatus(request: RequestView) {
     const status = statusLine(request);
-    if (request.status === 'Denied') {
-        return [
-            status,
-            ...request.denialReason ? [element('div', 'secondary hopparrReason', request.denialReason)] : [],
-            ...request.block ? [element('div', 'secondary', blockText(request.block))] : [],
-        ];
-    }
+    if (request.status === 'Denied') return [status, ...denial(request)];
     if (request.status !== 'Downloading') return [status];
     const { watching, timeLeft } = downloadTimes(request);
     return [
@@ -66,6 +60,12 @@ export function requestStatus(request: RequestView) {
     ];
 }
 
+/** Why it was denied, and until when it can't be requested again. */
+export const denial = ({ denialReason, block }: Pick<RequestView, 'denialReason' | 'block'>) => [
+    ...denialReason ? [element('div', 'secondary hopparrReason', denialReason)] : [],
+    ...block ? [element('div', 'secondary', blockText(block))] : [],
+];
+
 /** Below a poster there is little room: only what matters most about a download. The dialog says the rest. */
 export function briefStatus(request: RequestView) {
     if (request.status !== 'Downloading') return requestStatus(request);
@@ -74,7 +74,7 @@ export function briefStatus(request: RequestView) {
     return [statusLine(request), ...time ? [element('div', 'secondary', time)] : []];
 }
 
-const statusLine = ({ status, isPaused, progress }: RequestView) =>
+export const statusLine = ({ status, isPaused, progress }: RequestView | SeasonRequestView) =>
     element('div', '', `${text(isPaused ? 'paused' : status)}${status === 'Downloading' ? ` · ${percent(progress ?? 0)}` : ''}`);
 
 /** When a download can be watched, and the time left of the whole download, unless that says nothing new. */
@@ -83,11 +83,14 @@ export function downloadTimes({ isPaused, isWatchable, waitSeconds, etaSeconds }
     const eta = etaSeconds === null ? undefined : duration(etaSeconds);
     const watching = isWatchable ? text('watchable') : wait && fill(text('watchableIn'), { time: wait });
     const isNew = !watching || eta && (isWatchable || eta !== wait);
-    return { watching, timeLeft: isNew && !isPaused ? fill(text('timeLeft'), { time: eta ?? text('calculating') }) : undefined };
+    return { watching, timeLeft: isNew && !isPaused ? timeLeft(etaSeconds) : undefined };
 }
 
+export const timeLeft = (etaSeconds: number | null) =>
+    fill(text('timeLeft'), { time: etaSeconds === null ? text('calculating') : duration(etaSeconds) });
+
 /** Why playing a movie that is still downloading may stop. */
-export function watchWarning({ waitSeconds }: RequestView) {
+export function watchWarning({ waitSeconds }: Pick<RequestView, 'waitSeconds'>) {
     if (waitSeconds === 0) return [];
     const warning = waitSeconds === null ? text('stalledDownload') : fill(text('slowDownload'), { time: duration(waitSeconds) });
     return [element('div', 'secondary', warning)];

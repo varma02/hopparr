@@ -1,9 +1,10 @@
-import { element, poster } from './dom';
+import { element, poster, type PosterIcon } from './dom';
 
 interface CardContent {
     title: string;
     subtitle: string;
     posterUrl: string | null;
+    icon: PosterIcon;
     onOpen: () => void;
     /** Over the poster while the mouse is on the card. Without a mouse it is left out, and the poster has to lead to the same. */
     overlay: HTMLElement;
@@ -12,8 +13,8 @@ interface CardContent {
 }
 
 /** A poster card like Jellyfin's own. */
-export function card({ title, subtitle, posterUrl, onOpen, overlay, status }: CardContent) {
-    const image = element('button', 'cardImageContainer coveredImage cardContent hopparrCardPoster', poster(posterUrl));
+export function card({ title, subtitle, posterUrl, icon, onOpen, overlay, status }: CardContent) {
+    const image = element('button', 'cardImageContainer coveredImage cardContent hopparrCardPoster', poster(posterUrl, icon));
     image.type = 'button';
     image.ariaLabel = title;
     image.addEventListener('click', onOpen);

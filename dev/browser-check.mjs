@@ -2,7 +2,7 @@
 // Run one scenario at a time from the project folder, desktopEnglish first and on a freshly started stub:
 //   podman run --rm --pod hopparr-plugin-test --security-opt label=disable -v "$PWD/dev/.run/node:/n" -v "$PWD/dev:/d" \
 //     mcr.microsoft.com/playwright:v1.66.1-noble node /d/browser-check.mjs desktopEnglish
-import { api, appears, BASE, check, DESKTOP, finish, login, PHONE, shot } from './browser.mjs';
+import { api, appears, BASE, check, DESKTOP, finish, login, PHONE, recordToasts, shot } from './browser.mjs';
 
 const card = (page, title) => page.locator('.hopparrCard', { has: page.getByText(title, { exact: true }) });
 /** A line of "My requests". */
@@ -39,7 +39,7 @@ async function closeDialog(page) {
 async function desktopEnglish() {
     const page = await login('anna', 'en-US', DESKTOP);
     await search(page, 'harbor slow');
-    await appears('says that it is still looking', page.locator('.hopparrSearch').getByText('Looking for more movies…'));
+    await appears('says that it is still looking', page.locator('.hopparrSearch').getByText('Looking for more…'));
     await page.waitForTimeout(1500);
     check('no "no results" while looking', await page.locator('.noItemsMessage:visible').count() === 0);
     await shot(page, 'desktop-searching-en');
@@ -247,6 +247,12 @@ const stub = (page, path) => page.request.post(`http://127.0.0.1:8080/stub/${pat
 const itemIds = page => page.evaluate(async () => {
     const { Items } = await ApiClient.getItems(ApiClient.getCurrentUserId(), { Recursive: true, IncludeItemTypes: 'Movie' });
     return Object.fromEntries(Items.map(item => [item.Name.split(' (')[0], item.Id]));
+});
+
+/** The series that only the library has, by type. */
+const longNight = page => page.evaluate(async () => {
+    const { Items } = await ApiClient.getItems(ApiClient.getCurrentUserId(), { Recursive: true, IncludeItemTypes: 'Series,Season,Episode' });
+    return Object.fromEntries(Items.filter(item => (item.SeriesName ?? item.Name).startsWith('Long Night')).map(item => [item.Type, item.Id]));
 });
 
 async function openItem(page, id) {
@@ -527,10 +533,7 @@ async function reporting() {
         if (message) await dialog(page).getByLabel('Details').fill(message);
         await dialog(page).getByRole('button', { name: 'Send' }).click();
     };
-    const ids = await page.evaluate(async () => {
-        const { Items } = await ApiClient.getItems(ApiClient.getCurrentUserId(), { Recursive: true, IncludeItemTypes: 'Movie,Series,Season,Episode' });
-        return Object.fromEntries(Items.map(item => [item.Type === 'Movie' ? item.Name.split(' (')[0] : item.Type, item.Id]));
-    });
+    const ids = { ...await itemIds(page), ...await longNight(page) };
 
     await openRequests(page);
     await page.waitForTimeout(1500);
@@ -565,7 +568,8 @@ async function reporting() {
     await openRequests(page);
     await appears('my reports', page.locator('.hopparrReportsTitle').getByText('My reports'));
     const titles = await page.locator('.hopparrReportsTitle ~ div .hopparrRowTitle').allInnerTexts();
-    check('newest first, with their numbers', /^Long Night · S01E02 · Episode 2\|Long Night · S01\|Long Night( \(\d+\))?\|Winter Sun .*\(2017\)$/.test(titles.join('|')), titles.join('|'));
+    // Without metadata Jellyfin calls the episode one or the other.
+    check('newest first, with their numbers', /^Long Night · S01E02 · (Episode 2|Long Night S01E02)\|Long Night · S01\|Long Night( \(\d+\))?\|Winter Sun .*\(2017\)$/.test(titles.join('|')), titles.join('|'));
     await appears('status', row(page, 'Winter Sun').getByText('Waiting for the admin'));
     await appears('the message as text', row(page, 'Winter Sun').getByText('It ends early'));
     check('nothing in it ran', !(await page.title()).includes('hacked') && await row(page, 'Winter Sun').locator('img[src="x"]').count() === 0);
@@ -616,6 +620,259 @@ async function reportingPhone() {
     check('no script errors', page.errors.length === 0, page.errors.join('; '));
 }
 
-const scenarios = { reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
+const season = (page, name) => dialog(page).locator('.hopparrSeason', { has: page.getByText(name, { exact: true }) });
+const states = async page => (await dialog(page).locator('.hopparrSeasonState').allInnerTexts()).slice(1).join('|');
+const toasts = page => page.evaluate(() => window.toasts);
+
+async function openShow(page, query, title) {
+    await search(page, query);
+    await openDialog(page, title);
+    await dialog(page).locator('.hopparrSeasons').waitFor();
+}
+
+async function requestSeasons(page, ...names) {
+    for (const name of names) await season(page, name).click();
+    await dialog(page).locator('.hopparrSeasonsAction .button-submit').click();
+    await dialog(page).locator('.hopparrSpinner').waitFor();
+    await dialog(page).locator('.hopparrSpinner').waitFor({ state: 'detached' });
+}
+
+/** Search, dialog, requests and toasts of series. Needs a freshly started stub. */
+async function series() {
+    const page = await login('anna', 'en-US', DESKTOP);
+    const kinds = () => page.locator('.hopparrKind').allInnerTexts();
+    const isLooking = page.locator('.hopparrSearch').getByText('Looking for more…');
+
+    // Movies and series are searched at the same time, and neither waits for the other.
+    await search(page, 'river late');
+    await appears('movies are there', card(page, 'Slow River'));
+    check('while series are looked for', await isLooking.count() === 1 && (await kinds()).join() === 'Movies');
+    await appears('then the series', card(page, 'Riverside Stories'));
+    check('and it looks no more', await isLooking.count() === 0 && (await kinds()).join() === 'Movies,Shows', (await kinds()).join());
+    await search(page, 'river slow');
+    await isLooking.waitFor();
+    await appears('series are there', card(page, 'Riverside Stories'));
+    check('while movies are looked for', await isLooking.count() === 1 && (await kinds()).join() === 'Shows', (await kinds()).join());
+    await card(page, 'Slow River').waitFor();
+    check('movies above series', (await kinds()).join() === 'Movies,Shows');
+    await page.evaluate(() => { location.hash = '#/search?collectionType=tvshows&query=river'; });
+    await page.waitForFunction(() => document.querySelectorAll('.hopparrKind').length === 1 && !document.querySelector('.hopparrLoading'));
+    check('only series in the search for shows', (await kinds()).join() === 'Shows');
+    await page.evaluate(() => { location.hash = '#/home'; });
+    await page.waitForTimeout(1000);
+    await search(page, 'broken');
+    await appears('says when one of the two failed', page.getByText('Some results could not be loaded'));
+    check('without a heading', !await page.getByText('Not in the library yet').isVisible());
+
+    // The card, and the choice of seasons.
+    await search(page, 's');
+    const skies = card(page, 'Strange Skies');
+    await skies.waitFor();
+    await skies.scrollIntoViewIfNeeded();
+    await skies.locator('.cardText-first').hover();
+    await page.waitForTimeout(400);
+    check('a line for one that is partly in the library', await card(page, 'The Night Ferry').getByText('Partly in the library').count() === 1 && await skies.locator('.hopparrStatus:empty').count() === 1);
+    check('a TV without a poster', await card(page, 'Nameless Station').locator('.cardImageIcon.tv').count() === 1);
+    await shot(page, 'desktop-series-search-en');
+    await skies.getByRole('button', { name: 'Request' }).click();
+    await appears('the button opens the dialog', dialog(page).getByText('A radio astronomer'));
+    const address = name => dialog(page).getByRole('link', { name, exact: true }).getAttribute('href');
+    check('links to IMDb and TVDB', await address('IMDb') === 'https://www.imdb.com/title/tt0000102/' && await address('TVDB') === 'https://thetvdb.com/dereferrer/series/102');
+    check('credit for TVDB', await address('Metadata provided by TheTVDB') === 'https://thetvdb.com');
+    check('state of each season', /^8 episodes\|4 of 10 aired\|Airs from \w+ \d+, \d{4}\|Not aired yet$/.test(await states(page)), await states(page));
+    const boxes = dialog(page).getByRole('checkbox');
+    check('a box for the two that can be requested, and for all', await boxes.count() === 3);
+    const send = dialog(page).locator('.hopparrSeasonsAction .button-submit');
+    check('nothing to send yet', await send.isDisabled() && await send.innerText() === 'Request');
+    await season(page, 'All seasons').click();
+    check('all of them', await boxes.evaluateAll(all => all.every(box => box.checked)) && await send.innerText() === 'Request 2 seasons');
+    await season(page, 'Season 1').click();
+    check('all but one', await boxes.first().evaluate(box => box.indeterminate && !box.checked) && await send.innerText() === 'Request 1 season');
+    await season(page, 'Season 3').click({ force: true });
+    check('a season without a box can\'t be chosen', await send.innerText() === 'Request 1 season');
+    await page.waitForTimeout(5500);
+    check('polling keeps the choice', await season(page, 'Season 2').getByRole('checkbox').isChecked());
+    await shot(page, 'desktop-series-dialog-en');
+    await season(page, 'Season 1').click();
+    await send.click();
+    await appears('spinner while searching', dialog(page).locator('.hopparrSpinner'), 1000);
+    check('nothing can be changed meanwhile', await boxes.evaluateAll(all => all.every(box => box.disabled)));
+    await shot(page, 'desktop-series-sending-en');
+    await dialog(page).locator('.hopparrSpinner').waitFor({ state: 'detached' });
+    check('each season\'s result in its row', /^Downloading · \d+%\|Downloading · \d+%\|Airs/.test(await states(page)), await states(page));
+    check('nothing left to request', await boxes.count() === 0 && !await send.isVisible());
+    await shot(page, 'desktop-series-requested-en');
+    await appears('one follows until it is complete', season(page, 'Season 1').getByText('In the library'), 25000);
+    await appears('the other until the next episode', season(page, 'Season 2').getByText('Up to date'), 10000);
+    await dialog(page).getByRole('button', { name: 'Go to the show' }).click();
+    await page.waitForURL(/#\/details\?id=/);
+    await appears('the way to the series, found by its TVDB ID', page.locator('#itemDetailPage:not(.hide)').getByText('Strange Skies').first());
+    const first = 'Strange Skies · Season 1 is ready to watch!,Strange Skies · Season 2: 4 new episodes';
+    check('a toast for the season, and one for the batch of episodes', (await toasts(page)).sort().join() === first, (await toasts(page)).join());
+
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+/** The list of requests, and the toasts while a season airs. Needs a freshly started stub. */
+async function seriesAiring() {
+    const page = await login('anna', 'en-US', DESKTOP);
+    await openShow(page, 'skies', 'Strange Skies');
+    await requestSeasons(page, 'Season 2');
+    await appears('up to date', season(page, 'Season 2').getByText('Up to date'), 25000);
+    await closeDialog(page);
+    await openShow(page, 'keepers', 'The Lighthouse Keepers');
+    check('one episode', (await states(page)).endsWith('|1 episode'), await states(page));
+    await requestSeasons(page, 'Season 2');
+    await appears('a long search goes on', season(page, 'Season 2').getByText(/Requested|Logged/));
+    await appears('not found yet', season(page, 'Season 2').getByText('Logged, this may take longer'), 15000);
+    await closeDialog(page);
+    await search(page, 'harbor');
+    await openDialog(page, 'Winter Harbor');
+    await dialog(page).getByRole('button', { name: 'Request' }).click();
+    await dialog(page).locator('.hopparrSpinner').waitFor({ state: 'detached' });
+    await closeDialog(page);
+    await openRequests(page);
+    await row(page, 'Winter Harbor').waitFor();
+    const titles = await page.locator('.hopparrRowTitle').allInnerTexts();
+    check('movies and seasons in one list, newest first', /^Winter Harbor \(2021\)\|The Lighthouse Keepers · Season 2\|Strange Skies · Season 2$/.test(titles.join('|')), titles.join('|'));
+    await appears('how many episodes, and the next one', row(page, 'Strange Skies · Season 2').getByText(/^4 of 10 episodes · next on \w+day, \w+ \d+$/));
+    check('no bar when nothing downloads', await page.locator('.hopparrRow .itemProgressBar').count() === 0);
+    await row(page, 'Keepers').click();
+    await appears('nothing of it is there: the dialog', season(page, 'Season 2').getByText('Logged, this may take longer'));
+    check('without a way to it', !await dialog(page).getByRole('button', { name: 'Go to the show' }).isVisible());
+    await closeDialog(page);
+
+    // The other episodes arrive.
+    const revisit = async () => {
+        await page.reload();
+        await page.waitForFunction(() => window.ApiClient);
+        await recordToasts(page);
+        await page.waitForTimeout(6500);
+    };
+    await revisit();
+    check('no toast for what is known', (await toasts(page)).length === 0, (await toasts(page)).join());
+    await stub(page, 'series/102/2/arrive');
+    await revisit();
+    check('one for the next episode', (await toasts(page)).join() === 'Strange Skies · Season 2: 1 new episode', (await toasts(page)).join());
+    await appears('it is counted', row(page, 'Strange Skies · Season 2').getByText('5 of 10 episodes'));
+    for (let episode = 6; episode <= 10; episode++) await stub(page, 'series/102/2/arrive');
+    await revisit();
+    check('one for the complete season', (await toasts(page)).join() === 'Strange Skies · Season 2 is ready to watch!', (await toasts(page)).join());
+    await stub(page, 'series/102/2/Downloading');
+    await revisit();
+    await appears('a bar while something downloads', row(page, 'Strange Skies · Season 2').locator('.itemProgressBar'));
+    await page.mouse.move(0, 0);
+    await shot(page, 'desktop-series-requests-en');
+    await row(page, 'Strange Skies').click();
+    await page.waitForURL(/#\/details\?id=/, { timeout: 8000 }).then(() => check('its row opens the series', true), () => check('its row opens the series', false, page.url()));
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+/** Seasons that others requested or that can't be requested, and episodes that still download. Needs a freshly started stub. */
+async function seriesOthers() {
+    const page = await login('anna', 'en-US', DESKTOP);
+    await openShow(page, 'river', 'Riverside Stories');
+    await appears('denied: why, as text', season(page, 'Season 1').getByText('It is on another service, <b>sorry</b>.'));
+    await appears('and until when', season(page, 'Season 1').getByText(/^Can be requested again from \w+ \d+, \d{4}$/));
+    await appears('somebody else\'s', season(page, 'Season 2').getByText('Waiting for approval'));
+    check('that can be joined, not the denied one', await season(page, 'Season 2').getByRole('checkbox').count() === 1 && await season(page, 'Season 1').getByRole('checkbox').count() === 0);
+    await requestSeasons(page, 'Season 2', 'Season 3');
+    check('joined', await season(page, 'Season 2').getByRole('checkbox').count() === 0);
+    await appears('one\'s own waits too', season(page, 'Season 3').getByText('Waiting for approval'));
+    await shot(page, 'desktop-series-waiting-en');
+    await stub(page, 'series/105/2/Searching');
+    await appears('approved', season(page, 'Season 2').getByText('Requested'), 70000);
+    await appears('denied', season(page, 'Season 3').getByText('Request denied'));
+    await closeDialog(page);
+    await openRequests(page);
+    await appears('my requests: denied, and why', row(page, 'Riverside Stories · Season 3').getByText('It is on another service, <b>sorry</b>.'));
+    check('one\'s own and the joined one', await page.locator('.hopparrRow').count() === 2);
+
+    await openShow(page, 'forbidden', 'Forbidden Stories');
+    await requestSeasons(page, 'All seasons');
+    await appears('a refusal says why', dialog(page).getByText('You can\'t request shows'));
+    check('instead of the button', !await dialog(page).getByRole('button', { name: 'Request' }).isVisible());
+    check('and nothing was requested', await states(page) === '6 episodes|6 episodes', await states(page));
+    await shot(page, 'desktop-series-refused-en');
+    await season(page, 'Season 2').click();
+    check('until another one is chosen', await dialog(page).getByRole('button', { name: 'Request 1 season' }).isVisible() && !await dialog(page).getByText('You can\'t request shows').isVisible());
+    await closeDialog(page);
+
+    // Partly in the library, and an episode that can be watched while it downloads.
+    await openShow(page, 'ferry', 'The Night Ferry');
+    check('what is there', /^In the library\|Downloading · \d+%\|3 of 8 in the library$/.test(await states(page)), await states(page));
+    await shot(page, 'desktop-series-partly-en');
+    await dialog(page).getByRole('button', { name: 'Go to the show' }).click();
+    await page.waitForURL(/#\/details\?id=/);
+    await appears('the way to the series, found by its IMDb ID', page.locator('#itemDetailPage:not(.hide)').getByText('The Night Ferry').first());
+    const episodes = await page.evaluate(async () => {
+        const { Items } = await ApiClient.getItems(ApiClient.getCurrentUserId(), { Recursive: true, IncludeItemTypes: 'Episode' });
+        return Object.fromEntries(Items.map(item => [`${item.SeriesName.split(' (')[0]} ${item.ParentIndexNumber}x${item.IndexNumber}`, item.Id]));
+    });
+    await openItem(page, episodes['The Night Ferry 2x2']);
+    await appears('notice on the episode\'s page', notice(page).getByText('Still downloading: 95%'));
+    await appears('with the warning', notice(page).getByText('Better wait about 45 minutes'));
+    await page.waitForTimeout(1000);
+    await shot(page, 'desktop-series-notice-en');
+    for (const other of ['The Night Ferry 2x1', 'The Night Ferry 1x2', 'Long Night 1x2']) {
+        await openItem(page, episodes[other]);
+        await page.waitForTimeout(1500);
+        check(`none for ${other}`, await notice(page).count() === 0);
+    }
+    await openItem(page, episodes['The Night Ferry 2x2']);
+    await notice(page).waitFor();
+    await stub(page, 'series/103/2/Ready');
+    await notice(page).waitFor({ state: 'detached', timeout: 8000 }).then(() => check('gone when it is complete', true), () => check('gone when it is complete', false));
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+/** On a phone, in Hungarian, with awkward texts. Needs a freshly started stub. */
+async function seriesPhone() {
+    const page = await login('anna', 'hu-HU', PHONE);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= 390 && [...document.querySelectorAll('.hopparrDialog')].every(d => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().bottom <= innerHeight));
+    await openShow(page, 'csatorna', 'A <b>titkos</b> csatorna');
+    check('HTML stays text', await page.title() !== 'hacked' && await dialog(page).locator('img[src="x"]').count() === 0);
+    check('a single season: no "all"', !await season(page, 'Minden évad').isVisible());
+    await closeDialog(page);
+
+    await openShow(page, 'krimisorozat', 'A rendkívül hosszú című, minden évadában új helyszínen játszódó tengerparti krimisorozat');
+    check('a long list fits the screen', await fits());
+    await shot(page, 'phone-series-long-hu');
+    await season(page, '20. évad').tap();
+    await season(page, '24. évad').tap();
+    const [send, close] = [dialog(page).getByRole('button', { name: 'Kérek 2 évadot' }), dialog(page).locator('.hopparrDialogClose')];
+    const inView = locator => locator.evaluate(node => { const box = node.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; });
+    check('the button and the X stay in view', await inView(send) && await inView(close));
+    await shot(page, 'phone-series-long-end-hu');
+    await closeDialog(page);
+
+    await openShow(page, 'égbolt', 'Különös égbolt');
+    check('hu: states', /^8 rész\|10 részből 4 ment le\|Kezdés: \d{4}\. \S+ \d+\.\|Még nem kezdődött el$/.test(await states(page)), await states(page));
+    await shot(page, 'phone-series-dialog-hu');
+    await season(page, 'Minden évad').tap();
+    await dialog(page).getByRole('button', { name: 'Kérek 2 évadot' }).tap();
+    await appears('hu: result', season(page, '2. évad').getByText('Letöltődik'));
+    await page.waitForTimeout(500);
+    await shot(page, 'phone-series-requested-hu');
+    await closeDialog(page);
+    await openRequests(page);
+    await appears('hu: the season\'s title', row(page, 'Különös égbolt · 2. évad').getByText('Letöltődik'));
+    await appears('hu: episodes and the next one', row(page, 'Különös égbolt · 2. évad').getByText(/^(10 részből \d megvan · )?következő: \S+ \d+\., \S+$/));
+    check('fits the screen', await fits());
+    await shot(page, 'phone-series-requests-hu');
+    await page.waitForFunction(() => window.toasts.length === 2, null, { timeout: 30000 });
+    check('hu: toasts', (await toasts(page)).sort().join() === 'Különös égbolt · 1. évad megnézhető!,Különös égbolt · 2. évad: 4 új rész', (await toasts(page)).join());
+    await appears('hu: up to date', row(page, 'Különös égbolt · 2. évad').getByText('Naprakész'));
+
+    await page.evaluate(() => localStorage.setItem(`${ApiClient.getCurrentUserId()}-appTheme`, 'light'));
+    await page.reload();
+    await page.locator('.hopparrRow').first().waitFor();
+    await openShow(page, 'folyóparti', 'Folyóparti történetek');
+    await season(page, '4. évad').tap();
+    await shot(page, 'phone-series-light-hu');
+    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+}
+
+const scenarios = { series, seriesAiring, seriesOthers, seriesPhone, reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
 await scenarios[process.argv[2]]();
 await finish();

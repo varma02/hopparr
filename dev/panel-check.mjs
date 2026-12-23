@@ -1186,7 +1186,7 @@ async function reports() {
     }, { itemId, problem, message });
     const ids = await page.evaluate(async () => {
         const { Items } = await ApiClient.getItems(ApiClient.getCurrentUserId(), { Recursive: true, IncludeItemTypes: 'Movie,Episode' });
-        return Object.fromEntries(Items.map(item => [item.Type === 'Movie' ? item.Name.split(' (')[0] : item.Type, item.Id]));
+        return Object.fromEntries(Items.filter(item => item.Type === 'Movie' || item.SeriesName.startsWith('Long Night')).map(item => [item.Type === 'Movie' ? item.Name.split(' (')[0] : item.Type, item.Id]));
     });
 
     await openPanel(page);

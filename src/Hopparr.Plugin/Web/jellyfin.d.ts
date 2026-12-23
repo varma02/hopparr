@@ -5,12 +5,22 @@ interface JellyfinApiClient {
     /** Without a dataType it resolves to the response itself. It always rejects with the response itself. */
     fetch<T = Response>(request: { type: 'GET' | 'POST' | 'PUT'; url: string; dataType?: 'json'; contentType?: string; data?: string }): Promise<T>;
     serverId(): string;
-    getItem(userId: string, itemId: string): Promise<{ Type: string; LocationType?: string; ProviderIds: { Tmdb?: string; Imdb?: string } }>;
+    getItem(userId: string, itemId: string): Promise<JellyfinItem>;
     getUsers(): Promise<{ Id: string; Name: string; Policy: { IsAdministrator: boolean } }[]>;
     getPluginConfiguration<T>(pluginId: string): Promise<T>;
     updatePluginConfiguration(pluginId: string, configuration: object): Promise<unknown>;
     getNamedConfiguration<T>(name: string): Promise<T>;
     updateNamedConfiguration(name: string, configuration: object): Promise<unknown>;
+}
+
+interface JellyfinItem {
+    Type: string;
+    LocationType?: string;
+    ProviderIds: { Tmdb?: string; Tvdb?: string; Imdb?: string };
+    /** Only of an episode, like the numbers of its season and its own. */
+    SeriesId?: string;
+    ParentIndexNumber?: number;
+    IndexNumber?: number;
 }
 
 declare const ApiClient: JellyfinApiClient;
