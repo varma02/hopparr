@@ -69,6 +69,9 @@ seeder_comes_back() {
   podman exec hopparr-e2e-seeder sh -c 'curl -sSf -H "Authorization: Bearer $(cat /tmp/api-key)" -d hashes=all http://127.0.0.1:8080/api/v2/torrents/reannounce'
 }
 
+# told <what> <number> <pattern>: waits for so many Discord messages like that. What is settled before it is sent is not sent any more.
+told() { wait_for "$1" 15 eval "[[ \"\$(discord | grep -c '$3')\" == $2 ]]"; }
+
 hopparr() { podman exec hopparr-e2e-hopparr sh -c "$1"; }
 shift_now() { hopparr 'cat /data/e2e-clock 2> /dev/null || echo 0'; }
 # later <seconds>: moves Hopparr's clock. In one step, so that it never reads half a number.
@@ -368,6 +371,7 @@ limit() { admin PUT users/series-limits "{\"userId\":\"${bela_id:0:8}-${bela_id:
 limit '"mode":"Custom","limit":{"seasons":2,"days":60}'
 expect 'the first goes on, the others wait' "$(request "$bela" 106 '[1,2,3]' | jq -c 'map([.season, .status])')" \
   '[[1,"Downloading"],[2,"WaitingForApproval"],[3,"WaitingForApproval"]]'
+told 'Discord asks for approval of both' 2 'Csendes láp.*S0[23].*béla.*jóváhagyás'
 expect 'approval starts one' "$(admin POST "series/requests/$(season_id 106 2)/approve?lang=hu" | jq -r .request.status)" Downloading
 expect 'someone else within the limit starts the other by joining' "$(request "$anna" 106 '[3]' | jq -c 'map([.status, .isMine])')" '[["Downloading",true]]'
 expect 'both have requested it' "$(season 106 3 | jq -c '.requesters | map(.userName)')" '["béla","anna"]'
@@ -377,6 +381,7 @@ limit '"mode":"Blocked","limit":null'
 expect 'a blocked user is refused' "$(request "$bela" 107 '[1]')" '{"reason":"UserBlocked"}'
 limit '"mode":"Global","limit":null'
 expect 'nothing suitable' "$(request "$anna" 107 '[1]' | jq -r '.[0].status')" NotFound
+told 'Discord tells it' 1 'Üres öböl.*S01.*anna: nem találtam'
 expect 'someone else joins' "$(request "$bela" 107 '[1]' | jq -c 'map([.status, .isMine])')" '[["NotFound",true]]'
 admin POST "series/requests/$(season_id 107 1)/deny?lang=hu" '{"reason":"Majd ha lesz."}' > /dev/null
 expect 'both see why it is denied' "$(get "$bela" 'Hopparr/Series/Requests?lang=hu' | jq -c '.[] | select(.tvdbId == 107) | [.status, .denialReason, .block != null]')" '["Denied","Majd ha lesz.",true]'
@@ -391,12 +396,13 @@ expect 'it is sent' "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization
 report="$(admin GET 'reports?closed=50' | jq -c 'first(.reports[] | select(.report.item.kind == "Episode"))')"
 expect 'the admin sees which episode' "$(jq -c '[.report.item.title, .report.item.season, .report.item.episode, .report.problem, .report.message, .reporter.userName]' <<< "$report")" \
   '["First Light",1,2,"Video","Kockás","béla"]'
+told 'Discord says so' 1 'First Light S01E02.*béla hibát jelentett (kép).*Kockás'
 expect 'resolved' "$(admin POST "reports/$(jq -r .report.id <<< "$report")/resolve" | jq -r .report.status)" Resolved
 
 say '== Discord got'
 sleep 7
 discord
-expect 'only what needed the admin' "$(discord | grep -c 'Csendes láp.*S0[23].*jóváhagyás') $(discord | grep -c 'Üres öböl.*S01.*nem találtam') $(discord | grep -c 'First Light S01E02.*béla hibát jelentett (kép)') $(discord | wc -l)" '2 1 1 4'
+expect 'only these four messages' "$(discord | wc -l)" 4
 say '== Jellyfin has'
 for title in 'First Light' 'Copper Lane' 'Amber Field' 'Old River' 'Green Tower' 'Quiet Marsh'; do echo "$title: $(listed "$title")"; done
 say 'All passed'

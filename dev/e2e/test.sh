@@ -173,8 +173,7 @@ expect 'it is stopped, but its files stay' "$(admin POST "requests/$id/stop" '{"
 sleep 2
 expect 'only the link is gone' "$(on_disk 'ls /downloads /media/movies/Eighth* | grep -c "Eighth.*1080p" || true')" 1
 expect 'the same release continues' "$(download 8 8-1)" "$id"
-reach "$id" ".request.progress >= $before"
-(( $(as_admin "$id" | jq '.request.waitSeconds != null and .sizeBytes > 0 | if . then 1 else 0 end') )) || fail 'no wait or size'
+reach "$id" ".request.progress >= $before and .request.waitSeconds != null and .sizeBytes > 0"
 expect 'it is stopped with its files' "$(admin POST "requests/$id/stop" '{"deleteFiles":true}' | jq -c '[.request.status, .torrentHash]')" '["Stopped",null]'
 expect 'without its torrent' "$(qbt info | jq '[.[] | select(.name | test("Eighth.*1080p"))] | length')" 0
 sleep 2
