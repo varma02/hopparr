@@ -134,13 +134,16 @@ function buttonsOf({ request }: AdminRequestView | AdminSeasonRequestView, { pat
     if (status === 'Stopped' || status === 'Failed') buttons.push(actionButton(texts().searchAgain, () => act('approve'), '', 'refresh'));
     if (block) buttons.push(actionButton(texts().allowAgain, () => act('allow'), '', 'lock_open'));
     if (status !== 'Importing' && status !== 'Ready') buttons.push(button(texts().searchManually, () => go(search), '', 'search'));
+    const stop = () => button(texts().stop, () => askToStop(url, title, stopHelp, refresh), 'hp-error', 'stop');
     if (status === 'Downloading') {
         buttons.push(element('div', 'hopparrPair',
             isPaused
                 ? actionButton(texts().resume, () => act('resume'), '', 'play_arrow')
                 : actionButton(texts().pause, () => act('pause'), '', 'pause'),
-            button(texts().stop, () => askToStop(url, title, stopHelp, refresh), 'hp-error', 'stop')));
+            stop()));
     }
+    // Ends the wait for the next episodes.
+    if (status === 'Airing') buttons.push(stop());
     if (NEEDS_ADMIN.includes(status)) buttons.push(button(texts().deny, () => askToDeny(url, title, refresh), 'hp-btn-ghost hp-error', 'close'));
     return buttons;
 }

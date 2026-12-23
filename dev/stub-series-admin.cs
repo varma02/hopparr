@@ -65,7 +65,7 @@ static class StubSeriesAdmin
             var closed = newest.Where(view => view.Request is { Status: Ready or Denied, Block: null }).ToList();
             return new AdminSeasonRequests([.. newest.Except(closed.Skip(finished))], closed.Count > finished);
         });
-        requests.MapPost("/{id:guid}/stop", (Guid id, StopDownload body, string lang) => Change(id, lang, [Downloading], request =>
+        requests.MapPost("/{id:guid}/stop", (Guid id, StopDownload body, string lang) => Change(id, lang, [Downloading, Airing], request =>
         {
             calls.Enqueue(body);
             request.Restart(Stopped);

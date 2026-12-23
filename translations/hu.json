@@ -163,7 +163,7 @@
     "stop": "Leállítás",
     "reallyStop": "Leállítod ezt a letöltést?",
     "stopHelp": "A torrent kikerül a qBittorrentből. A kérés ezután rád vár: újra kereshetsz, választhatsz másik kiadást, vagy elutasíthatod.",
-    "stopSeasonHelp": "Minden leáll, ami ehhez az évadhoz töltődik; a könyvtárban lévő részek megmaradnak. A kérés ezután rád vár: újra kereshetsz, választhatsz másik kiadást, vagy elutasíthatod.",
+    "stopSeasonHelp": "Minden leáll, ami ehhez az évadhoz töltődik, és a Hopparr nem vár tovább az új részekre. A könyvtárban lévő részek megmaradnak. A kérés ezután rád vár: újra kereshetsz, választhatsz másik kiadást, vagy elutasíthatod.",
     "deleteFiles": "A torrent fájljait is törlöm",
     "deleteFilesHelp": "Ha megtartod őket, ugyanaz a kiadás később onnan folytatódik, ahol abbamaradt.",
     "allowAgain": "Újra engedélyezem",

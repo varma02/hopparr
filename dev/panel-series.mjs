@@ -58,7 +58,7 @@ async function seriesRequests() {
     await shot(page, 'series-requests-en');
     check('waiting for approval: nothing is missing yet', await row(page, 'Riverside Stories (2016) · Season 2').getByText('Missing:').count() === 0);
     const courier = row(page, 'Weekly Courier');
-    check('one that airs is up to date', await badges(courier) === 'Up to date|4 of 10 episodes' && await names(courier) === 'Search manually', `${await badges(courier)} ${await names(courier)}`);
+    check('one that airs is up to date', await badges(courier) === 'Up to date|4 of 10 episodes' && await names(courier) === 'Search manually,Stop', `${await badges(courier)} ${await names(courier)}`);
     check('HTML stays text', await page.title() !== 'hacked' && await row(page, '<b>Loud</b> & <i>Clear</i>').locator('b, i').count() === 0);
 
     // Pause, resume and stop.
@@ -69,7 +69,7 @@ async function seriesRequests() {
     await button(copper, 'Resume').click();
     await appears('resumed', copper.getByText('Downloading', { exact: true }));
     await button(copper, 'Stop').click();
-    await appears('stopping keeps what is there', modal(page).getByText('episodes in the library stay'));
+    await appears('stopping keeps what is there', modal(page).getByText('Episodes in the library stay'));
     check('the files go too by default', await modal(page).getByLabel('Also delete torrent files').isChecked());
     await shot(page, 'series-stop-en');
     await button(modal(page), 'Stop').click();
@@ -77,6 +77,11 @@ async function seriesRequests() {
     await appears('what is missing now', copper.getByText('Missing: E04-E09', { exact: true }));
     check('the season was stopped', JSON.stringify(await calls(page)) === '[{"deleteFiles":true}]', JSON.stringify(await calls(page)));
     check('and counts', await visible(page, '.hopparrCount').innerText() === '11');
+
+    await button(courier, 'Stop').click();
+    await appears('one that airs can be stopped too', modal(page).getByText('no longer waits for new episodes'));
+    await button(modal(page), 'Stop').click();
+    await appears('it waits no longer', courier.getByText('Stopped', { exact: true }));
 
     // A season that failed.
     const orchard = row(page, 'Glass Orchard');

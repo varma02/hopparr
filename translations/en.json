@@ -163,7 +163,7 @@
     "stop": "Stop",
     "reallyStop": "Stop this download?",
     "stopHelp": "The torrent is removed from qBittorrent. The request then waits for you: you can search again, pick another release or deny it.",
-    "stopSeasonHelp": "Everything that downloads for this season is stopped; episodes in the library stay. The request then waits for you: you can search again, pick another release or deny it.",
+    "stopSeasonHelp": "Everything that downloads for this season is stopped, and Hopparr no longer waits for new episodes. Episodes in the library stay. The request then waits for you: you can search again, pick another release or deny it.",
     "deleteFiles": "Also delete torrent files",
     "deleteFilesHelp": "If you keep them, the same release later continues from where it stopped.",
     "allowAgain": "Allow again",
