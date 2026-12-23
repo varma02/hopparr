@@ -71,7 +71,7 @@ public sealed record LibraryEpisodeView(IReadOnlyList<int> Numbers, string? Titl
 
 /// <summary>
 /// POST /api/admin/library/series/{itemId}/deletion-preview answers with a <see cref="DeletionPreview"/> for these files together,
-/// whose LinkTarget is always null. POST /api/admin/library/series/{itemId}/deletion then deletes them, on the terms of the movies'
+/// whose Path is that of the first file and whose LinkTarget is always null. POST /api/admin/library/series/{itemId}/deletion then deletes them, on the terms of the movies'
 /// deletion, and answers with a <see cref="DeletionResult"/>.
 /// </summary>
 /// <param name="VersionIds">Of the <see cref="LibraryEpisodeView"/>s.</param>

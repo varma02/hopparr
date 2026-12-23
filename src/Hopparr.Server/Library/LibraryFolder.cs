@@ -3,10 +3,11 @@ using System.IO.Enumeration;
 namespace Hopparr.Server.Library;
 
 /// <summary>
-/// The movie library on disk. Everything that Hopparr deletes there is deleted here: single files and links, never what
-/// a link points to, and never outside the library.
+/// A library on disk: the movies or the series. Everything that Hopparr deletes there is deleted here: single files and
+/// links, never what a link points to, and never outside the library.
 /// </summary>
-public sealed class LibraryFolder(string path)
+/// <param name="foldersPerItem">How many folders deep a video usually is. That many are deleted with the last file in them.</param>
+public sealed class LibraryFolder(string path, int foldersPerItem = 1)
 {
     public string Root { get; } = Path.GetFullPath(path).TrimEnd('/');
 
@@ -37,6 +38,19 @@ public sealed class LibraryFolder(string path)
         return null;
     }
 
+    /// <exception cref="ImportException">Something in this folder would really be in a download.</exception>
+    public void RefuseLinkedFolder(string folder)
+    {
+        if (LinkedFolderAbove(Path.Combine(folder, "file")) is { } link)
+            throw new ImportException(ImportFailure.LinkedFolder, $"'{link.FullName}' is a symlink to '{link.LinkTarget}'. Remove that link first.");
+    }
+
+    /// <summary>Includes links, broken ones too.</summary>
+    public static IEnumerable<string> FilesIn(string folder) =>
+        Directory.Exists(folder) ? Directory.EnumerateFiles(folder) : [];
+
+    public static bool IsBrokenLink(string path) => File.ResolveLinkTarget(path, returnFinalTarget: true) is { Exists: false };
+
     public bool Contains(string path) => Path.GetFullPath(path).StartsWith(Root + "/", StringComparison.Ordinal);
 
     /// <summary>What a link points to, as an absolute path; null for a real file. Links made by hand can be relative.</summary>
@@ -64,6 +78,8 @@ public sealed class LibraryFolder(string path)
     /// <summary>The library links that point to one of these files or folders.</summary>
     public IReadOnlyList<string> LinksTo(IReadOnlySet<string> targets)
     {
+        // The folder of the other library may not exist as long as that one is not used.
+        if (!Directory.Exists(Root)) return [];
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false };
         var links = new FileSystemEnumerable<string>(Root, (ref FileSystemEntry entry) => entry.ToFullPath(), options)
         {
@@ -89,11 +105,20 @@ public sealed class LibraryFolder(string path)
         List<string> left = [];
         foreach (var folder in files.Select(f => Path.GetDirectoryName(f)!).Distinct().Where(f => f != Root && Directory.Exists(f)))
         {
-            var rest = Directory.GetFileSystemEntries(folder);
-            if (rest.Length == 0)
-                Directory.Delete(folder);
-            left.AddRange(rest);
+            left.AddRange(Directory.GetFileSystemEntries(folder));
+            var empty = folder;
+            for (var n = 0; n < foldersPerItem && empty != Root && !Directory.EnumerateFileSystemEntries(empty).Any(); n++)
+            {
+                Directory.Delete(empty);
+                empty = Path.GetDirectoryName(empty)!;
+            }
         }
         return left;
     }
+}
+
+/// <summary>Both libraries. A download can have links from either.</summary>
+public sealed record LibraryFolders(LibraryFolder Movies, LibraryFolder Series)
+{
+    public IReadOnlyList<LibraryFolder> All { get; } = [Movies, Series];
 }

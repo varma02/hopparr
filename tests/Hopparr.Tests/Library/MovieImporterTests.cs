@@ -131,7 +131,7 @@ public sealed class MovieImporterTests : IDisposable
     [Fact]
     public void A_video_that_is_not_there_is_a_wrong_mount()
     {
-        var content = new TorrentContent(new TorrentFile("film.mkv", Download("film.mkv"), 100_000_000, 1), []);
+        var content = new TorrentContent(new TorrentFile("film.mkv", Download("film.mkv"), 100_000_000, 1, true), []);
         Assert.Equal(ImportFailure.ContentMissing, Assert.Throws<ImportException>(() => importer.Import(content, Movie, "x", [])).Reason);
 
         File.CreateSymbolicLink(Download("film.mkv"), folders.AddToLibrary("private.mkv", 100)); // From the torrent.

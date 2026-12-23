@@ -37,7 +37,7 @@ public sealed class TempFolders : IDisposable
     {
         var path = Path.Combine(Downloads, name);
         return (File.Exists(path) ? [path] : Directory.GetFiles(path, "*", SearchOption.AllDirectories))
-            .Select(f => new TorrentFile(Path.GetRelativePath(Downloads, f), f, new FileInfo(f).Length, 1))
+            .Select(f => new TorrentFile(Path.GetRelativePath(Downloads, f), f, new FileInfo(f).Length, 1, IsWanted: true))
             .ToList();
     }
 

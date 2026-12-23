@@ -11,9 +11,6 @@ public sealed record ImportedMovie(string VideoPath, IReadOnlyList<string> Subti
 /// </summary>
 public sealed class MovieImporter(LibraryFolder library)
 {
-    /// <summary>Characters Windows and SMB clients cannot handle in names, besides the "/" that Linux forbids.</summary>
-    private static readonly char[] IllegalCharacters = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
-
     /// <summary>
     /// Adds a movie, beside the videos that the library has of it already. Importing the same download again only adds the
     /// subtitles that were missing. Broken video and subtitle links in the movie's folder hold no movie, so they are replaced.
@@ -24,22 +21,21 @@ public sealed class MovieImporter(LibraryFolder library)
     {
         try
         {
-            if (!IsOnDisk(content.Video.Path))
-                throw new ImportException(ImportFailure.ContentMissing, $"'{content.Video.Path}' does not exist for Hopparr. Check that the downloads folder is mounted at the same path as in qBittorrent.");
+            LibraryLink.RequireOnDisk(content.Video.Path);
 
             var ownFolder = Path.Combine(library.Root, BaseName(movie));
             var folder = SharedFolder(knownVideos) ?? ownFolder;
-            var existing = knownVideos.Concat(FilesIn(ownFolder)).Concat(FilesIn(folder)).FirstOrDefault(file =>
+            var existing = knownVideos.Concat(LibraryFolder.FilesIn(ownFolder)).Concat(LibraryFolder.FilesIn(folder)).FirstOrDefault(file =>
                 TorrentContent.IsVideo(file) && library.KindOf(file) == LibraryFileKind.Link && LibraryFolder.TargetOf(file) == content.Video.Path);
             if (existing is not null) folder = Path.GetDirectoryName(existing)!;
-            RefuseLinkedFolder(folder);
+            library.RefuseLinkedFolder(folder);
 
             var broken = BrokenLinks(folder);
             var name = existing is null ? FreeName(folder, label, broken) : Path.GetFileNameWithoutExtension(existing);
             var video = new LibraryLink(
                 existing ?? Path.Combine(folder, name + Path.GetExtension(content.Video.Path).ToLowerInvariant()), content.Video.Path);
             var subtitles = content.Subtitles
-                .Where(s => IsOnDisk(s.Path))
+                .Where(s => LibraryLink.IsOnDisk(s.Path))
                 .Select(s => new LibraryLink(Path.Combine(folder, name + s.Suffix), s.Path))
                 // A subtitle that someone else put there stays.
                 .Where(l => l.IsDone() || !File.Exists(l.Path) || broken.Contains(l.Path))
@@ -47,7 +43,7 @@ public sealed class MovieImporter(LibraryFolder library)
             // The video comes last: once it is there, the movie is complete.
             List<LibraryLink> links = [.. subtitles, video];
 
-            CreateLinks(folder, links.Where(l => !l.IsDone()).ToList());
+            LibraryLink.Create(folder, links.Where(l => !l.IsDone()).ToList());
             library.Delete(broken.Except(links.Select(l => l.Path)).ToList());
 
             return new ImportedMovie(video.Path, subtitles.Select(s => s.Path).ToList());
@@ -62,12 +58,8 @@ public sealed class MovieImporter(LibraryFolder library)
     public static string BaseName(LibraryMovie movie)
     {
         var id = movie.ImdbId is null ? $"tmdbid-{movie.TmdbId}" : $"imdbid-{movie.ImdbId}";
-        var legal = $"{movie.Title} ({movie.Year}) [{id}]".Where(c => !char.IsControl(c) && !IllegalCharacters.Contains(c));
-        return string.Join(' ', string.Concat(legal).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return LibraryLink.LegalName($"{movie.Title} ({movie.Year}) [{id}]");
     }
-
-    /// <summary>A torrent can contain symbolic links, which could point anywhere, so these do not count.</summary>
-    private static bool IsOnDisk(string path) => new FileInfo(path) is { Exists: true, LinkTarget: null };
 
     /// <summary>
     /// The folder where Jellyfin shows a new video as another version of these: it is for this movie alone, and every video in
@@ -98,56 +90,12 @@ public sealed class MovieImporter(LibraryFolder library)
         return free;
     }
 
-    private void RefuseLinkedFolder(string folder)
-    {
-        if (library.LinkedFolderAbove(Path.Combine(folder, "file")) is { } link)
-            throw new ImportException(ImportFailure.LinkedFolder, $"'{link.FullName}' is a symlink to '{link.LinkTarget}'. Remove that link first.");
-    }
-
     private static List<string> BrokenLinks(string folder) =>
-        FilesIn(folder)
+        LibraryFolder.FilesIn(folder)
             .Where(f => TorrentContent.IsVideo(f) || Subtitle.IsSubtitle(f))
-            .Where(f => File.ResolveLinkTarget(f, returnFinalTarget: true) is { Exists: false })
+            .Where(LibraryFolder.IsBrokenLink)
             .ToList();
 
-    /// <summary>Includes links, broken ones too.</summary>
-    private static IEnumerable<string> FilesIn(string folder) =>
-        Directory.Exists(folder) ? Directory.EnumerateFiles(folder) : [];
-
     private static IEnumerable<string> MoviesIn(string folder) =>
-        FilesIn(folder).Where(f => TorrentContent.IsVideo(f) && !TorrentContent.IsExtra(Path.GetFileName(f)));
-
-    /// <summary>Creates all links under temporary names first, so a failure leaves nothing behind.</summary>
-    private static void CreateLinks(string folder, List<LibraryLink> links)
-    {
-        var isNewFolder = !Directory.Exists(folder);
-        Directory.CreateDirectory(folder);
-        var created = new List<string>();
-        try
-        {
-            foreach (var link in links)
-            {
-                File.Delete(link.TemporaryPath); // Left over if Hopparr was killed during an earlier import.
-                File.CreateSymbolicLink(link.TemporaryPath, link.Target);
-                created.Add(link.TemporaryPath);
-            }
-        }
-        catch
-        {
-            created.ForEach(File.Delete);
-            if (isNewFolder)
-                Directory.Delete(folder);
-            throw;
-        }
-
-        foreach (var link in links)
-            File.Move(link.TemporaryPath, link.Path, overwrite: true);
-    }
-
-    private sealed record LibraryLink(string Path, string Target)
-    {
-        public string TemporaryPath => Path + ".hopparr";
-
-        public bool IsDone() => LibraryFolder.TargetOf(Path) == Target;
-    }
+        LibraryFolder.FilesIn(folder).Where(f => TorrentContent.IsVideo(f) && !TorrentContent.IsExtra(Path.GetFileName(f)));
 }

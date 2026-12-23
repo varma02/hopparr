@@ -218,7 +218,7 @@ public sealed class RequestWorkflow(
         try
         {
             var content = TorrentContent.Read(await qBittorrent.GetFilesAsync(torrent, ct), request.VideoFile);
-            if (!EarlyWatching.IsEnough(content.Video.Progress, percent, request.Movie) || libraryMonitor.Check().Status != LibraryCheckStatus.Ok)
+            if (!EarlyWatching.IsEnough(content.Video.Progress, percent, request.Movie) || libraryMonitor.CheckMovies().Status != LibraryCheckStatus.Ok)
                 return request;
             request = await LinkAsync(request, content, ct);
         }
@@ -234,7 +234,7 @@ public sealed class RequestWorkflow(
 
     private async Task<Step> ImportAsync(MovieRequest request, CancellationToken ct)
     {
-        if (libraryMonitor.Check().Status != LibraryCheckStatus.Ok) return Wait(request);
+        if (libraryMonitor.CheckMovies().Status != LibraryCheckStatus.Ok) return Wait(request);
 
         var torrent = (await qBittorrent.GetAsync([request.TorrentHash!], ct)).SingleOrDefault();
         if (torrent is null) return await TorrentMissingAsync(request);

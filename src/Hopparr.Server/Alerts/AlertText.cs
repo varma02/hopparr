@@ -48,7 +48,8 @@ public sealed partial class AlertText(SettingsStore settings)
 
     public string LayoutChanged(string siteId) => Text("layoutChanged", ("site", Escape(siteId)));
 
-    public string LibraryBroken(string detail) => Text("libraryBroken", ("detail", Escape(detail)));
+    public string LibraryBroken(string folder, string detail) =>
+        Text("libraryBroken", ("folder", Escape(folder)), ("detail", Escape(detail)));
 
     public string CredentialsRefused(string service) => Text("credentialsRefused", ("service", service));
 

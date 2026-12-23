@@ -1,10 +1,12 @@
 namespace Hopparr.Server.Downloads;
 
 /// <param name="SavePath">The folder with the torrent's files once it is complete.</param>
-/// <param name="Progress">0 to 1.</param>
+/// <param name="Progress">0 to 1, of the wanted files, like <paramref name="State"/>.</param>
 /// <param name="Eta">Time until the download completes. Null while unknown and once it is complete.</param>
 /// <param name="ContentPath">The torrent's file or folder, as qBittorrent sees it.</param>
 /// <param name="Ratio">Infinity when something was uploaded without downloading anything.</param>
+/// <param name="SeedingTime">Without the time in which it downloaded more files.</param>
+/// <param name="SizeBytes">Of the wanted files, in whole pieces.</param>
 /// <param name="IsInOrder">Its files are downloaded from the beginning on, with their ends first, as players need them.</param>
 public sealed record TorrentStatus(
     string Hash,
@@ -31,8 +33,9 @@ public sealed record TorrentStatus(
 
 /// <param name="Name">The path in the torrent, with its folder.</param>
 /// <param name="Path">The absolute path once the torrent is complete, as qBittorrent sees it.</param>
-/// <param name="Progress">0 to 1.</param>
-public sealed record TorrentFile(string Name, string Path, long SizeBytes, double Progress);
+/// <param name="Progress">0 to 1. A file that is not wanted can have some, because pieces reach into the files next to them.</param>
+/// <param name="IsWanted">False when it is not downloaded.</param>
+public sealed record TorrentFile(string Name, string Path, long SizeBytes, double Progress, bool IsWanted);
 
 public enum TorrentState
 {
@@ -47,7 +50,7 @@ public enum TorrentState
     /// <summary>qBittorrent is verifying or moving the files, so they must not be used yet.</summary>
     Checking,
 
-    /// <summary>All data is there and in its final place, whether or not it is seeding now.</summary>
+    /// <summary>All data of the wanted files is there and in its final place, whether or not it is seeding now.</summary>
     Complete,
 
     MissingFiles,

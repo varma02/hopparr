@@ -1,16 +1,24 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Hopparr.Server.Movies;
+using Hopparr.Server.Shows;
 
 namespace Hopparr.Server.Jellyfin;
 
 /// <summary>Talks to Jellyfin 12 with an API key.</summary>
 public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, TimeProvider clock)
 {
-    /// <summary>Long enough for a user who is typing a search, short enough to notice a new movie at once.</summary>
+    private const string Movies = "Movie", Series = "Series", Episodes = "Episode";
+    private const string SeriesFields = "fields=ProviderIds,Path,RecursiveItemCount";
+
+    /// <summary>Long enough for a user who is typing a search, short enough to notice a new movie or episode at once.</summary>
     private static readonly TimeSpan LibraryLifetime = TimeSpan.FromSeconds(5);
 
-    private LoadedLibrary? loaded;
+    private Loaded<LibraryIndex>? loadedMovies;
+    private Loaded<SeriesIndex>? loadedSeries;
+    private readonly ConcurrentDictionary<Guid, Loaded<IReadOnlyList<JellyfinEpisode>>> loadedEpisodes = [];
 
     /// <summary>
     /// The IDs and paths of all movies. Jellyfin's API has no filter for a certain provider ID, so they are loaded together
@@ -18,38 +26,54 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
     /// </summary>
     public async Task<LibraryIndex> GetLibraryAsync(CancellationToken ct)
     {
-        var now = clock.GetUtcNow();
-        if (loaded is { } recent && now < recent.At + LibraryLifetime) return recent.Index;
+        if (IsRecent(loadedMovies)) return loadedMovies.Value;
 
-        var items = (await GetItemsAsync<Item>("fields=ProviderIds,Path&enableTotalRecordCount=false", ct)).Items;
+        var now = clock.GetUtcNow();
+        var items = (await GetItemsAsync<Item>(Movies, "fields=ProviderIds,Path&enableTotalRecordCount=false", ct)).Items;
         var index = new LibraryIndex(
             items.Where(i => i.ProviderIds.Imdb is not null).ToLookup(i => i.ProviderIds.Imdb!, i => Guid.Parse(i.Id)),
             items.Where(i => i.ProviderIds.Tmdb is not null).ToLookup(i => i.ProviderIds.Tmdb!, i => Guid.Parse(i.Id)),
             items.Select(i => i.Path).OfType<string>().ToHashSet());
-        loaded = new LoadedLibrary(index, now);
+        loadedMovies = new Loaded<LibraryIndex>(index, now);
         return index;
     }
 
     /// <summary>Movies with their media streams.</summary>
-    public Task<ItemPage<JellyfinMovie>> GetMoviesAsync(string? search, LibrarySort sort, int start, int count, CancellationToken ct)
-    {
-        var order = sort switch
-        {
-            LibrarySort.TitleDescending => "sortBy=SortName&sortOrder=Descending",
-            LibrarySort.Added => "sortBy=DateCreated,SortName&sortOrder=Descending,Ascending",
-            LibrarySort.Newest => "sortBy=ProductionYear,SortName&sortOrder=Descending,Ascending",
-            LibrarySort.Oldest => "sortBy=ProductionYear,SortName&sortOrder=Ascending",
-            _ => "sortBy=SortName&sortOrder=Ascending",
-        };
-        return GetItemsAsync<JellyfinMovie>(
-            $"fields=ProviderIds,MediaSources&{order}&searchTerm={Uri.EscapeDataString(search ?? "")}&startIndex={start}&limit={count}", ct);
-    }
+    public Task<ItemPage<JellyfinMovie>> GetMoviesAsync(string? search, LibrarySort sort, int start, int count, CancellationToken ct) =>
+        GetItemsAsync<JellyfinMovie>(Movies, $"fields=ProviderIds,MediaSources&{PageOf(search, sort, start, count)}", ct);
 
     public async Task<IReadOnlyList<JellyfinMovie>> GetMoviesAsync(IEnumerable<Guid> itemIds, CancellationToken ct)
     {
         var ids = string.Join(',', itemIds.Select(id => id.ToString("N")));
         // Without any, Jellyfin would return all movies.
-        return ids == "" ? [] : (await GetItemsAsync<JellyfinMovie>($"fields=ProviderIds,MediaSources&ids={ids}", ct)).Items;
+        return ids == "" ? [] : (await GetItemsAsync<JellyfinMovie>(Movies, $"fields=ProviderIds,MediaSources&ids={ids}", ct)).Items;
+    }
+
+    /// <summary>All series, kept briefly like the movies.</summary>
+    public async Task<SeriesIndex> GetSeriesAsync(CancellationToken ct)
+    {
+        if (IsRecent(loadedSeries)) return loadedSeries.Value;
+
+        var now = clock.GetUtcNow();
+        var index = new SeriesIndex((await GetItemsAsync<JellyfinSeries>(Series, $"{SeriesFields}&enableTotalRecordCount=false", ct)).Items);
+        loadedSeries = new Loaded<SeriesIndex>(index, now);
+        return index;
+    }
+
+    public Task<ItemPage<JellyfinSeries>> GetSeriesAsync(string? search, LibrarySort sort, int start, int count, CancellationToken ct) =>
+        GetItemsAsync<JellyfinSeries>(Series, $"{SeriesFields}&{PageOf(search, sort, start, count)}", ct);
+
+    /// <summary>The episodes of a series with their media streams, by season and number, kept briefly. Missing ones that Jellyfin only knows of are left out.</summary>
+    public async Task<IReadOnlyList<JellyfinEpisode>> GetEpisodesAsync(Guid seriesId, CancellationToken ct)
+    {
+        if (loadedEpisodes.TryGetValue(seriesId, out var recent) && IsRecent(recent)) return recent.Value;
+
+        var now = clock.GetUtcNow();
+        var episodes = (await GetItemsAsync<JellyfinEpisode>(
+            Episodes, $"parentId={seriesId:N}&isMissing=false&fields=MediaSources&sortBy=ParentIndexNumber,IndexNumber&enableTotalRecordCount=false", ct)).Items;
+        foreach (var old in loadedEpisodes.Where(e => !IsRecent(e.Value))) loadedEpisodes.TryRemove(old);
+        loadedEpisodes[seriesId] = new Loaded<IReadOnlyList<JellyfinEpisode>>(episodes, now);
+        return episodes;
     }
 
     /// <summary>
@@ -77,10 +101,26 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
         return (await ReadAsync<User>(response, ct)).Name;
     }
 
-    private async Task<ItemPage<T>> GetItemsAsync<T>(string parameters, CancellationToken ct)
+    private static string PageOf(string? search, LibrarySort sort, int start, int count)
+    {
+        var order = sort switch
+        {
+            LibrarySort.TitleDescending => "sortBy=SortName&sortOrder=Descending",
+            LibrarySort.Added => "sortBy=DateCreated,SortName&sortOrder=Descending,Ascending",
+            LibrarySort.Newest => "sortBy=ProductionYear,SortName&sortOrder=Descending,Ascending",
+            LibrarySort.Oldest => "sortBy=ProductionYear,SortName&sortOrder=Ascending",
+            _ => "sortBy=SortName&sortOrder=Ascending",
+        };
+        return $"{order}&searchTerm={Uri.EscapeDataString(search ?? "")}&startIndex={start}&limit={count}";
+    }
+
+    private bool IsRecent<T>([NotNullWhen(true)] Loaded<T>? loaded) => loaded is not null && clock.GetUtcNow() < loaded.At + LibraryLifetime;
+
+    /// <param name="type">Jellyfin's name for the kind of item.</param>
+    private async Task<ItemPage<T>> GetItemsAsync<T>(string type, string parameters, CancellationToken ct)
     {
         using var response = await SendAsync(
-            HttpMethod.Get, $"Items?includeItemTypes=Movie&recursive=true&enableImages=false&enableUserData=false&{parameters}", ct);
+            HttpMethod.Get, $"Items?includeItemTypes={type}&recursive=true&enableImages=false&enableUserData=false&{parameters}", ct);
         return await ReadAsync<ItemPage<T>>(response, ct);
     }
 
@@ -95,7 +135,7 @@ public sealed class JellyfinClient(HttpClient http, Uri url, string apiKey, Time
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken ct) =>
         await response.Content.ReadFromJsonAsync<T>(ct) ?? throw new JsonException("Jellyfin answered with null");
 
-    private sealed record LoadedLibrary(LibraryIndex Index, DateTimeOffset At);
+    private sealed record Loaded<T>(T Value, DateTimeOffset At);
 
     private sealed record Item(string Id, ProviderIds ProviderIds, string? Path);
 
@@ -114,6 +154,14 @@ public sealed record LibraryIndex(ILookup<string, Guid> ImdbIds, ILookup<string,
         (movie.ImdbId is null ? [] : ImdbIds[movie.ImdbId]).Union(TmdbIds[$"{movie.TmdbId}"]);
 }
 
+public sealed record SeriesIndex(IReadOnlyList<JellyfinSeries> All)
+{
+    /// <summary>Usually one, or none. Jellyfin can have a series in several folders.</summary>
+    public IReadOnlyList<JellyfinSeries> ItemsOf(Series series) => All
+        .Where(s => (series.ImdbId is not null && s.ProviderIds.Imdb == series.ImdbId) || s.ProviderIds.Tvdb == $"{series.TvdbId}")
+        .ToList();
+}
+
 // The property names below follow Jellyfin's JSON keys.
 
 /// <param name="TotalRecordCount">Of all pages.</param>
@@ -122,7 +170,18 @@ public sealed record ItemPage<T>(T[] Items, int TotalRecordCount);
 /// <param name="MediaSources">Its versions.</param>
 public sealed record JellyfinMovie(string Id, string Name, int? ProductionYear, ProviderIds ProviderIds, JellyfinMediaSource[] MediaSources);
 
-public sealed record ProviderIds(string? Imdb, string? Tmdb);
+/// <param name="Path">Its folder.</param>
+/// <param name="RecursiveItemCount">Of its episodes, specials included. One file with two episodes counts once.</param>
+public sealed record JellyfinSeries(string Id, string Name, int? ProductionYear, ProviderIds ProviderIds, string? Path, int? RecursiveItemCount);
+
+/// <param name="Name">The file's name when Jellyfin has no title for it.</param>
+/// <param name="ParentIndexNumber">The season; null when Jellyfin could not tell it, like <paramref name="IndexNumber"/>.</param>
+/// <param name="IndexNumberEnd">The last episode of a file with several.</param>
+/// <param name="MediaSources">Its versions.</param>
+public sealed record JellyfinEpisode(
+    string Id, string Name, int? ParentIndexNumber, int? IndexNumber, int? IndexNumberEnd, JellyfinMediaSource[] MediaSources);
+
+public sealed record ProviderIds(string? Imdb, string? Tmdb, string? Tvdb);
 
 public sealed record JellyfinMediaSource(string Id, string Path, long? Size, JellyfinMediaStream[] MediaStreams);
 

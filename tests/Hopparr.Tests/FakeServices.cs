@@ -44,6 +44,10 @@ public sealed partial class FakeServices : HttpMessageHandler
     public Dictionary<Guid, string> UserNames { get; } = [];
     public string LibraryFolder { get; set; } = "";
 
+    /// <summary>The series that Jellyfin lists. <see cref="ScanSeries"/> takes them from the disk.</summary>
+    public List<SeriesItem> Series { get; } = [];
+    public string SeriesFolder { get; set; } = "";
+
     /// <summary>What Jellyfin was asked to scan: an endpoint per scan.</summary>
     public List<string> Scans { get; } = [];
 
@@ -131,6 +135,14 @@ public sealed partial class FakeServices : HttpMessageHandler
         {
             case "/Items":
                 LastItemsQuery = request.RequestUri.Query;
+                if (LastItemsQuery.Contains("includeItemTypes=Series"))
+                    return Text($$"""{"Items": [{{string.Join(',', Series.Select(s => s.Json))}}], "TotalRecordCount": {{Series.Count}}}""");
+                if (LastItemsQuery.Contains("includeItemTypes=Episode"))
+                {
+                    Assert.Contains("&isMissing=false", LastItemsQuery);
+                    var episodes = Series.Where(s => LastItemsQuery.Contains($"&parentId={s.Id:N}&")).SelectMany(s => s.Episodes).ToList();
+                    return Text($$"""{"Items": [{{string.Join(',', episodes.Select(e => e.Json))}}], "TotalRecordCount": 0}""");
+                }
                 var items = Library
                     .Select(id => new LibraryItem(new Guid(id, 1, 0, new byte[8]), "In the library", ImdbId(id), $"{id}", FilesOf(id)))
                     .Concat(Items)
@@ -142,8 +154,9 @@ public sealed partial class FakeServices : HttpMessageHandler
                 {
                     new { ItemId = "shows", Locations = new[] { "/media/shows" } },
                     new { ItemId = "movies", Locations = new[] { LibraryFolder } },
+                    new { ItemId = "series", Locations = new[] { SeriesFolder } },
                 });
-            case "/Library/Refresh" or "/Items/movies/Refresh":
+            case "/Library/Refresh" or "/Items/movies/Refresh" or "/Items/series/Refresh":
                 Scans.Add(request.RequestUri.AbsolutePath);
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             default:
@@ -155,6 +168,31 @@ public sealed partial class FakeServices : HttpMessageHandler
         ? Directory.GetFiles(LibraryFolder, "*.mkv", SearchOption.AllDirectories).Where(f => f.Contains(ImdbId(id))).ToArray()
         : [];
 
+    /// <summary>Has Jellyfin find what is in the series folder. An episode's ID comes from its path, as in Jellyfin.</summary>
+    public void ScanSeries()
+    {
+        Series.Clear();
+        foreach (var folder in Directory.GetDirectories(SeriesFolder).Order(StringComparer.Ordinal))
+        {
+            var ids = SeriesIds().Match(folder);
+            var episodes = Directory.GetFiles(folder, "*.mkv", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+                .Select(file => (File: file, Name: SeasonEpisode().Match(file)))
+                .Select(f => new EpisodeItem(
+                    IdOf(f.File), int.Parse(f.Name.Groups[1].Value), int.Parse(f.Name.Groups[2].Value),
+                    f.Name.Groups[3].Success ? int.Parse(f.Name.Groups[3].Value) : null, Path.GetFileNameWithoutExtension(f.File), f.File));
+            Series.Add(new SeriesItem(
+                IdOf(folder), Path.GetFileName(folder), ids.Groups["imdb"].Value, ids.Groups["tvdb"].Value, folder, [.. episodes]));
+        }
+
+        static Guid IdOf(string path) => new(SHA1.HashData(Encoding.UTF8.GetBytes(path)).AsSpan(0, 16));
+    }
+
+    [GeneratedRegex(@"\[(imdbid-(?<imdb>tt\d+)|tvdbid-(?<tvdb>\d+))\]")]
+    private static partial Regex SeriesIds();
+
+    [GeneratedRegex(@"S(\d+)E(\d+)(?:-E(\d+))?\.mkv$")]
+    private static partial Regex SeasonEpisode();
+
     private async Task<HttpResponseMessage> QBittorrentAsync(Uri uri, string body)
     {
         switch (uri.AbsolutePath["/api/v2/torrents/".Length..])
@@ -164,19 +202,35 @@ public sealed partial class FakeServices : HttpMessageHandler
                 AddedTorrents.Add(body);
                 var hash = HashOf(AddedId().Match(body).Groups[1].Value);
                 if (Torrents.Any(t => t.Hash == hash)) return new HttpResponseMessage(HttpStatusCode.Conflict);
-                Torrents.Add(new FakeTorrent(hash, DownloadsFolder) { IsInOrder = body.Contains("sequentialDownload") && body.Contains("firstLastPiecePrio") });
+                Torrents.Add(new FakeTorrent(hash, DownloadsFolder) 
+                {
+                    IsInOrder = body.Contains("sequentialDownload") && body.Contains("firstLastPiecePrio"),
+                    State = body.Contains("name=stopped\r\n\r\ntrue") ? "stoppedDL" : "downloading",
+                });
                 return Json(new { added_torrent_ids = new[] { hash } });
             case "parseMetadata":
                 return Json(new[] { new { hash = HashOf(AddedId().Match(body).Groups[1].Value) } });
             case "info":
                 return Text($"[{string.Join(',', Torrents.Where(t => uri.Query == "" || uri.Query.Contains(t.Hash)).Select(t => t.Json))}]");
             case "files":
-                return Json(Torrents.Single(t => uri.Query == $"?hash={t.Hash}").Files.Select(f => new { name = f.Name, size = f.Size, progress = f.Progress }));
+                var holder = Torrents.Single(t => uri.Query == $"?hash={t.Hash}");
+                return Json(holder.Files
+                    .Select((f, index) => new { index, name = f.Name, size = f.Size, progress = f.Progress, priority = holder.Unwanted.Contains(f.Name) ? 0 : 1 }));
+            case "filePrio":
+                var form = System.Web.HttpUtility.ParseQueryString(body);
+                var changed = Torrents.Single(t => t.Hash == form["hash"]);
+                var names = form["id"]!.Split('|').Select(index => changed.Files[int.Parse(index)].Name);
+                if (form["priority"] == "0") changed.Unwanted.UnionWith(names);
+                else changed.Unwanted.ExceptWith(names);
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            case "trackers":
+                var message = Torrents.Single(t => uri.Query == $"?hash={t.Hash}").TrackerError;
+                return Json(new object[] { new { tier = -1, status = 0, msg = "" }, new { tier = 0, status = message is null ? 2 : 5, msg = message ?? "" } });
             case "stop":
-                Torrents.Single(t => body == $"hashes={t.Hash}").State = "stoppedDL";
+                Torrents.Single(t => body == $"hashes={t.Hash}").Pause();
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             case "start":
-                Torrents.Single(t => body == $"hashes={t.Hash}").State = "downloading";
+                Torrents.Single(t => body == $"hashes={t.Hash}").Resume();
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             case "delete":
                 if (Torrents.Find(t => body.StartsWith($"hashes={t.Hash}&deleteFiles=")) is { } torrent)
@@ -219,23 +273,52 @@ public sealed record LibraryItem(Guid Id, string Title, string? Imdb, string? Tm
         ProductionYear = 2020,
         Path = Paths.FirstOrDefault(),
         ProviderIds = new { Imdb, Tmdb },
-        MediaSources = Paths.Select((path, index) => new
+        MediaSources = Paths.Select((path, index) => MediaSource(VersionId(index), path)),
+    });
+
+    public static object MediaSource(Guid id, string path) => new
+    {
+        Id = id.ToString("N"),
+        Path = path,
+        Size = 5_000_000_000,
+        MediaStreams = new object[]
         {
-            Id = VersionId(index).ToString("N"),
-            Path = path,
-            Size = 5_000_000_000,
-            MediaStreams = new object[]
-            {
-                new { Type = "Video", Width = 1280, Height = 690, IsForced = false },
-                new { Type = "Audio", Language = "hun", IsForced = false },
-                new { Type = "Audio", Language = "hun", IsForced = false },
-                new { Type = "Audio", Language = "tlh", IsForced = false },
-                new { Type = "Audio", Language = "und", IsForced = false },
-                new { Type = "Subtitle", Language = "eng", IsForced = false },
-                new { Type = "Subtitle", Language = "hun", IsForced = true },
-                new { Type = "Subtitle", IsForced = false },
-            },
-        }),
+            new { Type = "Video", Width = 1280, Height = 690, IsForced = false },
+            new { Type = "Audio", Language = "hun", IsForced = false },
+            new { Type = "Audio", Language = "hun", IsForced = false },
+            new { Type = "Audio", Language = "tlh", IsForced = false },
+            new { Type = "Audio", Language = "und", IsForced = false },
+            new { Type = "Subtitle", Language = "eng", IsForced = false },
+            new { Type = "Subtitle", Language = "hun", IsForced = true },
+            new { Type = "Subtitle", IsForced = false },
+        },
+    };
+}
+
+public sealed record SeriesItem(Guid Id, string Title, string? Imdb, string? Tvdb, string Path, params EpisodeItem[] Episodes)
+{
+    public string Json => JsonSerializer.Serialize(new
+    {
+        Id = Id.ToString("N"),
+        Name = Title,
+        ProductionYear = 2020,
+        Path,
+        ProviderIds = new { Imdb, Tvdb },
+        RecursiveItemCount = Episodes.Length,
+    });
+}
+
+/// <param name="Path">Of its only version, which has the episode's ID.</param>
+public sealed record EpisodeItem(Guid Id, int? Season, int? Number, int? LastNumber, string Title, string Path)
+{
+    public string Json => JsonSerializer.Serialize(new
+    {
+        Id = Id.ToString("N"),
+        Name = Title,
+        ParentIndexNumber = Season,
+        IndexNumber = Number,
+        IndexNumberEnd = LastNumber,
+        MediaSources = new[] { LibraryItem.MediaSource(Id, Path) },
     });
 }
 
@@ -254,16 +337,28 @@ public sealed class FakeTorrent(string hash, string savePath)
     /// <summary>With names relative to the save path.</summary>
     public List<(string Name, long Size, double Progress)> Files { get; } = [];
 
+    /// <summary>The names of the files that are not downloaded.</summary>
+    public HashSet<string> Unwanted { get; } = [];
+
+    /// <summary>What its tracker refuses it with; null when all is well.</summary>
+    public string? TrackerError { get; set; }
+
+    public void Pause() => State = HasAll ? "stoppedUP" : "stoppedDL";
+
+    public void Resume() => State = HasAll ? "uploading" : "downloading";
+
+    private bool HasAll => Files.Count > 0 && Files.All(f => f.Progress >= 1 || Unwanted.Contains(f.Name));
+
     /// <summary>The torrent's own folder or file; the whole save path when it has neither.</summary>
     private string ContentPath => Files.Select(f => f.Name.Split('/')[0]).Distinct().ToList() is [var root] ? Path.Combine(SavePath, root) : SavePath;
 
-    private bool IsComplete => State is "uploading" or "stalledUP";
+    private bool IsComplete => State is "uploading" or "stalledUP" or "stoppedUP";
 
     public string Json => JsonSerializer.Serialize(new Dictionary<string, object>
     {
         ["hash"] = Hash, ["name"] = Name, ["save_path"] = SavePath, ["content_path"] = ContentPath, ["state"] = State,
         ["progress"] = IsComplete ? 1 : Progress, ["eta"] = IsComplete ? 8640000 : Eta, ["dlspeed"] = 1, ["downloaded"] = 1000,
-        ["seeding_time"] = 3600, ["ratio"] = 0.5, ["size"] = Files.Sum(f => f.Size), ["added_on"] = AddedOn,
+        ["seeding_time"] = 3600, ["ratio"] = 0.5, ["size"] = Files.Where(f => !Unwanted.Contains(f.Name)).Sum(f => f.Size), ["added_on"] = AddedOn,
         ["seq_dl"] = IsInOrder, ["f_l_piece_prio"] = IsInOrder,
     });
 }

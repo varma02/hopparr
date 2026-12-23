@@ -343,7 +343,7 @@
     "failedUnexpected": "❌ {movie}: something unexpected went wrong. The details are in the admin panel.",
     "loginRequired": "🔑 {site}: a new login is needed. Enter the 2FA code in the admin panel; searches wait until then.",
     "layoutChanged": "⚠️ {site}: the site answered unexpectedly, so it has probably changed. Until this is solved, Hopparr can't search there.",
-    "libraryBroken": "📁 Downloads can't be added to the library: {detail}. Check the mounted folders; finished downloads wait until then.",
+    "libraryBroken": "📁 Downloads can't be added to the library {folder}: {detail}. Check the mounted folders; finished downloads wait until then.",
     "credentialsRefused": "🔒 {service}: refused Hopparr's API key. Check its setting; requests wait until then.",
     "unreachable": "🔌 {service}: unreachable for at least half an hour. Requests wait until it is back.",
     "reported": "🚩 **{title}**: {name} reported a problem ({problem}).{message}",
