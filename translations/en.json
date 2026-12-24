@@ -69,6 +69,7 @@
     "Airing": "Up to date",
     "requestSeason": "Request 1 season",
     "requestSeasons": "Request {count} seasons",
+    "requestMore": "Request more",
     "goToSeries": "Go to the show",
     "seriesNotInYourLibrary": "The show isn't in your library right now.",
     "newEpisode": "{title}: 1 new episode",

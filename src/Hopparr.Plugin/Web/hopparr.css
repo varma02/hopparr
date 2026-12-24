@@ -46,6 +46,10 @@
 .hopparrNotice { max-width: 40em; margin: 1em 0; }
 .hopparrNotice > .itemProgressBar { margin: 0.5em 0; }
 
+/* On phones: at the end of the line of the title, and as large as other buttons, not as the title. */
+.sectionTitle:has(> .hopparrRequestMore) { display: flex; align-items: center; justify-content: space-between; }
+.sectionTitle > .hopparrRequestMore { margin: 0; font-size: 0.65em; }
+
 /* The modern menus already space their icons. */
 :is(.MuiToolbar-root, .MuiDrawer-root) .hopparrMenuEntry .navMenuOptionIcon { margin: 0; }
 

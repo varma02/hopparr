@@ -69,6 +69,7 @@
     "Airing": "Naprakész",
     "requestSeason": "Kérek 1 évadot",
     "requestSeasons": "Kérek {count} évadot",
+    "requestMore": "Kérek még",
     "goToSeries": "Ugrás a sorozathoz",
     "seriesNotInYourLibrary": "A sorozat most nincs a könyvtáradban.",
     "newEpisode": "{title}: 1 új rész",

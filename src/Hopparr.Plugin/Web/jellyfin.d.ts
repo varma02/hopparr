@@ -20,6 +20,7 @@ interface JellyfinUser {
 }
 
 interface JellyfinItem {
+    Id: string;
     Type: string;
     LocationType?: string;
     ProviderIds: { Tmdb?: string; Tvdb?: string; Imdb?: string };

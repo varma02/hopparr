@@ -62,7 +62,7 @@ This is about movies; [Series](#series) tells what is different there.
 ## Series
 ### Requesting
 - Search also shows series. TVDB supplies titles, seasons, episodes and air times; TMDB only fills in missing Hungarian texts. The IMDb ID identifies a series everywhere it has one. TVDB's terms require a visible credit with a link.
-- The dialog lists the seasons with their state, plus "all seasons". A season can be requested once its first episode has aired. New seasons are never fetched without a request. Specials (season 0) are ignored for now.
+- The dialog lists the seasons with their state, plus "all seasons". On the page of a show that is in the library, a card with a + after the last season, "Request more", opens the same dialog. On phones, where the seasons scroll sideways, it is a button at the right of their title. A season can be requested once its first episode has aired. New seasons are never fetched without a request. Specials (season 0) are ignored for now.
 - Series get their own limit, counted in seasons: global, per user, or blocked. Approvals, denials, "Me too" and problem reports work as for movies.
 - "My requests" shows one row per season, such as "6 of 10 episodes, next on Friday".
 

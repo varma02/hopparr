@@ -9,14 +9,17 @@ import { seasonName, subtitle } from './titles';
 
 let latest = 0;
 
-/** Opens the dialog once its seasons are known. */
-export async function openSeries(tvdbId: number) {
+/**
+ * Opens the dialog once its seasons are known.
+ * @param isOnItsPage Then the dialog needs no way there.
+ */
+export async function openSeries(tvdbId: number, isOnItsPage = false) {
     const [mine, address] = [++latest, location.href];
     Dashboard.showLoadingMsg();
     try {
         const series = await getSeries(tvdbId);
         // After a second click, or once the user has moved on, it would be one dialog too many.
-        if (mine === latest && address === location.href) openSeriesDialog(series);
+        if (mine === latest && address === location.href) openSeriesDialog(series, isOnItsPage);
     } catch {
         Dashboard.alert(text('unavailable'));
     } finally {
@@ -27,7 +30,7 @@ export async function openSeries(tvdbId: number) {
 /** Requested by nobody, or only by others, whose request the user can join. */
 const isChoosable = ({ state, request }: SeasonView) => state === 'Requestable' || state === 'Requested' && !request!.isMine;
 
-function openSeriesDialog(series: SeriesView) {
+function openSeriesDialog(series: SeriesView, isOnItsPage: boolean) {
     const { tvdbId, imdbId } = series.series;
     const { dialog, besidePoster, open, goTo } = mediaDialog({
         ...series.series,
@@ -75,7 +78,7 @@ function openSeriesDialog(series: SeriesView) {
         send.textContent = count === 0 ? text('request') : count === 1 ? text('requestSeason') : fill(text('requestSeasons'), { count: `${count}` });
         send.disabled = count === 0;
         send.classList.toggle('hide', isSending || refusal !== undefined || choosable.length === 0);
-        goToSeries.classList.toggle('hide', series.seasons.every(season => season.inLibrary === 0));
+        goToSeries.classList.toggle('hide', isOnItsPage || series.seasons.every(season => season.inLibrary === 0));
     };
     const choose = () => {
         refusal = undefined;

@@ -249,10 +249,11 @@ const itemIds = page => page.evaluate(async () => {
     return Object.fromEntries(Items.map(item => [item.Name.split(' (')[0], item.Id]));
 });
 
-/** The series that only the library has, by type. */
-const longNight = page => page.evaluate(async () => {
+/** Shows, seasons and episodes of the library, such as "The Night Ferry", "The Night Ferry S2" and "The Night Ferry 2x1". */
+const showIds = page => page.evaluate(async () => {
     const { Items } = await ApiClient.getItems(ApiClient.getCurrentUserId(), { Recursive: true, IncludeItemTypes: 'Series,Season,Episode' });
-    return Object.fromEntries(Items.filter(item => (item.SeriesName ?? item.Name).startsWith('Long Night')).map(item => [item.Type, item.Id]));
+    const number = { Series: () => '', Season: item => ` S${item.IndexNumber}`, Episode: item => ` ${item.ParentIndexNumber}x${item.IndexNumber}` };
+    return Object.fromEntries(Items.map(item => [(item.SeriesName ?? item.Name).split(' (')[0] + number[item.Type](item), item.Id]));
 });
 
 async function openItem(page, id) {
@@ -533,7 +534,7 @@ async function reporting() {
         if (message) await dialog(page).getByLabel('Details').fill(message);
         await dialog(page).getByRole('button', { name: 'Send' }).click();
     };
-    const ids = { ...await itemIds(page), ...await longNight(page) };
+    const ids = { ...await itemIds(page), ...await showIds(page) };
 
     await openRequests(page);
     await page.waitForTimeout(1500);
@@ -557,9 +558,9 @@ async function reporting() {
     await dialog(page).waitFor({ state: 'detached' });
     check('still on the movie', page.url().includes(ids['Winter Sun']), page.url());
 
-    for (const type of ['Series', 'Season', 'Episode']) {
+    for (const type of ['Long Night', 'Long Night S1', 'Long Night 1x2']) {
         await openItem(page, ids[type]);
-        await appears(`button on a ${type}`, flag);
+        await appears(`button on ${type}`, flag);
         check('only one', await flag.count() === 1);
         await report('Sound');
         await dialog(page).waitFor({ state: 'detached' });
@@ -576,7 +577,7 @@ async function reporting() {
     await page.waitForTimeout(1000);
     await shot(page, 'desktop-reports-en');
 
-    const headers = { 'X-Hopparr-Secret': 'stub-secret', 'X-Hopparr-Admin': 'true', 'X-Hopparr-User': ids.Series };
+    const headers = { 'X-Hopparr-Secret': 'stub-secret', 'X-Hopparr-Admin': 'true', 'X-Hopparr-User': ids['Long Night'] };
     const { reports } = await (await page.request.get('http://127.0.0.1:8080/api/admin/reports?closed=0', { headers })).json();
     const close = (kind, action) => page.request.post(`http://127.0.0.1:8080/api/admin/reports/${reports.find(r => r.report.item.kind === kind).report.id}/${action}`, { headers });
     const movie = reports.find(r => r.report.item.kind === 'Movie').report.item;
@@ -840,10 +841,7 @@ async function seriesOthers() {
     await dialog(page).getByRole('button', { name: 'Go to the show' }).click();
     await page.waitForURL(/#\/details\?id=/);
     await appears('the way to the series, found by its IMDb ID', page.locator('#itemDetailPage:not(.hide)').getByText('The Night Ferry').first());
-    const episodes = await page.evaluate(async () => {
-        const { Items } = await ApiClient.getItems(ApiClient.getCurrentUserId(), { Recursive: true, IncludeItemTypes: 'Episode' });
-        return Object.fromEntries(Items.map(item => [`${item.SeriesName.split(' (')[0]} ${item.ParentIndexNumber}x${item.IndexNumber}`, item.Id]));
-    });
+    const episodes = await showIds(page);
     await openItem(page, episodes['The Night Ferry 2x2']);
     await appears('notice on the episode\'s page', notice(page).getByText('Still downloading: 95%'));
     await appears('with the warning', notice(page).getByText('Better wait about 45 minutes'));
@@ -858,6 +856,73 @@ async function seriesOthers() {
     await notice(page).waitFor();
     await stub(page, 'series/103/2/Ready');
     await notice(page).waitFor({ state: 'detached', timeout: 8000 }).then(() => check('gone when it is complete', true), () => check('gone when it is complete', false));
+    noErrors(page);
+}
+
+const requestMore = page => page.locator('#itemDetailPage:not(.hide) .hopparrRequestMore');
+
+/** More seasons of a show, from its own page. Needs a freshly started stub. */
+async function requestingMore() {
+    const page = await login('anna', 'en-US', DESKTOP);
+    const ids = await showIds(page);
+    await openItem(page, ids['Strange Skies']);
+    await appears('card on a show, found by its TVDB ID', requestMore(page).getByText('Request more'));
+    // Jellyfin draws the seasons when it has them, and again after some changes.
+    const seasons = page.locator('#itemDetailPage:not(.hide) #childrenContent .card[data-type="Season"]');
+    await seasons.first().waitFor();
+    const place = () => requestMore(page).evaluate(card => {
+        const season = card.previousElementSibling, [own, other, ownName, otherName] = ['.cardScalable', '.textActionButton'].flatMap(part => [card, season].map(node => node.querySelector(part).getBoundingClientRect()));
+        return { isAfterSeason: season.dataset.type === 'Season', isLast: !card.nextElementSibling, isAsLarge: Math.abs(own.width - other.width) < 1 && Math.abs(own.height - other.height) < 1, isLevel: Math.abs(own.top - other.top) < 1 && Math.abs(ownName.bottom - otherName.bottom) < 1 };
+    });
+    check('after the last season, and as large', Object.values(await place()).every(Boolean), JSON.stringify(await place()));
+    await seasons.first().evaluate(season => { season.parentElement.innerHTML = season.outerHTML; });
+    await page.waitForTimeout(200);
+    check('also when they are drawn again', await requestMore(page).count() === 1 && Object.values(await place()).every(Boolean), JSON.stringify(await place()));
+    await page.waitForTimeout(1000);
+    await shot(page, 'desktop-request-more-en');
+    const address = page.url();
+    await requestMore(page).locator('.cardImageContainer').click();
+    await appears('opens the dialog', season(page, 'Season 1'));
+    check('without a way to where one is', !await dialog(page).getByRole('button', { name: 'Go to the show' }).isVisible());
+    await shot(page, 'desktop-request-more-dialog-en');
+    await requestSeasons(page, 'Season 1');
+    await appears('a season is requested', season(page, 'Season 1').getByText('Downloading'));
+    await closeDialog(page);
+    check('still on the show', page.url() === address, page.url());
+    await page.waitForTimeout(1000);
+    check('with one card', await requestMore(page).count() === 1 && await requestMore(page).isVisible());
+
+    await openItem(page, ids['The Night Ferry']);
+    await appears('card on a show, found by its IMDb ID', requestMore(page));
+    await requestMore(page).getByText('Request more').click();
+    await appears('opens that show', dialog(page).getByRole('heading', { name: 'The Night Ferry' }));
+    await closeDialog(page);
+    // Jellyfin uses the same page again for these.
+    for (const other of ['Long Night', 'The Night Ferry S2', 'The Night Ferry 2x1']) {
+        await openItem(page, ids[other]);
+        await page.waitForTimeout(1500);
+        check(`none for ${other}`, await requestMore(page).count() === 0);
+    }
+    noErrors(page);
+}
+
+async function requestingMorePhone() {
+    const page = await login('anna', 'hu-HU', PHONE);
+    await openItem(page, (await showIds(page))['The Night Ferry']);
+    await appears('hu: a button on phones', page.locator('#itemDetailPage:not(.hide) .sectionTitle > .hopparrRequestMore').getByText('Kérek még'));
+    const place = await requestMore(page).evaluate(button => {
+        const [own, title] = [button, button.parentElement.firstElementChild].map(node => node.getBoundingClientRect());
+        return { title: button.parentElement.firstElementChild.innerText, right: innerWidth - own.right, left: title.left, offset: (own.top + own.bottom - title.top - title.bottom) / 2 };
+    });
+    check('at the right of the seasons\' title, as far from the edge as that', place.title === 'Évadok' && Math.abs(place.right - place.left) < 2 && Math.abs(place.offset) < 3, JSON.stringify(place));
+    check('and no card', await requestMore(page).count() === 1);
+    check('fits the screen', await page.evaluate(() => document.documentElement.scrollWidth) <= 390);
+    await requestMore(page).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(1000);
+    await shot(page, 'phone-request-more-hu');
+    await requestMore(page).tap();
+    await appears('hu: opens the dialog', season(page, '2. évad'));
+    await closeDialog(page);
     noErrors(page);
 }
 
@@ -924,6 +989,6 @@ async function seriesPhone() {
     noErrors(page);
 }
 
-const scenarios = { series, seriesAiring, seriesOthers, seriesPhone, reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
+const scenarios = { series, seriesAiring, seriesOthers, seriesPhone, requestingMore, requestingMorePhone, reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
 await scenarios[process.argv[2]]();
 await finish();

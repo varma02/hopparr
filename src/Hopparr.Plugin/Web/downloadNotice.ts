@@ -9,11 +9,10 @@ let latest = 0;
 type Download = Pick<RequestView, 'progress' | 'isPaused' | 'waitSeconds'>;
 
 /** Says on the own page of a movie or an episode that it is still downloading: people also find it through the library itself. */
-export async function showDownloadNotice(page: HTMLElement) {
+export async function showDownloadNotice(page: HTMLElement, shown: Promise<JellyfinItem>) {
     const mine = ++latest;
     page.querySelector('.hopparrNotice')?.remove();
-    const itemId = new URLSearchParams(location.hash.split('?')[1]).get('id')!;
-    const item = await ApiClient.getItem(ApiClient.getCurrentUserId()!, itemId);
+    const item = await shown;
     let download = await findDownload(item).catch(() => undefined);
     const notice = element('div', 'hopparrNotice');
     // Jellyfin keeps pages it no longer shows, and may show another item on the same one.

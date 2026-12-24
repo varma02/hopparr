@@ -9,11 +9,10 @@ const PROBLEMS: ReportProblem[] = ['Video', 'Audio', 'Subtitles', 'Other'];
 let latest = 0;
 
 /** Among the buttons on the page of a movie, series, season or episode that is in the library. */
-export async function showReportButton(page: HTMLElement) {
+export async function showReportButton(page: HTMLElement, shown: Promise<JellyfinItem>) {
     const mine = ++latest;
     page.querySelector('.hopparrReport')?.remove();
-    const itemId = new URLSearchParams(location.hash.split('?')[1]).get('id')!;
-    const { Type, LocationType } = await ApiClient.getItem(ApiClient.getCurrentUserId()!, itemId);
+    const { Id, Type, LocationType } = await shown;
     // Jellyfin may show another item on the same page by now. It also lists episodes that nobody has downloaded.
     if (mine !== latest || !REPORTABLE.includes(Type) || LocationType === 'Virtual') return;
 
@@ -21,7 +20,7 @@ export async function showReportButton(page: HTMLElement) {
         element('div', 'detailButton-content', element('span', 'material-icons detailButton-icon flag')));
     created.type = 'button';
     created.title = created.ariaLabel = text('reportProblem');
-    created.addEventListener('click', () => openReportDialog(itemId));
+    created.addEventListener('click', () => openReportDialog(Id));
     page.querySelector('.mainDetailButtons > .btnMoreCommands')!.before(created);
 }
 

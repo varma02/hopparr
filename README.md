@@ -77,7 +77,7 @@ Users request seasons. Hopparr prefers season packs, also those with several sea
 - **While a season airs,** each episode is looked for every 15 minutes on its first day, hourly for a week, and then at the interval for retries. After a day, which you can change, a missing episode is reported to Discord.
 - **When it is over,** Hopparr looks for the season pack for 90 days and puts it in place of the single episodes. What you have watched stays marked. The old torrents are deleted with their files once they have seeded for as long as nCore requires, or when nCore has dropped them.
 - **Series from before Hopparr** are only changed by hand, in the panel.
-- **A new season** is not downloaded until somebody requests it.
+- **A new season** is not downloaded until somebody requests it, in the search or with "Request more" at the seasons on the page of the show.
 - **Not automatic:** specials, daily shows, and anime with absolute episode numbers.
 
 When a season is added to a pack that is complete already, qBittorrent 5.2 sometimes needs up to half an hour to find its seeds again. If that bothers you, turn on Settings > qBittorrent > "Reconnect to seeds faster". Hopparr then adds an unreachable local address as a peer, which makes qBittorrent reconnect.
