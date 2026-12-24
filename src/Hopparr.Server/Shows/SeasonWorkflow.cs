@@ -213,7 +213,7 @@ public sealed class SeasonWorkflow(
     private static IEnumerable<int> ReplaceableBy(PickedRelease pack, SeasonProgress progress) =>
         progress.Replaceable.Where(r => r.LanguageTier >= pack.LanguageTier).Select(r => r.Episode);
 
-    private static SeasonTorrent Use(PickedRelease release, IEnumerable<int> episodes) =>
+    private static SeasonRelease Use(PickedRelease release, IEnumerable<int> episodes) =>
         new(release.TorrentId, release.Name, release.Coverage.IsPack, episodes.Distinct().Order().ToList()) { LanguageTier = release.LanguageTier };
 
     private SeasonNeed NeedOf(SeasonRequest request, SeriesDetails details, SeasonProgress progress, IReadOnlySet<int> missing, int? worstTier) => new(
@@ -260,11 +260,10 @@ public sealed class SeasonWorkflow(
         if (request.Status == RequestStatus.Ready)
         {
             // Only the pack that was to replace the episodes has failed, if anything. They stay as they are.
-            var pack = request.Find(problem.Key);
             return new Step(Postpone(request.Change(problem.Key, d => d.Finished) with
             {
                 Problems = 0,
-                RejectedTorrents = pack?.TorrentId is { } id ? [.. request.RejectedTorrents, id] : request.RejectedTorrents,
+                RejectedTorrents = request.Find(problem.Key) is SeasonRelease pack ? [.. request.RejectedTorrents, pack.TorrentId] : request.RejectedTorrents,
             }, ReadyProblemInterval));
         }
 

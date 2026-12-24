@@ -135,6 +135,16 @@ public sealed class Database
         DROP TABLE user_series_limits;
         ALTER TABLE limits RENAME TO user_limits;
         """,
+        // The downloads of a season say where their torrent is from, and have one stage instead of two flags.
+        """
+        UPDATE season_requests SET downloads = (
+            SELECT json_group_array(json_patch(
+                json_object(
+                    'Source', iif(value ->> 'TorrentId' IS NULL, 'Files', 'Site'), -- It has to come first.
+                    'Stage', CASE WHEN value ->> 'IsReplaced' THEN 'Replaced' WHEN value ->> 'IsStarted' THEN 'Started' ELSE 'Queued' END),
+                json_remove(value, '$.IsStarted', '$.IsReplaced')) ORDER BY key)
+            FROM json_each(downloads));
+        """,
     ];
 
     private readonly string connectionString;

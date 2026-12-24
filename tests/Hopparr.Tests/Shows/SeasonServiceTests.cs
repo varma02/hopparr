@@ -120,7 +120,7 @@ public sealed class SeasonServiceTests : SeasonScenario
         var stopped = await Server.Seasons.StopAsync(request.Id, deleteFiles: false);
         Assert.Equal(["S01E01 e1"], Links());
         Assert.Equal([FakeServices.HashOf("e1")], Server.Services.Torrents.Select(t => t.Hash));
-        Assert.Equal(["e1"], stopped.Downloads.Select(d => d.TorrentId));
+        Assert.Equal(["e1"], stopped.Downloads.Select(d => d.Key));
         await Server.PassAsync(TimeSpan.FromDays(1));
         Assert.Equal(RequestStatus.Stopped, Find(request).Status);
         await WrongStatusAsync(() => Server.Seasons.StopAsync(request.Id, deleteFiles: true));
@@ -197,7 +197,7 @@ public sealed class SeasonServiceTests : SeasonScenario
         var chosen = await Server.Seasons.DownloadAsync(Id, new DownloadSeriesRelease(1, "e1", "The.Show.S01E01.2160p"), Admin, default);
 
         Assert.Equal((request.Id, RequestStatus.Downloading), (chosen.Id, chosen.Status));
-        Assert.Equal([("e1", true), ("e2", false)], chosen.Downloads.Select(d => (d.TorrentId!, d.IsChosen)));
+        Assert.Equal([("e1", true), ("e2", false)], chosen.Downloads.Select(d => (d.Key, d.IsChosen)));
     }
 
     [Theory]

@@ -27,7 +27,7 @@ public static class SeasonSchedule
         DateTimeOffset?[] steps =
         [
             request.Downloads.Any(d => d.IsDownloading) || request.Links.Any(l => !l.IsListed) ? now + DownloadCheckInterval : null,
-            request.Downloads.Any(d => d.IsReplaced) ? now + SeedingCheckInterval : null,
+            request.Downloads.Any(d => d.Stage == DownloadStage.Replaced) ? now + SeedingCheckInterval : null,
             request.IsActive ? progress.NextAirsAt : null,
             request.IsActive ? alertTimes.Cast<DateTimeOffset?>().Min() : null,
             request.IsActive || search is not null ? now + AirDateCheckInterval : null,
@@ -42,7 +42,7 @@ public static class SeasonSchedule
     private static DateTimeOffset? NextSearch(SeasonRequest request, SeasonProgress progress, int retryHours, DateTimeOffset now)
     {
         // What an admin chose may have what is missing. That is known once the torrent's files are.
-        if (request.Downloads.Any(d => d is { IsChosen: true, IsStarted: false })) return null;
+        if (request.Downloads.Any(d => d is { IsChosen: true, Stage: DownloadStage.Queued })) return null;
 
         var airedAt = request.IsActive && progress.Wanted.Count > 0 ? progress.Wanted.Max(e => e.AirsAt)
             : progress.Replaceable.Count > 0 ? progress.LastAiredAt

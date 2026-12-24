@@ -75,7 +75,7 @@ public sealed record SeasonRequest(
         Version = Version,
         NextStepAt = now,
         // Another request may have deselected its files in the meantime.
-        Downloads = Downloads.Select(d => d.Pending.Any() ? d with { IsStarted = false } : d).ToList(),
+        Downloads = Downloads.Select(d => d.Pending.Any() ? d with { Stage = DownloadStage.Queued } : d).ToList(),
     };
 
     /// <summary>Goes on with a download that an admin chose, before anything is searched.</summary>
@@ -89,13 +89,9 @@ public sealed record SeasonRequest(
     {
         if (Find(added.Key) is { } known)
         {
-            added = added with
-            {
-                Hash = known.Hash,
-                Links = known.Links,
-                Episodes = known.Episodes.Union(added.Episodes).ToList(),
-                Files = added.Files?.Concat((known.Files ?? []).Where(old => added.Files.All(f => f.Path != old.Path && f.Episode != old.Episode))).ToList(),
-            };
+            added = added with { Hash = known.Hash, Links = known.Links, Episodes = known.Episodes.Union(added.Episodes).ToList() };
+            if (added is SeasonFiles { Files: var files } assigned && known is SeasonFiles before)
+                added = assigned with { Files = [.. files, .. before.Files.Where(old => files.All(f => f.Path != old.Path && f.Episode != old.Episode))] };
         }
         return this with { Downloads = [.. Downloads.Where(d => d.Key != added.Key), added] };
     }

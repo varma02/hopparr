@@ -30,6 +30,11 @@ public sealed class SeasonDownloads(
     /// <summary>For each of the two scans: first of the series library, then of everything.</summary>
     private static readonly TimeSpan ScanTimeout = TimeSpan.FromMinutes(2);
 
+    /// <summary>A file that can be linked now.</summary>
+    /// <param name="IsComplete">False for one that can be watched while the rest of it downloads.</param>
+    /// <param name="Taken">Those of its episodes that must not be brought any more, because the library has them from elsewhere.</param>
+    private sealed record ReadyVideo(EpisodeVideo Video, bool IsComplete, IReadOnlyList<int> Taken);
+
     /// <summary>Does for every download what can be done now. What was done already is found and not done again.</summary>
     /// <exception cref="QBittorrentUnreachableException"/>
     public async Task<AdvancedDownloads> AdvanceAsync(SeasonRequest request, SeriesDetails details, SeasonProgress progress, CancellationToken ct)
@@ -41,53 +46,77 @@ public sealed class SeasonDownloads(
         {
             if (request.Find(key) is not { } download) continue;
             var torrent = download.Hash is null ? null : known.GetValueOrDefault(download.Hash);
-            try
-            {
-                if (download.IsReplaced)
-                {
-                    if (await torrents.TryCleanUpAsync(request, download, torrent, ct)) request = request.Change(key, _ => null);
-                    continue;
-                }
-                if (!download.IsDownloading) continue;
-                if (!download.IsStarted)
-                {
-                    request = await torrents.StartAsync(request, download, ct);
-                    if (request.Find(key) is not { } started) continue;
-                    torrent = (await qBittorrent.GetAsync([started.Hash!], ct)).SingleOrDefault();
-                }
-
-                var videos = await FindReadyAsync(request, key, torrent, details, progress, ct);
-                if (videos.Count > 0 && libraryMonitor.CheckSeries().Status != LibraryCheckStatus.Ok) isWaiting = true;
-                else
-                    foreach (var video in videos) request = await LinkAsync(request, key, video, ct);
-            }
-            catch (SiteLoginRequiredException)
-            {
-                // It is tried again until an admin has logged in; the site is not contacted before that.
-            }
-            catch (SiteLayoutException e) when (!download.IsChosen)
-            {
-                // The next search picks it again.
-                logger.LogWarning(e, "Season request {Id}: the site has changed", request.Id);
-                request = request.Change(key, _ => null);
-            }
-            catch (Exception e) when (ServiceFailure.IsTemporary(e, ct))
-            {
-                logger.LogWarning("Season request {Id} waits with '{Name}': {Reason}", request.Id, download.Name, e.Message);
-                isWaiting = true;
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                logger.LogWarning(e, "Season request {Id} has a problem with '{Name}'", request.Id, download.Name);
-                problem = ProblemOf(key, e);
-            }
+            var advanced = await AdvanceAsync(request, download, torrent, details, progress, ct);
+            request = advanced.Request;
+            problem = advanced.Problem ?? problem;
+            isWaiting |= advanced.IsWaiting;
         }
         return new AdvancedDownloads(request, problem, isWaiting);
     }
 
+    /// <summary>Does it for one download. What was reached before something went wrong is kept.</summary>
+    /// <param name="torrent">Null when qBittorrent does not have it.</param>
+    private async Task<AdvancedDownloads> AdvanceAsync(
+        SeasonRequest request, SeasonTorrent download, TorrentStatus? torrent, SeriesDetails details, SeasonProgress progress, CancellationToken ct)
+    {
+        var key = download.Key;
+        try
+        {
+            if (download.Stage == DownloadStage.Replaced)
+                return Done(await torrents.TryCleanUpAsync(request, download, torrent, ct) ? request.Change(key, _ => null) : request);
+            if (!download.IsDownloading) return Done(request);
+            if (download.Stage == DownloadStage.Queued)
+            {
+                torrent = await torrents.FindOrAddAsync(download, ct);
+                if (torrent is null) return Stuck(FailureReason.TorrentMissing, null);
+                request = await torrents.StartAsync(request, download, torrent, ct);
+                if (request.Find(key) is not { } started) return Done(request);
+                download = started;
+                torrent = (await qBittorrent.GetAsync([torrent.Hash], ct)).SingleOrDefault();
+            }
+            if (torrent is null) return Stuck(FailureReason.TorrentMissing, null);
+            if (torrent.State is TorrentState.Error or TorrentState.MissingFiles) return Stuck(FailureReason.TorrentBroken, $"{torrent.State}");
+
+            var videos = await FindReadyAsync(request, download, torrent, details, progress, ct);
+            if (videos.Count > 0 && libraryMonitor.CheckSeries().Status != LibraryCheckStatus.Ok) return Waiting();
+            foreach (var video in videos) request = await LinkAsync(request, key, video, ct);
+            return Done(request);
+        }
+        catch (SiteLoginRequiredException)
+        {
+            // It is tried again until an admin has logged in; the site is not contacted before that.
+            return Done(request);
+        }
+        catch (SiteLayoutException e) when (!download.IsChosen)
+        {
+            // The next search picks it again.
+            logger.LogWarning(e, "Season request {Id}: the site has changed", request.Id);
+            return Done(request.Change(key, _ => null));
+        }
+        catch (Exception e) when (ServiceFailure.IsTemporary(e, ct))
+        {
+            logger.LogWarning("Season request {Id} waits with '{Name}': {Reason}", request.Id, download.Name, e.Message);
+            return Waiting();
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "Season request {Id} has a problem with '{Name}'", request.Id, download.Name);
+            return new AdvancedDownloads(request, ProblemOf(key, e), IsWaiting: false);
+        }
+
+        static AdvancedDownloads Done(SeasonRequest request) => new(request, Problem: null, IsWaiting: false);
+
+        AdvancedDownloads Waiting() => new(request, Problem: null, IsWaiting: true);
+
+        AdvancedDownloads Stuck(FailureReason reason, string? detail)
+        {
+            logger.LogWarning("Season request {Id} has a problem with '{Name}': {Reason}", request.Id, download.Name, detail ?? $"{reason}");
+            return new AdvancedDownloads(request, new SeasonProblem(key, reason, detail), IsWaiting: false);
+        }
+    }
+
     private static SeasonProblem ProblemOf(string key, Exception e) => e switch
     {
-        TorrentException { Reason: var reason, Detail: var detail } => new(key, reason, detail),
         QBittorrentRejectedException => new(key, FailureReason.QBittorrentRefused, e.Message),
         // A file that has just been completed can be missing for a moment, and a disk can get space again.
         ImportException { Reason: var reason } => new(
@@ -96,23 +125,20 @@ public sealed class SeasonDownloads(
     };
 
     /// <summary>The files that can be linked now: complete ones, and one that can be watched while the rest of it downloads.</summary>
-    private async Task<IReadOnlyList<(EpisodeVideo Video, bool IsComplete, IReadOnlyList<int> Taken)>> FindReadyAsync(
-        SeasonRequest request, string key, TorrentStatus? torrent, SeriesDetails details, SeasonProgress progress, CancellationToken ct)
+    private async Task<IReadOnlyList<ReadyVideo>> FindReadyAsync(
+        SeasonRequest request, SeasonTorrent download, TorrentStatus torrent, SeriesDetails details, SeasonProgress progress, CancellationToken ct)
     {
-        if (torrent is null) throw new TorrentException(FailureReason.TorrentMissing, null);
-        if (torrent.State is TorrentState.Error or TorrentState.MissingFiles) throw new TorrentException(FailureReason.TorrentBroken, $"{torrent.State}");
         if (torrent.State == TorrentState.Checking) return [];
 
-        var download = request.Find(key)!;
         var files = await qBittorrent.GetFilesAsync(torrent, ct);
         var pending = download.Pending.ToHashSet();
-        var ready = new List<(EpisodeVideo, bool, IReadOnlyList<int>)>();
+        var ready = new List<ReadyVideo>();
         foreach (var video in SeasonTorrents.VideosOf(download, request.Season, files).Where(v => v.Episodes.Any(pending.Contains)))
         {
             // Not by the torrent's state, which can be late when it was given more files.
             var isComplete = video.Video is { IsWanted: true, Progress: >= 1 };
             if (isComplete || CanBeWatched(video))
-                ready.Add((video, isComplete, download.IsChosen ? [] : video.Episodes.Where(pending.Contains).Where(IsTaken).ToList()));
+                ready.Add(new ReadyVideo(video, isComplete, download.IsChosen ? [] : video.Episodes.Where(pending.Contains).Where(IsTaken).ToList()));
         }
         return ready;
 
@@ -131,8 +157,7 @@ public sealed class SeasonDownloads(
             : progress.InLibrary.Contains(episode);
     }
 
-    private async Task<SeasonRequest> LinkAsync(
-        SeasonRequest request, string key, (EpisodeVideo Video, bool IsComplete, IReadOnlyList<int> Taken) ready, CancellationToken ct)
+    private async Task<SeasonRequest> LinkAsync(SeasonRequest request, string key, ReadyVideo ready, CancellationToken ct)
     {
         var (video, isComplete, taken) = ready;
         if (taken.Count > 0)

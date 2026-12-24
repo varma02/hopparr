@@ -63,22 +63,22 @@ public sealed class SeasonScheduleTests
     {
         var link = new LinkedEpisode([1], "/media/1.mkv", "/downloads/auto.mkv", IsComplete: true, IsListed: true);
         var request = Request()
-            .With(new SeasonTorrent("auto", "x", IsPack: false, [1]) { Hash = "a", IsStarted = true })
-            .With(new SeasonTorrent("chosen", "y", IsPack: false, [1]) { Hash = "b", IsStarted = true, IsChosen = true });
+            .With(new SeasonRelease("auto", "x", IsPack: false, [1]) { Hash = "a", Stage = DownloadStage.Started })
+            .With(new SeasonRelease("chosen", "y", IsPack: false, [1]) { Hash = "b", Stage = DownloadStage.Started, IsChosen = true });
 
         request = request.Link("auto", link);
         Assert.Equal([1], request.Find("chosen")!.Pending);
         request = request.Link("chosen", link with { Target = "/downloads/chosen.mkv" });
-        Assert.Equal((true, 0), (request.Find("auto")!.IsReplaced, request.Find("auto")!.Links.Count));
+        Assert.Equal((DownloadStage.Replaced, 0), (request.Find("auto")!.Stage, request.Find("auto")!.Links.Count));
 
         // In the other order, the first one has nothing to bring any more.
         request = Request()
-            .With(new SeasonTorrent("auto", "x", IsPack: false, [1, 2]) { Hash = "a", IsStarted = true })
-            .With(new SeasonTorrent(null, "y", IsPack: false, [1]) { Hash = "b", IsStarted = true, IsChosen = true })
-            .Link("b", link);
+            .With(new SeasonRelease("auto", "x", IsPack: false, [1, 2]) { Hash = "a", Stage = DownloadStage.Started })
+            .With(new SeasonFiles("b", "y", [1], [new("y.mkv", 1)]) { Stage = DownloadStage.Started })
+            .Link("files of b", link);
         Assert.Equal([2], request.Find("auto")!.Pending);
         // A torrent that is not Hopparr's is only forgotten.
-        Assert.Null(request.With(new SeasonTorrent("pack", "z", IsPack: true, []) { IsChosen = true }).Link("pack", link).Find("b"));
+        Assert.Null(request.With(new SeasonRelease("pack", "z", IsPack: true, []) { IsChosen = true }).Link("pack", link).Find("files of b"));
     }
 
     [Theory]

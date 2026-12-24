@@ -23,59 +23,68 @@ public sealed class SeasonTorrents(
     /// <summary>A request's use of a torrent.</summary>
     private sealed record Holder(SeasonRequest Request, SeasonTorrent Download);
 
-    /// <summary>
-    /// Adds the torrent if qBittorrent does not have it yet, and has it download the files that are needed. It can be repeated when it
-    /// was interrupted.
-    /// </summary>
-    /// <returns>Without the download when the torrent has none of its episodes.</returns>
-    /// <exception cref="ImportException">An admin chose a torrent that has nothing of the season.</exception>
-    public async Task<SeasonRequest> StartAsync(SeasonRequest request, SeasonTorrent download, CancellationToken ct)
+    /// <summary>The torrent of a download. A release is added, stopped, if qBittorrent does not have it.</summary>
+    /// <returns>Null when it is not there and cannot be added.</returns>
+    public async Task<TorrentStatus?> FindOrAddAsync(SeasonTorrent download, CancellationToken ct)
     {
         var torrent = download.Hash is null ? null : await GetAsync(download.Hash, ct);
         // Someone may have removed it since the download was made for other episodes.
-        if (torrent is null && download.TorrentId is not null) torrent = await GetAsync(await AddAsync(download, ct), ct);
-        if (torrent is null) throw new TorrentException(FailureReason.TorrentMissing, null);
-        var hash = torrent.Hash;
+        return torrent is null && download is SeasonRelease release ? await GetAsync(await AddAsync(release, ct), ct) : torrent;
+    }
+
+    /// <summary>Has the torrent download the files that are needed. It can be repeated when it was interrupted.</summary>
+    /// <returns>Without the download when the torrent has none of its episodes.</returns>
+    /// <exception cref="ImportException">An admin chose a torrent that has nothing of the season.</exception>
+    public async Task<SeasonRequest> StartAsync(SeasonRequest request, SeasonTorrent download, TorrentStatus torrent, CancellationToken ct)
+    {
         var files = await qBittorrent.GetFilesAsync(torrent, ct);
         var available = EpisodesOf(download, request.Season, files);
         var episodes = download.IsChosen ? available : download.Episodes.Intersect(available).ToList();
-        if (!download.IsChosen && episodes.Count < download.Episodes.Count)
+        if (download is SeasonRelease { IsChosen: false, TorrentId: var id } && episodes.Count < download.Episodes.Count)
         {
             logger.LogWarning("'{Name}' lacks episodes of season {Season} that were expected", download.Name, request.Season);
             // Even when it has some of them, it would only be picked again for the others.
-            request = request with { RejectedTorrents = request.RejectedTorrents.Append(download.TorrentId!).Distinct().ToList(), SearchedAt = null };
+            request = request with { RejectedTorrents = request.RejectedTorrents.Append(id).Distinct().ToList(), SearchedAt = null };
         }
         if (episodes.Count == 0)
         {
             request = request.Change(download.Key, _ => null);
-            if (files.All(f => f.Progress == 0) && HoldersOf(request, hash).Count == 0) await qBittorrent.RemoveAsync(hash, deleteFiles: true, ct);
+            if (files.All(f => f.Progress == 0) && HoldersOf(request, torrent.Hash).Count == 0)
+                await qBittorrent.RemoveAsync(torrent.Hash, deleteFiles: true, ct);
             return !download.IsChosen ? request
                 : throw new ImportException(ImportFailure.NoVideo, $"'{download.Name}' has no video that is known to be an episode of season {request.Season}");
         }
 
         request = request.Change(download.Key, d => d with
         {
-            Hash = hash,
+            Hash = torrent.Hash,
             Episodes = episodes,
-            IsStarted = true,
+            Stage = DownloadStage.Started,
             // An admin who chooses a release again wants it back.
             Links = d.IsChosen ? d.Links.Where(l => LibraryFolder.TargetOf(l.VideoPath) == l.Target).ToList() : d.Links,
         });
+        await DownloadNeededAsync(request, download, torrent, files, ct);
+        return request;
+    }
+
+    /// <summary>Has a torrent download what all requests need of it, the first episodes of the season first.</summary>
+    private async Task DownloadNeededAsync(
+        SeasonRequest request, SeasonTorrent download, TorrentStatus torrent, IReadOnlyList<TorrentFile> files, CancellationToken ct)
+    {
         // What it has or downloads already stays: someone else may have added the torrent.
-        var holders = HoldersOf(request, hash);
+        var holders = HoldersOf(request, torrent.Hash);
         var wanted = NeededFiles(holders, files);
         wanted.UnionWith(files.Where(f => f.IsWanted && f.Progress > 0).Select(f => f.Name));
         var priorities = PrioritiesOf(wanted, files);
         PutInOrder(priorities, holders.Where(h => h.Request.Season == request.Season).SelectMany(h => VideosOf(h.Download, request.Season, files)));
         // One that was added stopped is listed as being checked for the first second or two.
         var isRunning = torrent.State is not (TorrentState.Stopped or TorrentState.Checking);
-        if (!wanted.SetEquals(WantedNow(files)) || (!isRunning && download.TorrentId is not null))
-            await qBittorrent.SetWantedFilesAsync(hash, priorities, ct);
+        if (!wanted.SetEquals(WantedNow(files)) || (!isRunning && download is SeasonRelease))
+            await qBittorrent.SetWantedFilesAsync(torrent.Hash, priorities, ct);
         else
-            await qBittorrent.SetPrioritiesAsync(hash, priorities, ct);
+            await qBittorrent.SetPrioritiesAsync(torrent.Hash, priorities, ct);
         if (torrent.State == TorrentState.Complete && files.Any(f => f.Progress < 1 && wanted.Contains(f.Name)) && settings.Get().AddsUnreachablePeer)
-            await WakeSeedsAsync(hash, ct);
-        return request;
+            await WakeSeedsAsync(torrent.Hash, ct);
     }
 
     private async Task WakeSeedsAsync(string hash, CancellationToken ct)
@@ -90,9 +99,9 @@ public sealed class SeasonTorrents(
         }
     }
 
-    private async Task<string> AddAsync(SeasonTorrent download, CancellationToken ct)
+    private async Task<string> AddAsync(SeasonRelease download, CancellationToken ct)
     {
-        var file = await site.UseAsync(s => s.DownloadTorrentAsync(download.TorrentId!, ct));
+        var file = await site.UseAsync(s => s.DownloadTorrentAsync(download.TorrentId, ct));
         // In order, the episodes of a pack come one by one.
         var inOrder = download.IsPack || settings.Get().WatchablePercent is not null;
         return await qBittorrent.AddStoppedAsync(file, config.DownloadsPath, inOrder, ct);
@@ -113,26 +122,26 @@ public sealed class SeasonTorrents(
     }
 
     /// <exception cref="ImportException"/>
-    public static IReadOnlyList<EpisodeVideo> VideosOf(SeasonTorrent download, int season, IReadOnlyList<TorrentFile> files) => download.Files is null
-        ? EpisodeContent.Read(files, download.Name).Where(v => v.Season == season).ToList()
-        : EpisodeContent.ReadChosen(files, season, download.Files);
+    public static IReadOnlyList<EpisodeVideo> VideosOf(SeasonTorrent download, int season, IReadOnlyList<TorrentFile> files) => download is SeasonFiles chosen
+        ? EpisodeContent.ReadChosen(files, season, chosen.Files)
+        : EpisodeContent.Read(files, download.Name).Where(v => v.Season == season).ToList();
 
     /// <summary>A torrent that Hopparr has downloaded for some season of the series and that has all of these episodes, too.</summary>
     /// <param name="worstTier">For a pack that is to replace single episodes; null for any torrent.</param>
-    public async Task<SeasonTorrent?> FindOwnAsync(SeasonRequest request, IReadOnlyCollection<int> episodes, int? worstTier, CancellationToken ct)
+    public async Task<SeasonRelease?> FindOwnAsync(SeasonRequest request, IReadOnlyCollection<int> episodes, int? worstTier, CancellationToken ct)
     {
         var known = RequestsOfSeries(request)
-            .SelectMany(r => r.Downloads)
-            .Where(d => d is { Hash: not null, TorrentId: not null, IsStarted: true, IsReplaced: false } && !request.RejectedTorrents.Contains(d.TorrentId))
+            .SelectMany(r => r.Downloads.OfType<SeasonRelease>())
+            .Where(d => d.Stage == DownloadStage.Started && !request.RejectedTorrents.Contains(d.TorrentId))
             .Where(d => worstTier is null || (d.IsPack && d.LanguageTier <= worstTier))
             .DistinctBy(d => d.Hash)
             .ToList();
-        foreach (var torrent in await qBittorrent.GetAsync(known.ConvertAll(d => d.Hash!), ct))
+        foreach (var torrent in await qBittorrent.GetAsync(known.Select(d => d.Hash).OfType<string>().ToList(), ct))
         {
             if (torrent.State is TorrentState.Error or TorrentState.MissingFiles) continue;
             var download = known.Single(d => d.Hash == torrent.Hash);
             if (episodes.Except(EpisodesOf(download, request.Season, await qBittorrent.GetFilesAsync(torrent, ct))).Any()) continue;
-            return new SeasonTorrent(download.TorrentId, download.Name, download.IsPack, episodes.ToList())
+            return new SeasonRelease(download.TorrentId, download.Name, download.IsPack, episodes.ToList())
             {
                 Hash = download.Hash, LanguageTier = download.LanguageTier,
             };
@@ -158,7 +167,7 @@ public sealed class SeasonTorrents(
             return;
         }
 
-        if (download.TorrentId is null) return; // Its other files are not Hopparr's business.
+        if (download is SeasonFiles) return; // Its other files are not Hopparr's business.
         var files = await qBittorrent.GetFilesAsync(torrent, ct);
         var wanted = NeededFiles(holders, files);
         wanted.UnionWith(files.Where(f => linked.Contains(f.Path)).Select(f => f.Name));
@@ -189,7 +198,7 @@ public sealed class SeasonTorrents(
     /// <summary>Who needs a torrent. Finished requests do, too, because the library links to it.</summary>
     private List<Holder> HoldersOf(SeasonRequest request, string hash) => RequestsOfSeries(request)
         .SelectMany(r => r.Downloads, (r, download) => new Holder(r, download))
-        .Where(h => h.Download.Hash == hash && !h.Download.IsReplaced)
+        .Where(h => h.Download.Hash == hash && h.Download.Stage != DownloadStage.Replaced)
         .ToList();
 
     /// <summary>The videos of a torrent that either library links to.</summary>
@@ -223,8 +232,8 @@ public sealed class SeasonTorrents(
     /// </summary>
     private static HashSet<string> NeededFiles(List<Holder> holders, IReadOnlyList<TorrentFile> files)
     {
-        var chosen = holders.SelectMany(h => h.Download.Files ?? []).Select(f => f.Path).ToHashSet();
-        var named = holders.Where(h => h.Download.Files is null).ToList();
+        var chosen = holders.Select(h => h.Download).OfType<SeasonFiles>().SelectMany(d => d.Files).Select(f => f.Path).ToHashSet();
+        var named = holders.Where(h => h.Download is SeasonRelease).ToList();
         if (named.Count == 0) return chosen;
 
         var running = named.Where(h => !h.Request.IsHalted).ToList();
@@ -238,11 +247,4 @@ public sealed class SeasonTorrents(
             || named.Exists(h => h.Request.Season == video.Season && h.Download.Episodes.Intersect(video.Episodes).Any())));
         return chosen;
     }
-}
-
-/// <summary>A torrent in qBittorrent cannot go on.</summary>
-public sealed class TorrentException(FailureReason reason, string? detail) : Exception(detail ?? $"{reason}")
-{
-    public FailureReason Reason { get; } = reason;
-    public string? Detail { get; } = detail;
 }
