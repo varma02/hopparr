@@ -646,9 +646,14 @@ async function series() {
     const isOnScreen = locator => locator.evaluate(node => { const box = node.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; });
 
     // Movies and series are searched at the same time, and neither waits for the other.
+    let answerMovies;
+    const isRead = new Promise(resolve => { answerMovies = resolve; });
+    // The stand-in finds movies so fast that this could be over before it is looked at.
+    await page.route('**/Hopparr/Search?*', route => isRead.then(() => route.continue()), { times: 1 });
     await search(page, 'river late');
     await page.locator('.hopparrSearching').first().waitFor();
     check('both are looked for at first', await looking() === 'Movies,Shows', await looking());
+    answerMovies();
     await appears('movies are there', card(page, 'Slow River'));
     check('while series are looked for', await looking() === 'Shows', await looking());
     await appears('then the series', card(page, 'Riverside Stories'));
