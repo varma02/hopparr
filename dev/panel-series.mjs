@@ -1,7 +1,7 @@
 // The scenarios of panel-check.mjs that are about series. Each needs a freshly started stub.
-import { api, appears, check, DESKTOP, login, PHONE, shot } from './browser.mjs';
+import { appears, check, DESKTOP, login, noErrors, PHONE, shot } from './browser.mjs';
 import {
-    button, faintTexts, field, find, formOf, found, modal, openPanel, openTab, place, release, row, scrollToEnd, setTheme, STUB, THEMES, toast, visible,
+    adminApi, button, closed, field, find, fitsPhone, formOf, found, modal, names, openSite, openTab, place, readableIn, ready, release, row, scrollToEnd, setTheme, STUB, THEMES, toast, visible,
 } from './panel.mjs';
 
 /** A series in the library, one of its seasons there, and an episode in that. */
@@ -10,16 +10,7 @@ const season = (scope, name) => scope.locator('.hopparrSeasonPart').filter({ has
 const episode = (scope, name) => scope.locator('.hopparrVersion').filter({ hasText: name });
 const badges = scope => scope.locator('.hp-badge').allInnerTexts().then(texts => texts.join('|'));
 const toggle = (scope, name) => scope.locator('.hopparrDisclosure').filter({ hasText: name }).first().click();
-const names = scope => scope.getByRole('button').allInnerTexts().then(texts => texts.map(name => name.split('\n').at(-1)).join());
 const calls = async page => (await page.request.get(`${STUB}/series/calls`)).json();
-const ready = page => visible(page, '.hopparrRelease').first().waitFor();
-const closed = page => modal(page).waitFor({ state: 'detached' });
-const adminApi = async (page, path) => JSON.parse((await api(page, `Hopparr/Admin/${path}`)).body);
-
-async function openSite(page) {
-    await page.request.post(`${STUB}/site/Ok`);
-    await openPanel(page);
-}
 
 /** From the manual search to the releases of a series. */
 async function openSeries(page, title) {
@@ -30,10 +21,6 @@ async function openSeries(page, title) {
     await find(page, title);
     await found(page, title).click();
     await ready(page);
-}
-
-async function noErrors(page) {
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
 }
 
 /** Requests of seasons beside those of movies, and what can be done with them. */
@@ -115,7 +102,7 @@ async function seriesRequests() {
     check('leads to the releases of its season', await field(page, 'Season').inputValue() === '3' && await visible(page, 'h2').getByText('Common Ground (2014)').count() === 1);
     await page.goBack();
     await appears('and back', row(page, 'Common Ground'));
-    await noErrors(page);
+    noErrors(page);
 }
 
 /** More than 120 finished requests of each kind, whose dates overlap only in part. */
@@ -157,7 +144,7 @@ async function seriesRequestsLong() {
     check('to the last of both', await old.count() === 255, await old.count());
     await page.waitForTimeout(1000);
     check('and then no more', await visible(page, '.hopparrListEnd').count() === 0);
-    await noErrors(page);
+    noErrors(page);
 }
 
 /** Finding a series, and the releases of its seasons. */
@@ -276,7 +263,7 @@ async function seriesSearch() {
     await found(page, 'Nameless Station').click();
     await appears('no releases', visible(page, 'p').getByText('nCore has no release of this season.'));
     check('a TV without a poster', await visible(page, '.hopparrMovieHeader .hp-icon.tv').count() === 1);
-    await noErrors(page);
+    noErrors(page);
 }
 
 /** Downloading releases of a season, with what that replaces, and removing them. */
@@ -323,7 +310,7 @@ async function seriesDownload() {
     await button(release(page, 'S02E03'), 'Download').click();
     await toast(page, 'a missing episode: no question', 'Download started');
     await appears('a new request of the admin', row(page, 'The Old Mill (2008) · Season 2').getByText(/S02E03\..* · E03 · 1\.4\sGiB/));
-    await noErrors(page);
+    noErrors(page);
 }
 
 /** Files of a torrent as episodes. */
@@ -382,7 +369,7 @@ async function seriesImport() {
     await open();
     await number('S01E02').fill('2');
     await appears('says what is replaced', modal(page).getByText('Replaced in the library: E02, E06', { exact: true }));
-    await noErrors(page);
+    noErrors(page);
 }
 
 /** The library's series, their seasons and episodes. */
@@ -460,7 +447,7 @@ async function librarySeries() {
         await scrollToEnd(page);
         await page.waitForFunction(count => document.querySelectorAll('.hopparrLibrarySeries').length === count, count, { timeout: 8000 }).then(() => check(`${count} after scrolling`, true), () => check(`${count} after scrolling`, false));
     }
-    await noErrors(page);
+    noErrors(page);
 }
 
 /** Removing seasons and episodes. */
@@ -548,7 +535,7 @@ async function seriesDeletion() {
     await press('Delete');
     await appears('missing permissions', modal(page).getByText('missing permissions'));
     await press('Cancel');
-    await noErrors(page);
+    noErrors(page);
 }
 
 /** The second profile, the limit in seasons and the alert about missing episodes. */
@@ -624,10 +611,10 @@ async function seriesSettings() {
     await button(visible(page, '.hopparrForm'), 'Save').click();
     await toast(page, 'limits saved', 'Saved.');
     settings = await adminApi(page, 'settings');
-    check('global limit in seasons, none for movies', JSON.stringify(settings.globalSeriesLimit) === '{"seasons":3,"days":14}' && settings.globalLimit === null, JSON.stringify(settings.globalSeriesLimit));
-    const own = await adminApi(page, 'users/series-limits');
-    check('own limit in seasons', own.length === 1 && own[0].mode === 'Custom' && JSON.stringify(own[0].limit) === '{"seasons":8,"days":7}', JSON.stringify(own));
-    check('and none for movies', (await adminApi(page, 'users/limits')).length === 0);
+    check('global limit in seasons, none for movies', JSON.stringify(settings.globalSeriesLimit) === '{"count":3,"days":14}' && settings.globalLimit === null, JSON.stringify(settings.globalSeriesLimit));
+    const { movies, series } = await adminApi(page, 'users/limits');
+    check('own limit in seasons', series.users.length === 1 && series.users[0].mode === 'Custom' && JSON.stringify(series.users[0].limit) === '{"count":8,"days":7}', JSON.stringify(series.users));
+    check('and none for movies', movies.users.length === 0);
     await page.reload();
     await openTab(page, 'Users');
     await field(page, 'anna: Series').waitFor();
@@ -659,18 +646,14 @@ async function seriesSettings() {
         await reconnects.waitFor();
         check('shown after a reload', await reconnects.isChecked() === isOn);
     }
-    await noErrors(page);
+    noErrors(page);
 }
 
 /** Everything about series on a phone, in Hungarian. */
 async function seriesPanelPhone() {
     const page = await login('admin', 'hu-HU', PHONE);
     await openSite(page);
-    const fits = async name => {
-        const width = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll('.hp-modal')].map(d => d.getBoundingClientRect().right)));
-        check(`${name} fits the screen`, width <= 390, width);
-        await shot(page, `series-phone-${name}-hu`);
-    };
+    const fits = name => fitsPhone(page, name, `series-phone-${name}-hu`);
     const copper = row(page, 'Rézvölgy (2017) · 3. évad');
     await copper.waitFor();
     check('hu: episodes', await badges(copper) === 'Letöltés folyamatban|10 részből 3 megvan', await badges(copper));
@@ -743,7 +726,7 @@ async function seriesPanelPhone() {
     await openTab(page, 'Beállítások');
     await formOf(page, 'qBittorrent').scrollIntoViewIfNeeded();
     await fits('settings');
-    await noErrors(page);
+    noErrors(page);
 
     // On a desktop in Hungarian, whose names of the tabs are the longest.
     const wide = await login('admin', 'hu-HU', DESKTOP);
@@ -760,14 +743,7 @@ async function seriesThemes() {
     await row(page, 'Copper Valley').waitFor();
     for (const theme of THEMES) {
         await setTheme(page, theme);
-        const readable = async (part, scope = '#hopparrPanel') => {
-            await page.waitForTimeout(400); // Colors change gradually.
-            let faint = await faintTexts(page, scope);
-            // Jellyfin's own white on blue.
-            if (theme === 'appletv') faint = faint.filter(({ className }) => !/hp-btn-primary|playlist_add_check/.test(className));
-            check(`${theme}: ${part}`, faint.length === 0, JSON.stringify(faint));
-            await shot(page, `series-theme-${theme}-${part}`);
-        };
+        const readable = (part, scope) => readableIn(page, theme, part, `series-theme-${theme}-${part}`, scope);
         await openTab(page, 'Requests');
         await row(page, 'Copper Valley').scrollIntoViewIfNeeded();
         await readable('requests');
@@ -795,7 +771,7 @@ async function seriesThemes() {
         await field(page, 'anna: Series').selectOption('Custom');
         await readable('users');
     }
-    await noErrors(page);
+    noErrors(page);
 }
 
 export const seriesScenarios = {
