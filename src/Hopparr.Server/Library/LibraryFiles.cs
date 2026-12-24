@@ -24,7 +24,6 @@ public abstract class LibraryFiles(
     }
 
     /// <summary>What deleting these videos together would do, as things are now.</summary>
-    /// <returns>With the path and the link target of the first one.</returns>
     protected async Task<DeletionPreview> PreviewDeletionAsync(IReadOnlyList<string> paths, CancellationToken ct)
     {
         var data = paths.Select(p => LibraryFolder.TargetOf(p) ?? p).ToList();
@@ -41,7 +40,7 @@ public abstract class LibraryFiles(
             torrents.Add(new LibraryTorrent(torrent.Hash, torrent.Name, Math.Max(0, (long)seedTimeLeft.TotalSeconds)));
         }
         var otherLinks = folders.All.SelectMany(f => f.LinksTo(torrentPaths)).Except(files).ToList();
-        return new DeletionPreview(paths[0], LibraryFolder.TargetOf(paths[0]), files, torrents, otherLinks);
+        return new DeletionPreview(files, torrents, otherLinks);
     }
 
     /// <summary>Deletes what a preview says, unless the admin saw other torrents or links.</summary>
@@ -101,7 +100,7 @@ public abstract class LibraryFiles(
         {
             await Jellyfin.ScanLibraryOfAsync(path, CancellationToken.None);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        catch (Exception e) when (ServiceFailure.Is(e, CancellationToken.None))
         {
             logger.LogWarning("Jellyfin was not told about '{Path}': {Reason}", path, e.Message);
         }

@@ -164,14 +164,10 @@ public sealed class RequestService(
         {
             var torrent = candidate.Torrent;
             var isDownloading = downloading.Contains(torrent.Id);
-            var copy = copies.Find(c => downloaded[torrent.Id].Any(path => c.File == path || c.File.StartsWith(path + "/")) || IsNamedAfter(c.File, torrent.Name));
+            var copy = copies.Find(c => downloaded[torrent.Id].Any(path => c.File == path || c.File.StartsWith(path + "/")) || LibraryFolder.IsNamedAfter(c.File, torrent.Name));
             return new FoundRelease(candidate, isDownloading ? null : copy.Copy, isDownloading);
         }).ToList();
     }
-
-    /// <summary>For what Hopparr did not download itself: a torrent's folder or file is named after the release.</summary>
-    internal static bool IsNamedAfter(string file, string release) =>
-        file.Split('/').Append(Path.GetFileNameWithoutExtension(file)).Contains(release, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Downloads a release that the admin picked, whether or not the profile accepts it.</summary>
     public Task<MovieRequest> DownloadAsync(int tmdbId, DownloadRelease release, Caller admin, CancellationToken ct) =>
@@ -229,13 +225,14 @@ public sealed class RequestService(
     private RequestLimit? LimitFor(Caller caller)
     {
         if (caller.IsAdmin) return null;
-        var own = settings.GetUserLimits().SingleOrDefault(l => l.UserId == caller.UserId);
+        var limits = settings.GetLimits().Movies;
+        var own = limits.Users.SingleOrDefault(l => l.UserId == caller.UserId);
         return own?.Mode switch
         {
             UserLimitMode.Blocked => throw new RequestRefusedException(RefusalReason.UserBlocked),
             UserLimitMode.Unlimited => null,
             UserLimitMode.Custom => own.Limit,
-            _ => settings.Get().GlobalLimit,
+            _ => limits.Global,
         };
     }
 

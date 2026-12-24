@@ -75,7 +75,7 @@ public sealed class RequestViews(QBittorrentClient qBittorrent, SettingsStore se
                 .Join(torrents, r => r.TorrentHash, t => t.Hash, (r, t) => (r.Id, Torrent: t))
                 .ToDictionary(pair => pair.Id, pair => pair.Torrent);
         }
-        catch (Exception e) when (e is QBittorrentUnreachableException or QBittorrentRejectedException)
+        catch (Exception e) when (ServiceFailure.Is(e, ct))
         {
             logger.LogWarning("No download progress: {Reason}", e.Message);
             return [];

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 
 namespace Hopparr.Server.Storage;
 
@@ -8,65 +9,65 @@ public sealed class SettingsStore(Database database)
     public ServerSettings Get()
     {
         using var connection = database.Open();
-        return connection
-            .Query("SELECT json FROM settings", r => JsonSerializer.Deserialize<ServerSettings>(r.GetString(0))!)
-            .SingleOrDefault(ServerSettings.Default);
+        return Read(connection);
     }
 
-    public void Save(ServerSettings settings)
+    /// <summary>Changes the settings as they are now, so that two changes at the same time are both kept.</summary>
+    /// <param name="change">May throw; nothing is saved then.</param>
+    /// <returns>The settings after it.</returns>
+    public ServerSettings Update(Func<ServerSettings, ServerSettings> change) => database.InTransaction(connection => Save(connection, change(Read(connection))));
+
+    /// <summary>The global limits, and those of the users that do not follow them.</summary>
+    public RequestLimits GetLimits()
     {
         using var connection = database.Open();
-        connection.Execute(
-            "INSERT INTO settings (id, json) VALUES (1, $json) ON CONFLICT DO UPDATE SET json = excluded.json",
-            ("$json", JsonSerializer.Serialize(settings)));
+        return ReadLimits(connection);
     }
 
-    /// <summary>Only the users that do not follow the global limit.</summary>
-    public IReadOnlyList<UserLimit> GetUserLimits()
+    /// <summary>Saves all of it or nothing. See <see cref="KindLimits"/> for which users change.</summary>
+    /// <returns>All limits after it.</returns>
+    public RequestLimits SaveLimits(RequestLimits limits) => database.InTransaction(connection =>
     {
-        using var connection = database.Open();
-        return connection.Query(
-            "SELECT user_id, mode, movies, days FROM user_limits",
-            r => new UserLimit(
-                r.GetGuid(0),
-                Enum.Parse<UserLimitMode>(r.GetString(1)),
-                r.IsDBNull(2) ? null : new RequestLimit(r.GetInt32(2), r.GetInt32(3))));
+        Save(connection, Read(connection) with { GlobalLimit = limits.Movies.Global, GlobalSeriesLimit = limits.Series.Global });
+        foreach (var limit in limits.Movies.Users) Save(connection, nameof(limits.Movies), limit);
+        foreach (var limit in limits.Series.Users) Save(connection, nameof(limits.Series), limit);
+        return ReadLimits(connection);
+    });
+
+    private static ServerSettings Read(SqliteConnection connection) => connection
+        .Query("SELECT json FROM settings", r => JsonSerializer.Deserialize<ServerSettings>(r.GetString(0))!)
+        .SingleOrDefault(ServerSettings.Default);
+
+    private static ServerSettings Save(SqliteConnection connection, ServerSettings settings)
+    {
+        connection.Execute("INSERT OR REPLACE INTO settings (id, json) VALUES (1, $json)", ("$json", JsonSerializer.Serialize(settings)));
+        return settings;
     }
 
-    public void SaveUserLimit(UserLimit limit)
+    private static RequestLimits ReadLimits(SqliteConnection connection)
     {
-        using var connection = database.Open();
+        var settings = Read(connection);
+        return new RequestLimits(
+            new KindLimits(settings.GlobalLimit, ReadUsers(connection, nameof(RequestLimits.Movies))),
+            new KindLimits(settings.GlobalSeriesLimit, ReadUsers(connection, nameof(RequestLimits.Series))));
+    }
+
+    /// <param name="kind">What it counts: the name of the property in <see cref="RequestLimits"/>.</param>
+    private static List<UserLimit> ReadUsers(SqliteConnection connection, string kind) => connection.Query(
+        "SELECT user_id, mode, count, days FROM user_limits WHERE kind = $kind",
+        r => new UserLimit(
+            r.GetGuid(0),
+            Enum.Parse<UserLimitMode>(r.GetString(1)),
+            r.IsDBNull(2) ? null : new RequestLimit(r.GetInt32(2), r.GetInt32(3))),
+        ("$kind", kind));
+
+    private static void Save(SqliteConnection connection, string kind, UserLimit limit)
+    {
         if (limit.Mode == UserLimitMode.Global)
-            connection.Execute("DELETE FROM user_limits WHERE user_id = $user", ("$user", limit.UserId));
+            connection.Execute("DELETE FROM user_limits WHERE kind = $kind AND user_id = $user", ("$kind", kind), ("$user", limit.UserId));
         else
             connection.Execute(
-                """
-                INSERT INTO user_limits (user_id, mode, movies, days) VALUES ($user, $mode, $movies, $days)
-                ON CONFLICT DO UPDATE SET mode = excluded.mode, movies = excluded.movies, days = excluded.days
-                """,
-                ("$user", limit.UserId), ("$mode", limit.Mode), ("$movies", limit.Limit?.Movies), ("$days", limit.Limit?.Days));
-    }
-
-    /// <summary>Like <see cref="GetUserLimits"/>, for series.</summary>
-    public IReadOnlyList<UserSeriesLimit> GetUserSeriesLimits()
-    {
-        using var connection = database.Open();
-        return connection.Query(
-            "SELECT user_id, mode, seasons, days FROM user_series_limits",
-            r => new UserSeriesLimit(
-                r.GetGuid(0),
-                Enum.Parse<UserLimitMode>(r.GetString(1)),
-                r.IsDBNull(2) ? null : new SeasonLimit(r.GetInt32(2), r.GetInt32(3))));
-    }
-
-    public void SaveUserSeriesLimit(UserSeriesLimit limit)
-    {
-        using var connection = database.Open();
-        if (limit.Mode == UserLimitMode.Global)
-            connection.Execute("DELETE FROM user_series_limits WHERE user_id = $user", ("$user", limit.UserId));
-        else
-            connection.Execute(
-                "INSERT OR REPLACE INTO user_series_limits (user_id, mode, seasons, days) VALUES ($user, $mode, $seasons, $days)",
-                ("$user", limit.UserId), ("$mode", limit.Mode), ("$seasons", limit.Limit?.Seasons), ("$days", limit.Limit?.Days));
+                "INSERT OR REPLACE INTO user_limits (kind, user_id, mode, count, days) VALUES ($kind, $user, $mode, $count, $days)",
+                ("$kind", kind), ("$user", limit.UserId), ("$mode", limit.Mode), ("$count", limit.Limit?.Count), ("$days", limit.Limit?.Days));
     }
 }

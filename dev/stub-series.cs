@@ -5,18 +5,18 @@
 // it in the library.
 using System.Collections.Concurrent;
 using Hopparr.Contracts;
-using static Hopparr.Contracts.SeasonStatus;
+using static Hopparr.Contracts.RequestStatus;
 
 /// <param name="aired">How many of its episodes, one a week.</param>
 /// <param name="statuses">Of a request for it.</param>
-sealed class StubSeason(int number, int episodes, int aired, params SeasonStatus[] statuses)
+sealed class StubSeason(int number, int episodes, int aired, params RequestStatus[] statuses)
 {
     public int Number => number;
     public int Episodes => episodes;
     public int Aired { get; set; } = aired;
     /// <summary>Without what a request has brought.</summary>
     public int InLibrary { get; set; }
-    public SeasonStatus[] Statuses => statuses;
+    public RequestStatus[] Statuses => statuses;
     public DateTimeOffset? FirstAirsAt { get; init; } = DateTimeOffset.UtcNow.AddDays(3 - 7 * aired);
     public DateTimeOffset? NextAirsAt => Aired < Episodes ? FirstAirsAt?.AddDays(7 * Aired) : null;
 }
@@ -33,7 +33,7 @@ sealed record StubShow(int TvdbId, string Title, string OriginalTitle, int Year,
 /// <param name="WatchableEpisode">In Jellyfin already, while it still downloads.</param>
 sealed record StubSeasonRequest(Guid Id, ConcurrentDictionary<string, bool> UserIds, string UserName, StubShow Show, StubSeason Season, DateTimeOffset CreatedAt, int? WatchableEpisode = null)
 {
-    public SeasonStatus[] Statuses { get; private set; } = Season.Statuses;
+    public RequestStatus[] Statuses { get; private set; } = Season.Statuses;
     public DateTimeOffset StartedAt { get; private set; } = CreatedAt;
     public string? DenialReason { get; set; }
     /// <summary>While it downloads: what, if not just the whole season.</summary>
@@ -44,7 +44,7 @@ sealed record StubSeasonRequest(Guid Id, ConcurrentDictionary<string, bool> User
     public bool IsPaused { get; set; }
     public bool IsAllowed { get; set; }
 
-    public void Restart(params SeasonStatus[] statuses)
+    public void Restart(params RequestStatus[] statuses)
     {
         (Statuses, StartedAt, Downloads) = (statuses, DateTimeOffset.UtcNow, []);
         (Failure, ImportFailure, FailureDetail) = (null, null, null);
@@ -54,8 +54,8 @@ sealed record StubSeasonRequest(Guid Id, ConcurrentDictionary<string, bool> User
 
 static class StubSeries
 {
-    public static readonly SeasonStatus[] Complete = [Searching, Downloading, Downloading, Downloading, Ready];
-    private static readonly SeasonStatus[] Follow = [Searching, Downloading, Downloading, Airing];
+    public static readonly RequestStatus[] Complete = [Searching, Downloading, Downloading, Downloading, Ready];
+    private static readonly RequestStatus[] Follow = [Searching, Downloading, Downloading, Airing];
 
     public static StubShow[] Shows { get; } =
     [
@@ -130,7 +130,7 @@ static class StubSeries
             .Where(request => request.WatchableEpisode is not null && Status(request) == Downloading)
             .Select(request => new EpisodeDownload(request.Show.TvdbId, request.Show.ImdbId, request.Season.Number, request.WatchableEpisode!.Value, 0.95, false, 2700)));
 
-        app.MapPost("/stub/series/{tvdbId:int}/{season:int}/{status}", (int tvdbId, int season, SeasonStatus status) => Latest(tvdbId, season)!.Restart(status));
+        app.MapPost("/stub/series/{tvdbId:int}/{season:int}/{status}", (int tvdbId, int season, RequestStatus status) => Latest(tvdbId, season)!.Restart(status));
         app.MapPost("/stub/series/{tvdbId:int}/{season:int}/arrive", (int tvdbId, int season) =>
         {
             var arrived = Find(tvdbId)!.Seasons.Single(s => s.Number == season);
@@ -186,7 +186,7 @@ static class StubSeries
         _ => null,
     };
 
-    public static SeasonStatus Status(StubSeasonRequest request) =>
+    public static RequestStatus Status(StubSeasonRequest request) =>
         request.Statuses[Math.Min((int)((DateTimeOffset.UtcNow - request.StartedAt) / step), request.Statuses.Length - 1)];
 
     public static SeasonRequestView View(StubSeasonRequest request, string lang, string user)

@@ -152,7 +152,7 @@ expect 'it shows as in the library' "$(get "$bela" 'Hopparr/Series/101?lang=hu' 
 expect 'and is not requested twice' "$(request "$bela" 101 '[1]' | jq -c .)" '{"reason":"AlreadyInLibrary"}'
 
 say '== c. the other season of the same pack, with a peer that nobody can reach'
-wakes_seeds() { admin PUT settings "$(admin GET settings | jq -c ".addsUnreachablePeer = $1")" > /dev/null; }
+wakes_seeds() { admin PATCH settings "{\"addsUnreachablePeer\":$1}" > /dev/null; }
 expect 'that is off by default' "$(admin GET settings | jq .addsUnreachablePeer)" false
 wakes_seeds true
 began=$(now_ms)
@@ -392,9 +392,8 @@ wait_for 'and from the disk' 10 eval '[[ "$(on_disk "ls /downloads /media/series
 
 say '== n. limits, approval, joining and denial'
 bela_id="$(get "$bela" Users/Me | jq -r .Id)"
-limit() { admin PUT users/series-limits "{\"userId\":\"${bela_id:0:8}-${bela_id:8:4}-${bela_id:12:4}-${bela_id:16:4}-${bela_id:20}\",$1}" > /dev/null; }
 # One request of this user counts already: the second season of Silver Harbor.
-limit '"mode":"Custom","limit":{"seasons":2,"days":60}'
+limit series "$bela_id" '"mode":"Custom","limit":{"count":2,"days":60}'
 expect 'the first goes on, the others wait' "$(request "$bela" 106 '[1,2,3]' | jq -c 'map([.season, .status])')" \
   '[[1,"Downloading"],[2,"WaitingForApproval"],[3,"WaitingForApproval"]]'
 told 'Discord asks for approval of both' 2 'Csendes láp.*S0[23].*béla.*jóváhagyás'
@@ -403,9 +402,9 @@ expect 'someone else within the limit starts the other by joining' "$(request "$
 expect 'both have requested it' "$(season 106 3 | jq -c '.requesters | map(.userName)')" '["béla","anna"]'
 for n in 1 2 3; do ready 106 "$n"; done
 expect 'a file with two episodes counts as both' "$(season 106 1 | jq -c '.request | [.episodes, .inLibrary]') $(listed 'Quiet Marsh')" '[3,3] 1x01 1x03 2x01 3x01'
-limit '"mode":"Blocked","limit":null'
+limit series "$bela_id" '"mode":"Blocked","limit":null'
 expect 'a blocked user is refused' "$(request "$bela" 107 '[1]')" '{"reason":"UserBlocked"}'
-limit '"mode":"Global","limit":null'
+limit series "$bela_id" '"mode":"Global","limit":null'
 expect 'nothing suitable' "$(request "$anna" 107 '[1]' | jq -r '.[0].status')" NotFound
 told 'Discord tells it' 1 'Üres öböl.*S01.*anna: nem találtam'
 expect 'someone else joins' "$(request "$bela" 107 '[1]' | jq -c 'map([.status, .isMine])')" '[["NotFound",true]]'

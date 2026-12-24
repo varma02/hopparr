@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Hopparr.Server.Alerts;
 using Hopparr.Server.Downloads;
 using Hopparr.Server.Library;
@@ -6,16 +7,13 @@ using Hopparr.Server.Releases;
 using Hopparr.Server.Requests;
 using Hopparr.Server.Sites;
 using Hopparr.Server.Storage;
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.Options;
 
 namespace Hopparr.Server.Api;
 
 public static class AdminEndpoints
 {
-    /// <summary>A century, which keeps the dates calculated from it valid.</summary>
-    private const int MaxDenialDays = 36_500;
-
-    private const int MaxMissingEpisodeDays = 365;
-
     public static void MapAdminEndpoints(this IEndpointRouteBuilder api)
     {
         var admin = api.MapGroup("/admin").AddEndpointFilter(async (context, next) =>
@@ -70,7 +68,7 @@ public static class AdminEndpoints
         admin.MapGet("/movies/{tmdbId:int}/releases", async (
             int tmdbId, string? q, RequestService service, ITorrentSite site, CancellationToken ct) =>
             (await service.SearchReleasesAsync(tmdbId, string.IsNullOrWhiteSpace(q) ? null : q, ct))
-                .Select(found => Show(found.Candidate, found.Copy, found.IsDownloading, site)));
+                .Select(found => new MovieReleaseView(Show(found.Candidate, found.IsDownloading, site), found.Copy)));
 
         admin.MapPost("/movies/{tmdbId:int}/download", async (
             int tmdbId, DownloadRelease body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
@@ -90,26 +88,15 @@ public static class AdminEndpoints
 
         admin.MapGet("/settings", (SettingsStore settings) => settings.Get());
 
-        admin.MapPut("/settings", (ServerSettings body, SettingsStore settings) =>
-        {
-            if (body.RetryHours < 1 || !IsValid(body.GlobalLimit) || !IsValid(body.Profile)
-                || !AlertText.Languages.Contains(body.AlertLanguage) || body.DenialDays is < 0 or > MaxDenialDays
-                || body.WatchablePercent is < 1 or > 99
-                || !IsValid(body.SeriesProfile) || !AdminSeriesEndpoints.IsValid(body.GlobalSeriesLimit)
-                || body.MissingEpisodeDays is < 1 or > MaxMissingEpisodeDays)
-                throw new ApiException(ErrorCode.InvalidInput);
-            settings.Save(body);
-            return settings.Get();
-        });
+        admin.MapPatch("/settings", (JsonObject body, SettingsStore settings, IOptions<JsonOptions> json) =>
+            settings.Update(current => SettingsRules.Change(current, body, json.Value.SerializerOptions)));
 
-        admin.MapGet("/users/limits", (SettingsStore settings) => settings.GetUserLimits());
+        admin.MapGet("/users/limits", (SettingsStore settings) => settings.GetLimits());
 
-        admin.MapPut("/users/limits", (UserLimit body, SettingsStore settings) =>
+        admin.MapPut("/users/limits", (RequestLimits body, SettingsStore settings) =>
         {
-            if ((body.Mode == UserLimitMode.Custom) != (body.Limit is not null) || !IsValid(body.Limit))
-                throw new ApiException(ErrorCode.InvalidInput);
-            settings.SaveUserLimit(body);
-            return settings.GetUserLimits();
+            SettingsRules.Check(body);
+            return settings.SaveLimits(body);
         });
 
         admin.MapGet("/site", (SiteMonitor site) => site.View);
@@ -168,7 +155,7 @@ public static class AdminEndpoints
         return isClosed ? report : throw new ApiException(ErrorCode.WrongStatus);
     }
 
-    public static ReleaseView Show(Candidate candidate, LibraryCopy? copy, bool isDownloading, ITorrentSite site) => new(
+    public static ReleaseView Show(Candidate candidate, bool isDownloading, ITorrentSite site) => new(
         candidate.Torrent.Id,
         candidate.Torrent.Name,
         candidate.Quality,
@@ -180,7 +167,6 @@ public static class AdminEndpoints
         site.DetailsUrl(candidate.Torrent.Id),
         candidate.Torrent.UploadedAt,
         candidate.IsAudioGuessed,
-        copy,
         isDownloading);
 
     /// <summary>Only Discord itself, so that a typo is noticed and nobody can point Hopparr at another host.</summary>
@@ -190,16 +176,4 @@ public static class AdminEndpoints
             && url.AbsolutePath.StartsWith("/api/webhooks/", StringComparison.Ordinal)
             ? url
             : throw new ApiException(ErrorCode.InvalidInput);
-
-    /// <summary>False for a profile that contradicts itself, so that some of its qualities could never match.</summary>
-    private static bool IsValid(QualityProfile profile) =>
-        profile.MinSeeders >= 0
-        && profile.Qualities.DistinctBy(q => q.Quality).Count() == profile.Qualities.Count
-        && profile.Qualities.All(q =>
-            q.MinGiB is null or >= 0
-            && q.MaxGiB is null or > 0
-            && !(q.MinGiB > q.MaxGiB)
-            && (q.LastResortGiB is null || q.LastResortGiB >= q.MaxGiB));
-
-    private static bool IsValid(RequestLimit? limit) => limit is null or { Movies: >= 0, Days: >= 1 };
 }

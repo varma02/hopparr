@@ -84,7 +84,7 @@ public sealed class SeasonTorrents(
         {
             await qBittorrent.AddUnreachablePeerAsync(hash, ct);
         }
-        catch (Exception e) when (e is QBittorrentUnreachableException or QBittorrentRejectedException)
+        catch (Exception e) when (ServiceFailure.Is(e, ct))
         {
             logger.LogWarning("Torrent {Hash} got no unreachable peer, so it may wait for its seeds: {Reason}", hash, e.Message);
         }

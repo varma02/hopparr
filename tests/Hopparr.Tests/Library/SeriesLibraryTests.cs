@@ -90,7 +90,6 @@ public sealed class SeriesLibraryTests : IAsyncLifetime
 
         var preview = await Library.PreviewDeletionAsync(item.Id, new EpisodeFiles(season), default);
 
-        Assert.Null(preview.LinkTarget);
         Assert.Equal([subtitle, first, second, third], preview.Files.Order(StringComparer.Ordinal));
         Assert.Equal(["a", "b"], preview.Torrents.Select(t => t.Hash));
         Assert.Equal([movie, next], preview.OtherLinks);
@@ -145,10 +144,10 @@ public sealed class SeriesLibraryTests : IAsyncLifetime
         server.Services.Items.Add(movie);
 
         var movies = server.Get<LibraryService>();
-        Assert.Equal([episode], (await movies.PreviewDeletionAsync(movie.Id, movie.Id, default)).OtherLinks);
+        Assert.Equal([episode], (await movies.PreviewDeletionAsync(movie.Id, movie.Id, default)).Deletion.OtherLinks);
 
         Directory.Delete(server.Folders.Series, recursive: true); // Not used yet.
-        Assert.Empty((await movies.PreviewDeletionAsync(movie.Id, movie.Id, default)).OtherLinks);
+        Assert.Empty((await movies.PreviewDeletionAsync(movie.Id, movie.Id, default)).Deletion.OtherLinks);
     }
 
     private static async Task<ErrorCode> FailsAsync(Func<Task> action) => (await Assert.ThrowsAsync<ApiException>(action)).Code;

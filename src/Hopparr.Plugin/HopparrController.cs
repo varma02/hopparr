@@ -125,6 +125,7 @@ public sealed class HopparrController(
     [HttpGet(AdminPath)]
     [HttpPost(AdminPath)]
     [HttpPut(AdminPath)]
+    [HttpPatch(AdminPath)]
     [Authorize(Policy = Policies.RequiresElevation)]
     public Task<IActionResult> Admin(string path) => Forward($"admin/{path}");
 

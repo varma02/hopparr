@@ -73,13 +73,13 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
         server.Site.AddGoodRelease(FakeServices.ImdbId(MovieId));
         var path = $"/api/admin/movies/{MovieId}/releases";
 
-        var releases = await client.GetFromJsonAsync<ReleaseView[]>(path);
+        var releases = await client.GetFromJsonAsync<MovieReleaseView[]>(path);
         Assert.Equal(
             [("good", expected ? new LibraryCopy(item.Id, item.VersionId(1)) : null), ("bad", null)],
-            releases!.Select(r => (r.TorrentId, r.Copy)));
+            releases!.Select(r => (r.Release.TorrentId, r.Copy)));
 
         File.Delete(Download(download)); // The link is broken now, and downloading the release again would repair it.
-        Assert.All((await client.GetFromJsonAsync<ReleaseView[]>(path))!, r => Assert.Null(r.Copy));
+        Assert.All((await client.GetFromJsonAsync<MovieReleaseView[]>(path))!, r => Assert.Null(r.Copy));
     }
 
     [Fact]
@@ -93,16 +93,16 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
 
         var preview = await PreviewAsync(item);
         Assert.Equal((video, Download("film.mkv")), (preview.Path, preview.LinkTarget));
-        Assert.Equal([InLibrary("Film/film.hu.srt"), video], preview.Files.Order(StringComparer.Ordinal));
-        Assert.Equal([new LibraryTorrent("a", "Torrent a", RequiredSeedSeconds: 0)], preview.Torrents);
-        Assert.Empty(preview.OtherLinks);
+        Assert.Equal([InLibrary("Film/film.hu.srt"), video], preview.Deletion.Files.Order(StringComparer.Ordinal));
+        Assert.Equal([new LibraryTorrent("a", "Torrent a", RequiredSeedSeconds: 0)], preview.Deletion.Torrents);
+        Assert.Empty(preview.Deletion.OtherLinks);
 
         var response = await DeleteAsync(item, new DeleteLibraryFile(preview.LinkTarget, [], []));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<DeletionResult>();
         Assert.Equal([InLibrary("Film/poster.jpg")], result!.LeftBehind);
-        Assert.Equal(preview.Files, result.Deleted);
+        Assert.Equal(preview.Deletion.Files, result.Deleted);
         Assert.Equal(["Film/poster.jpg"], server.Folders.LibraryFiles());
         Assert.True(File.Exists(Download("film.mkv")));
         Assert.Equal([torrent], server.Services.Torrents);
@@ -127,8 +127,8 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
         var item = AddItem(first);
 
         var preview = await PreviewAsync(item);
-        Assert.Equal("a", Assert.Single(preview.Torrents).Hash);
-        Assert.Equal([second], preview.OtherLinks);
+        Assert.Equal("a", Assert.Single(preview.Deletion.Torrents).Hash);
+        Assert.Equal([second], preview.Deletion.OtherLinks);
 
         await IsRefusedAsync(ErrorCode.LibraryChanged, HttpStatusCode.Conflict, await DeleteAsync(item, new DeleteLibraryFile(preview.LinkTarget, ["a"], [])));
         await IsRefusedAsync(ErrorCode.LibraryChanged, HttpStatusCode.Conflict, await DeleteAsync(item, new DeleteLibraryFile(preview.LinkTarget, ["b"], [second])));
@@ -152,7 +152,7 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
         server.Site.RequiredSeedSecondsPerByte = 10;
 
         // 1000 bytes at ratio 0.5 need 5000 seconds, and 3600 are done.
-        Assert.Equal(1400, Assert.Single((await PreviewAsync(item)).Torrents).RequiredSeedSeconds);
+        Assert.Equal(1400, Assert.Single((await PreviewAsync(item)).Deletion.Torrents).RequiredSeedSeconds);
     }
 
     [Fact]
@@ -268,8 +268,8 @@ public sealed class LibraryEndpointTests : IAsyncLifetime
         return torrent;
     }
 
-    private async Task<DeletionPreview> PreviewAsync(LibraryItem item) =>
-        (await client.GetFromJsonAsync<DeletionPreview>(DeletionPath(item)))!;
+    private async Task<VersionDeletionPreview> PreviewAsync(LibraryItem item) =>
+        (await client.GetFromJsonAsync<VersionDeletionPreview>(DeletionPath(item)))!;
 
     private Task<HttpResponseMessage> DeleteAsync(LibraryItem item, DeleteLibraryFile accepted) =>
         client.PostAsJsonAsync(DeletionPath(item), accepted);

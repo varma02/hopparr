@@ -90,7 +90,7 @@ public sealed class SeasonViews(
         SeasonRequest request, SeasonProgress progress, IReadOnlyDictionary<string, TorrentStatus> torrents, Language language, Caller caller)
     {
         // A pack that replaces what is there already is not a user's business.
-        var downloading = request.Status == SeasonStatus.Downloading
+        var downloading = request.Status == RequestStatus.Downloading
             ? Downloading(request).Select(d => TorrentOf(d, torrents)).OfType<TorrentStatus>().Distinct().ToList()
             : [];
         var size = downloading.Sum(t => t.SizeBytes);
@@ -131,24 +131,24 @@ public sealed class SeasonViews(
     /// <summary>What is known of a series now. The requests are still worth showing when TVDB or Jellyfin does not answer.</summary>
     private async Task<(SeriesDetails Details, IReadOnlyList<LibraryEpisode> Library)> LookUpAsync(Series series, CancellationToken ct)
     {
-        var details = await TryAsync(() => tvdb.GetSeriesAsync(series.TvdbId, ct)) ?? new SeriesDetails(series, HasEnded: false, null, null, []);
-        return (details, await TryAsync(() => library.GetEpisodesAsync(series, ct)) ?? []);
+        var details = await TryAsync(() => tvdb.GetSeriesAsync(series.TvdbId, ct), ct) ?? new SeriesDetails(series, HasEnded: false, null, null, []);
+        return (details, await TryAsync(() => library.GetEpisodesAsync(series, ct), ct) ?? []);
     }
 
     /// <summary>By hash. Holds only what is downloading, and nothing when qBittorrent does not answer.</summary>
     private async Task<IReadOnlyDictionary<string, TorrentStatus>> GetTorrentsAsync(IEnumerable<SeasonRequest> requests, CancellationToken ct)
     {
         var hashes = requests.SelectMany(Downloading).Select(d => d.Hash).OfType<string>().ToHashSet();
-        return (await TryAsync(() => qBittorrent.GetAsync(hashes, ct)) ?? []).ToDictionary(t => t.Hash);
+        return (await TryAsync(() => qBittorrent.GetAsync(hashes, ct), ct) ?? []).ToDictionary(t => t.Hash);
     }
 
-    private async Task<T?> TryAsync<T>(Func<Task<T>> ask) where T : class?
+    private async Task<T?> TryAsync<T>(Func<Task<T>> ask, CancellationToken ct) where T : class?
     {
         try
         {
             return await ask();
         }
-        catch (Exception e) when (e is HttpRequestException or QBittorrentUnreachableException or QBittorrentRejectedException)
+        catch (Exception e) when (ServiceFailure.Is(e, ct))
         {
             logger.LogWarning("Seasons are shown without some details: {Reason}", e.Message);
             return null;

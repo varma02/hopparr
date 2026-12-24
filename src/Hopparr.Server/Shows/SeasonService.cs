@@ -126,7 +126,7 @@ public sealed class SeasonService(
     public async Task<SeasonRequest> ApproveAsync(Guid id, CancellationToken ct)
     {
         var request = Get(id);
-        if (request.Status is not (SeasonStatus.WaitingForApproval or SeasonStatus.Stopped or SeasonStatus.Failed))
+        if (request.Status is not (RequestStatus.WaitingForApproval or RequestStatus.Stopped or RequestStatus.Failed))
             throw new ApiException(ErrorCode.WrongStatus);
         Save(request.Start(clock.GetUtcNow()));
         return (await StartAsync([request], Task.Delay(AnswerWithin, clock, ct)))[0];
@@ -137,11 +137,11 @@ public sealed class SeasonService(
     {
         if (reason?.Length > MaxReasonLength) throw new ApiException(ErrorCode.InvalidInput);
         var request = Get(id);
-        if (request.Status is not (SeasonStatus.WaitingForApproval or SeasonStatus.NotFound or SeasonStatus.Stopped or SeasonStatus.Failed))
+        if (request.Status is not (RequestStatus.WaitingForApproval or RequestStatus.NotFound or RequestStatus.Stopped or RequestStatus.Failed))
             throw new ApiException(ErrorCode.WrongStatus);
         Save(request with
         {
-            Status = SeasonStatus.Denied, NextStepAt = null, NextSearchAt = null, Failure = null, ImportFailure = null, FailureDetail = null,
+            Status = RequestStatus.Denied, NextStepAt = null, NextSearchAt = null, Failure = null, ImportFailure = null, FailureDetail = null,
             DenialReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
             DeniedAt = clock.GetUtcNow(),
         });
@@ -152,7 +152,7 @@ public sealed class SeasonService(
     public SeasonRequest Allow(Guid id)
     {
         var request = Get(id);
-        if (request.Status != SeasonStatus.Denied) throw new ApiException(ErrorCode.WrongStatus);
+        if (request.Status != RequestStatus.Denied) throw new ApiException(ErrorCode.WrongStatus);
         Save(request with { DeniedAt = null });
         return Get(id);
     }
@@ -195,7 +195,7 @@ public sealed class SeasonService(
             var targets = used[torrent.Id].SelectMany(u => u.Download.Links).Select(l => l.Target).ToHashSet();
             return new FoundSeriesRelease(
                 candidate,
-                files.Where(f => targets.Contains(f.File) || RequestService.IsNamedAfter(f.File, torrent.Name)).SelectMany(f => f.Numbers).Distinct().Count(),
+                files.Where(f => targets.Contains(f.File) || LibraryFolder.IsNamedAfter(f.File, torrent.Name)).SelectMany(f => f.Numbers).Distinct().Count(),
                 used[torrent.Id].Any(u => u.Request.Season == season && !u.Request.IsHalted && u.Download.IsDownloading));
         }).ToList();
     }
@@ -260,20 +260,21 @@ public sealed class SeasonService(
     private SeasonRequest NewRequest(SeriesDetails details, int season, Requester requester)
     {
         var now = clock.GetUtcNow();
-        return new SeasonRequest(Guid.NewGuid(), details.Series, season, [requester], now, SeasonStatus.Searching) { NextStepAt = now };
+        return new SeasonRequest(Guid.NewGuid(), details.Series, season, [requester], now, RequestStatus.Searching) { NextStepAt = now };
     }
 
     /// <returns>Null when the user may request any number of seasons.</returns>
-    private SeasonLimit? LimitFor(Caller caller)
+    private RequestLimit? LimitFor(Caller caller)
     {
         if (caller.IsAdmin) return null;
-        var own = settings.GetUserSeriesLimits().SingleOrDefault(l => l.UserId == caller.UserId);
+        var limits = settings.GetLimits().Series;
+        var own = limits.Users.SingleOrDefault(l => l.UserId == caller.UserId);
         return own?.Mode switch
         {
             UserLimitMode.Blocked => throw new RequestRefusedException(RefusalReason.UserBlocked),
             UserLimitMode.Unlimited => null,
             UserLimitMode.Custom => own.Limit,
-            _ => settings.Get().GlobalSeriesLimit,
+            _ => limits.Global,
         };
     }
 

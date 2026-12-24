@@ -62,7 +62,7 @@ public sealed record SeasonRequestView(
     int? Year,
     string? PosterUrl,
     int Season,
-    SeasonStatus Status,
+    RequestStatus Status,
     int Episodes,
     int Aired,
     int InLibrary,
@@ -74,26 +74,6 @@ public sealed record SeasonRequestView(
     string? DenialReason,
     RequestBlock? Block,
     bool IsPaused);
-
-/// <summary>The single state of a season's request.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<SeasonStatus>))]
-public enum SeasonStatus
-{
-    WaitingForApproval,
-    /// <summary>The first search is not finished.</summary>
-    Searching,
-    /// <summary>Aired episodes are missing, and nothing suitable was found for them yet. Hopparr keeps looking.</summary>
-    NotFound,
-    Downloading,
-    /// <summary>Every aired episode is in the library, and more are to come.</summary>
-    Airing,
-    /// <summary>The whole season is in the library. Hopparr may still replace single episodes by the season pack.</summary>
-    Ready,
-    Failed,
-    /// <summary>An admin stopped it. Like a failed request, it waits for an admin.</summary>
-    Stopped,
-    Denied,
-}
 
 /// <summary>
 /// GET /api/series/downloads returns the episodes, of everybody's requests, that are watchable while they still download.

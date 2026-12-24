@@ -16,7 +16,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         AddEpisode("one", 1, 1);
 
         var request = await RequestAsync(1);
-        Assert.Equal((SeasonStatus.Downloading, "pack"), (request.Status, Assert.Single(request.Downloads).TorrentId));
+        Assert.Equal((RequestStatus.Downloading, "pack"), (request.Status, Assert.Single(request.Downloads).TorrentId));
         Assert.Contains("name=stopped\r\n\r\ntrue", Assert.Single(Server.Services.AddedTorrents));
         Assert.Contains("sequentialDownload", Server.Services.AddedTorrents[0]);
         Assert.Equal(("downloading", 4), (Torrent("pack").State, Wanted("pack").Length));
@@ -24,14 +24,14 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         Complete("pack", FileOf("pack", 1, 1));
         await PassAsync();
         Assert.Equal(["S01E01 pack"], Links());
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
 
         Complete("pack");
         await PassAsync(1);
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status); // Jellyfin has not been asked yet.
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status); // Jellyfin has not been asked yet.
         await PassAsync(1);
         Assert.Equal(["S01E01 pack", "S01E02 pack", "S01E03 pack"], Links());
-        Assert.Equal((SeasonStatus.Ready, null, null), (Find(request).Status, Find(request).NextStepAt, Find(request).NextSearchAt));
+        Assert.Equal((RequestStatus.Ready, null, null), (Find(request).Status, Find(request).NextStepAt, Find(request).NextSearchAt));
         Assert.Equal(["/Items/series/Refresh", "/Items/series/Refresh"], Server.Services.Scans);
         Assert.Equal(1, Server.Site.Searches);
         Assert.Empty(await Server.AlertsAsync());
@@ -47,10 +47,10 @@ public sealed class SeasonWorkflowTests : SeasonScenario
 
         await PassAsync(13);
         Assert.Equal(["/Items/series/Refresh", "/Library/Refresh"], Server.Services.Scans);
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
         await PassAsync(13);
         Assert.Equal(2, Server.Services.Scans.Count);
-        Assert.Equal(SeasonStatus.Ready, Find(request).Status);
+        Assert.Equal(RequestStatus.Ready, Find(request).Status);
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         await PassAsync();
 
         Assert.Equal(["S01E01 e1", "S01E02 e2", "S01E03 e3"], Links());
-        Assert.Equal((SeasonStatus.Ready, null, null), (Find(request).Status, Find(request).NextStepAt, Find(request).NextSearchAt));
+        Assert.Equal((RequestStatus.Ready, null, null), (Find(request).Status, Find(request).NextStepAt, Find(request).NextSearchAt));
         Assert.Equal(1, Server.Site.Searches);
     }
 
@@ -77,11 +77,11 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         Assert.Equal(["S01/the.show.s01e01.mkv", "S01/the.show.s01e02.mkv", "S01/the.show.s01e03.mkv", "The.Show.S01-S02." + Tags + ".nfo"], Wanted("both"));
         Complete("both");
         await PassAsync();
-        Assert.Equal(SeasonStatus.Ready, Find(first).Status);
+        Assert.Equal(RequestStatus.Ready, Find(first).Status);
 
         Server.Site.Failure = new SiteLayoutException("ncore", "not needed");
         var second = await RequestAsync(2);
-        Assert.Equal(SeasonStatus.Downloading, second.Status);
+        Assert.Equal(RequestStatus.Downloading, second.Status);
         Assert.Equal((1, 1), (Server.Site.Searches, Server.Services.Torrents.Count));
         Assert.Empty(Torrent("both").Unwanted); // Every season in it is requested.
 
@@ -90,7 +90,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         Complete("both");
         await PassAsync();
         Assert.Equal(6, Links().Length);
-        Assert.Equal(SeasonStatus.Ready, Find(second).Status);
+        Assert.Equal(RequestStatus.Ready, Find(second).Status);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         Complete("both");
         Complete("new");
         await PassAsync();
-        Assert.Equal([SeasonStatus.Ready, SeasonStatus.Ready, SeasonStatus.Airing], requests.Select(r => Find(r).Status));
+        Assert.Equal([RequestStatus.Ready, RequestStatus.Ready, RequestStatus.Airing], requests.Select(r => Find(r).Status));
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
     [InlineData(false, HttpStatusCode.OK)]
     public async Task Only_a_complete_torrent_that_gets_more_files_gets_an_unreachable_peer_if_that_is_turned_on(bool isOn, HttpStatusCode answer)
     {
-        Server.Settings.Save(ServerSettings.Default with { AddsUnreachablePeer = isOn });
+        Server.Settings.Update(_ => ServerSettings.Default with { AddsUnreachablePeer = isOn });
         Server.Services.PeersAnswer = answer;
         AddPack("three", 1, 3);
 
@@ -159,10 +159,10 @@ public sealed class SeasonWorkflowTests : SeasonScenario
 
         var request = await RequestAsync(3);
         await PassAsync();
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
         Complete("three");
         await PassAsync();
-        Assert.Equal((SeasonStatus.Airing, 7), (Find(request).Status, Links().Length)); // One has aired.
+        Assert.Equal((RequestStatus.Airing, 7), (Find(request).Status, Links().Length)); // One has aired.
 
         // An admin wants it again, but nothing of it is missing.
         await Server.Seasons.DownloadAsync(Id, new DownloadSeriesRelease(1, "three", "The.Show.S01-S03"), Admin, default);
@@ -208,7 +208,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         await Server.Seasons.StopAsync(requests[first - 1].Id, deleteFiles: true);
         Assert.Equal([$"S0{second}"], Wanted("three").Where(n => n.StartsWith('S')).Select(n => n[..3]).Distinct());
         await PassAsync();
-        Assert.Equal(SeasonStatus.Downloading, Find(requests[second - 1]).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(requests[second - 1]).Status);
 
         await Server.Seasons.StopAsync(requests[second - 1].Id, deleteFiles: true);
         Assert.Empty(Server.Services.Torrents);
@@ -227,17 +227,17 @@ public sealed class SeasonWorkflowTests : SeasonScenario
 
         var stopped = await Server.Seasons.StopAsync(second.Id, deleteFiles: true);
 
-        Assert.Equal((SeasonStatus.Stopped, null), (stopped.Status, stopped.NextStepAt));
+        Assert.Equal((RequestStatus.Stopped, null), (stopped.Status, stopped.NextStepAt));
         Assert.Equal(["S01E01 both", "S01E02 both", "S01E03 both", "S02E01 both"], Links());
         Assert.Equal([FileOf("both", 2, 2), FileOf("both", 2, 3)], Torrent("both").Unwanted.Order());
 
         // Approving it again goes on where it was.
         var approved = await Server.Seasons.ApproveAsync(second.Id, default);
-        Assert.Equal((SeasonStatus.Downloading, 1), (approved.Status, Server.Services.Torrents.Count));
+        Assert.Equal((RequestStatus.Downloading, 1), (approved.Status, Server.Services.Torrents.Count));
         Assert.Empty(Torrent("both").Unwanted);
         Complete("both");
         await PassAsync();
-        Assert.Equal((SeasonStatus.Ready, 6), (Find(second).Status, Links().Length));
+        Assert.Equal((RequestStatus.Ready, 6), (Find(second).Status, Links().Length));
     }
 
     [Fact]
@@ -281,7 +281,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         Complete("pack");
         await PassAsync();
 
-        Assert.Equal((SeasonStatus.Ready, 3), (Find(request).Status, Links().Length));
+        Assert.Equal((RequestStatus.Ready, 3), (Find(request).Status, Links().Length));
         Assert.True(File.Exists(path));
         Assert.Equal(isLink ? "sonarr" : "..", Links()[1].Split(' ')[1]);
     }
@@ -296,7 +296,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         await PassAsync();
 
         Assert.Equal(["S01E01 pack", "S01E02 sonarr", "S01E03 pack"], Links());
-        Assert.Equal(SeasonStatus.Ready, Find(request).Status);
+        Assert.Equal(RequestStatus.Ready, Find(request).Status);
     }
 
     [Theory]
@@ -314,19 +314,19 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         else Torrent("pack").State = state;
 
         await Server.PassAsync(CheckInterval);
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
         for (var i = 0; i < 6; i++) await Server.PassAsync(TimeSpan.FromMinutes(1));
 
         var failed = Find(request);
-        Assert.Equal((SeasonStatus.Failed, reason, null, null), (failed.Status, failed.Failure, failed.NextStepAt, failed.NextSearchAt));
+        Assert.Equal((RequestStatus.Failed, reason, null, null), (failed.Status, failed.Failure, failed.NextStepAt, failed.NextSearchAt));
         Assert.Equal(["S01E01 pack"], Links());
         Assert.Contains(alert, Assert.Single(await Server.AlertsAsync()));
         Assert.Contains(@"**A \*sorozat\*** S01, kérte: Kovács\_Béla", (await Server.AlertsAsync())[0]);
-        Assert.Equal(SeasonStatus.Downloading, Find(other).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(other).Status);
 
         Server.Services.Torrents.RemoveAll(t => t.Hash == FakeServices.HashOf("pack"));
         var approved = await Server.Seasons.ApproveAsync(request.Id, default);
-        Assert.Equal((SeasonStatus.Downloading, null), (approved.Status, approved.Failure));
+        Assert.Equal((RequestStatus.Downloading, null), (approved.Status, approved.Failure));
         Assert.Equal([2, 3], approved.Downloads.Where(d => d.IsDownloading).SelectMany(d => d.Pending));
     }
 
@@ -343,7 +343,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
             Server.Services.Torrents.Add(torrent); // qBittorrent was only starting.
             await Server.PassAsync(CheckInterval);
         }
-        Assert.Equal((SeasonStatus.Downloading, 0), (Find(request).Status, Find(request).Problems));
+        Assert.Equal((RequestStatus.Downloading, 0), (Find(request).Status, Find(request).Problems));
     }
 
     [Theory]
@@ -356,11 +356,11 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         Complete("pack");
         Server.Services.Down.Add(host);
         for (var i = 0; i < 20; i++) await Server.PassAsync(TimeSpan.FromMinutes(1));
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
 
         Server.Services.Down.Clear();
         for (var i = 0; i < 3; i++) await Server.PassAsync(TimeSpan.FromMinutes(1));
-        Assert.Equal((SeasonStatus.Ready, 3), (Find(request).Status, Links().Length));
+        Assert.Equal((RequestStatus.Ready, 3), (Find(request).Status, Links().Length));
         Assert.Empty(await Server.AlertsAsync());
     }
 
@@ -370,7 +370,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         AddPack("pack", 1, 1);
         Server.Services.Errors["qbittorrent"] = HttpStatusCode.BadGateway;
         var request = await RequestAsync(1);
-        Assert.Equal((SeasonStatus.Downloading, null), (request.Status, Assert.Single(request.Downloads).Hash));
+        Assert.Equal((RequestStatus.Downloading, null), (request.Status, Assert.Single(request.Downloads).Hash));
 
         await Server.RestartAsync();
         Server.Services.Errors.Clear();
@@ -387,12 +387,12 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         await WaitUntilAsync(() => Server.Site.Searches == 1);
         Server.Clock.Advance(TimeSpan.FromSeconds(5));
         var request = (await creating);
-        Assert.Equal(SeasonStatus.Searching, request.Status);
+        Assert.Equal(RequestStatus.Searching, request.Status);
 
         await Server.RestartAsync(); // While searching.
         Server.Site.Delay = Task.CompletedTask;
         await PassAsync(1);
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
 
         // The torrent was added, but Hopparr stopped before it had chosen the files and saved that.
         Store.TrySave(Find(request) with
@@ -413,7 +413,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         await Server.RestartAsync();
         Complete("both");
         await PassAsync(3);
-        Assert.Equal((SeasonStatus.Ready, 3), (Find(request).Status, Links().Length));
+        Assert.Equal((RequestStatus.Ready, 3), (Find(request).Status, Links().Length));
         Assert.Single(Server.Services.Torrents);
         Assert.Empty(await Server.AlertsAsync());
     }
@@ -425,13 +425,13 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         Server.Site.Failure = new SiteLoginRequiredException("ncore");
         var request = await RequestAsync(1);
         await Server.PassAsync(TimeSpan.FromHours(7));
-        Assert.Equal((SeasonStatus.Searching, 1), (Find(request).Status, Server.Site.Searches));
+        Assert.Equal((RequestStatus.Searching, 1), (Find(request).Status, Server.Site.Searches));
         Assert.Contains("bejelentkezés", Assert.Single(await Server.AlertsAsync()));
 
         Server.Get<SiteMonitor>().SaveCredentials(new SiteCredentials("me", "password"));
         await Server.Get<SiteMonitor>().LoginAsync(null, default);
         await Server.PassAsync(TimeSpan.Zero);
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
     }
 
     [Fact]
@@ -441,7 +441,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         Server.Site.Failure = new SiteLayoutException("ncore", "no table");
         var request = await RequestAsync(1);
         await Server.PassAsync(TimeSpan.FromHours(7));
-        Assert.Equal((SeasonStatus.Searching, 2), (Find(request).Status, Server.Site.Searches));
+        Assert.Equal((RequestStatus.Searching, 2), (Find(request).Status, Server.Site.Searches));
         Assert.Contains("megváltozott", Assert.Single(await Server.AlertsAsync()));
     }
 
@@ -449,7 +449,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
     public async Task A_season_that_is_not_found_is_alerted_once_and_downloaded_when_it_turns_up()
     {
         var request = await RequestAsync(1);
-        Assert.Equal(SeasonStatus.NotFound, request.Status);
+        Assert.Equal(RequestStatus.NotFound, request.Status);
         Assert.Contains("S01, kérte: Kovács\\_Béla: nem találtam megfelelő kiadást", Assert.Single(await Server.AlertsAsync()));
 
         await Server.PassAsync(TimeSpan.FromHours(5));
@@ -459,7 +459,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
 
         AddPack("pack", 1, 1);
         await Server.PassAsync(TimeSpan.FromHours(6));
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
         Assert.Single(await Server.AlertsAsync());
     }
 
@@ -483,13 +483,13 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         Complete("pack");
         Directory.Move(Server.Folders.Series, Server.Folders.Series + "-gone");
         for (var i = 0; i < 10; i++) await Server.PassAsync(TimeSpan.FromMinutes(1));
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
         Assert.Single(await Server.AlertsAsync());
 
         Directory.Move(Server.Folders.Series + "-gone", Server.Folders.Series);
         await Server.PassAsync(TimeSpan.FromMinutes(1));
         await PassAsync();
-        Assert.Equal(SeasonStatus.Ready, Find(request).Status);
+        Assert.Equal(RequestStatus.Ready, Find(request).Status);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

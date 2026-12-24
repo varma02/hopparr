@@ -113,6 +113,28 @@ public sealed class Database
         ) STRICT;
         CREATE TABLE user_series_limits (user_id TEXT PRIMARY KEY, mode TEXT NOT NULL, seasons INTEGER, days INTEGER) STRICT;
         """,
+        // The limits for movies and for series, which counted "Movies" and "Seasons", become the same.
+        """
+        UPDATE settings SET json = json_set(json, '$.GlobalLimit',
+            json_object('Count', json_extract(json, '$.GlobalLimit.Movies'), 'Days', json_extract(json, '$.GlobalLimit.Days')))
+            WHERE json_type(json, '$.GlobalLimit') = 'object';
+        UPDATE settings SET json = json_set(json, '$.GlobalSeriesLimit',
+            json_object('Count', json_extract(json, '$.GlobalSeriesLimit.Seasons'), 'Days', json_extract(json, '$.GlobalSeriesLimit.Days')))
+            WHERE json_type(json, '$.GlobalSeriesLimit') = 'object';
+        CREATE TABLE limits (
+            kind TEXT NOT NULL, -- Movies or Series.
+            user_id TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            count INTEGER,
+            days INTEGER,
+            PRIMARY KEY (kind, user_id)
+        ) STRICT;
+        INSERT INTO limits SELECT 'Movies', user_id, mode, movies, days FROM user_limits;
+        INSERT INTO limits SELECT 'Series', user_id, mode, seasons, days FROM user_series_limits;
+        DROP TABLE user_limits;
+        DROP TABLE user_series_limits;
+        ALTER TABLE limits RENAME TO user_limits;
+        """,
     ];
 
     private readonly string connectionString;

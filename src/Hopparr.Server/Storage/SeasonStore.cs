@@ -20,20 +20,20 @@ public sealed class SeasonStore(Database database, AlertText alertText)
     /// <param name="wanted">Of one series, for different seasons. Each has the same single requester.</param>
     /// <param name="limit">Of that requester; null means unlimited.</param>
     /// <returns>For each of them the request that the user has now.</returns>
-    public IReadOnlyList<SeasonRequest> CreateOrJoin(IReadOnlyList<SeasonRequest> wanted, SeasonLimit? limit) => database.InTransaction(connection =>
+    public IReadOnlyList<SeasonRequest> CreateOrJoin(IReadOnlyList<SeasonRequest> wanted, RequestLimit? limit) => database.InTransaction(connection =>
         wanted.Select(request => CreateOrJoin(connection, request, limit)).ToList());
 
-    private SeasonRequest CreateOrJoin(SqliteConnection connection, SeasonRequest request, SeasonLimit? limit)
+    private SeasonRequest CreateOrJoin(SqliteConnection connection, SeasonRequest request, RequestLimit? limit)
     {
         var requester = request.Requesters.Single();
         var existing = FindActive(connection, request);
         if (existing is not null && existing.IsRequestedBy(requester.UserId)) return existing;
 
         var now = request.CreatedAt;
-        var isWithinLimit = limit is null || CountRecent(connection, requester, now.AddDays(-limit.Days)) < limit.Seasons;
+        var isWithinLimit = limit is null || CountRecent(connection, requester, now.AddDays(-limit.Days)) < limit.Count;
         if (existing is not null)
         {
-            var starts = existing.Status == SeasonStatus.WaitingForApproval && isWithinLimit;
+            var starts = existing.Status == RequestStatus.WaitingForApproval && isWithinLimit;
             if (starts) Save(connection, existing.Start(now));
             AddRequester(connection, existing.Id, requester, countedAt: starts ? now : null);
             return Read(connection, "WHERE id = $id", ("$id", existing.Id)).Single();
@@ -41,7 +41,7 @@ public sealed class SeasonStore(Database database, AlertText alertText)
 
         if (!isWithinLimit)
         {
-            request = request with { Status = SeasonStatus.WaitingForApproval, NextStepAt = null };
+            request = request with { Status = RequestStatus.WaitingForApproval, NextStepAt = null };
             AlertStore.Add(connection, request.Id, request.Status, alertText.WaitingForApproval(request));
         }
         Insert(connection, request);
@@ -183,7 +183,7 @@ public sealed class SeasonStore(Database database, AlertText alertText)
                 row.GetInt32(row.GetOrdinal("season")),
                 Parsed<Requester[]>("requesters"),
                 Time("created_at")!.Value,
-                Enum.Parse<SeasonStatus>(row.GetString(row.GetOrdinal("status"))))
+                Enum.Parse<RequestStatus>(row.GetString(row.GetOrdinal("status"))))
             {
                 Version = row.GetInt32(row.GetOrdinal("version")),
                 NextStepAt = Time("next_step_at"),
@@ -212,4 +212,4 @@ public sealed class SeasonStore(Database database, AlertText alertText)
 }
 
 /// <param name="Source">See <see cref="AlertStore.Add"/>, like <paramref name="Status"/>.</param>
-public sealed record SeasonAlert(object Source, SeasonStatus Status, string Text);
+public sealed record SeasonAlert(object Source, RequestStatus Status, string Text);

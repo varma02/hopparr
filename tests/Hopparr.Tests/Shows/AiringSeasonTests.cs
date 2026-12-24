@@ -21,28 +21,28 @@ public sealed class AiringSeasonTests : SeasonScenario
         Assert.Equal(["e1"], request.Downloads.Select(d => d.TorrentId));
         Complete("e1");
         await PassAsync();
-        Assert.Equal((SeasonStatus.Airing, SecondAirsAt), (Find(request).Status, (await ViewAsync(request)).NextAirsAt));
+        Assert.Equal((RequestStatus.Airing, SecondAirsAt), (Find(request).Status, (await ViewAsync(request)).NextAirsAt));
         Server.Site.Remove("fake");
 
         // Nothing is searched until the next episode airs.
         await PassUntilAsync(SecondAirsAt - Quarter, TimeSpan.FromHours(1));
         Assert.Equal(1, Server.Site.Searches);
         await PassUntilAsync(SecondAirsAt, Quarter);
-        Assert.Equal((SeasonStatus.NotFound, 2), (Find(request).Status, Server.Site.Searches));
+        Assert.Equal((RequestStatus.NotFound, 2), (Find(request).Status, Server.Site.Searches));
         await PassUntilAsync(SecondAirsAt.AddHours(2), Quarter);
         Assert.Equal(10, Server.Site.Searches);
         AddEpisode("e2", 3, 2);
         await Server.PassAsync(Quarter);
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
         Complete("e2");
         await PassAsync();
-        Assert.Equal(SeasonStatus.Airing, Find(request).Status);
+        Assert.Equal(RequestStatus.Airing, Find(request).Status);
 
         AddEpisode("e3", 3, 3);
         await PassUntilAsync(FinaleAirsAt, TimeSpan.FromHours(1));
         Complete("e3");
         await PassAsync();
-        Assert.Equal(SeasonStatus.Ready, Find(request).Status);
+        Assert.Equal(RequestStatus.Ready, Find(request).Status);
         Assert.Equal(["S03E01 e1", "S03E02 e2", "S03E03 e3"], Links());
 
         // The same rhythm looks for the pack, and the request stays Ready.
@@ -55,13 +55,13 @@ public sealed class AiringSeasonTests : SeasonScenario
         AddPack("pack", 3, 3);
         await PassUntilAsync(FinaleAirsAt.AddHours(6), Quarter);
         Assert.True(HasTorrent("pack"));
-        Assert.Equal((SeasonStatus.Ready, null), (Find(request).Status, (await ViewAsync(request)).Progress));
+        Assert.Equal((RequestStatus.Ready, null), (Find(request).Status, (await ViewAsync(request)).Progress));
 
         // Each link switches when its episode is there.
         Complete("pack", FileOf("pack", 3, 2));
         await PassAsync();
         Assert.Equal(["S03E01 e1", "S03E02 pack", "S03E03 e3"], Links());
-        Assert.Equal((SeasonStatus.Ready, 4), (Find(request).Status, Server.Services.Torrents.Count));
+        Assert.Equal((RequestStatus.Ready, 4), (Find(request).Status, Server.Services.Torrents.Count));
         await Server.RestartAsync();
         Complete("pack");
         await PassAsync();
@@ -80,7 +80,7 @@ public sealed class AiringSeasonTests : SeasonScenario
         Assert.Equal([FakeServices.HashOf("pack")], Server.Services.Torrents.Select(t => t.Hash));
 
         var done = Find(request);
-        Assert.Equal((SeasonStatus.Ready, null, null, 1), (done.Status, done.NextStepAt, done.NextSearchAt, done.Downloads.Count));
+        Assert.Equal((RequestStatus.Ready, null, null, 1), (done.Status, done.NextStepAt, done.NextSearchAt, done.Downloads.Count));
         Assert.Equal(["S03E01 pack", "S03E02 pack", "S03E03 pack"], Links());
         Assert.Empty(await Server.AlertsAsync());
     }
@@ -104,14 +104,14 @@ public sealed class AiringSeasonTests : SeasonScenario
         await PassUntilAsync(SecondAirsAt.AddDays(3).AddHours(1), Quarter);
         Complete("e2");
         await PassAsync();
-        Assert.Equal((SeasonStatus.Airing, 2), (Find(request).Status, Links().Length));
+        Assert.Equal((RequestStatus.Airing, 2), (Find(request).Status, Links().Length));
         Assert.Single(await Server.AlertsAsync());
     }
 
     [Fact]
     public async Task Several_missing_episodes_are_one_message_that_survives_a_change_of_status()
     {
-        Server.Settings.Save(ServerSettings.Default with { MissingEpisodeDays = 5 });
+        Server.Settings.Update(_ => ServerSettings.Default with { MissingEpisodeDays = 5 });
         Series.With(3, 4, "2026-01-08").With(3, 5, "2026-01-08");
         AddEpisode("e1", 3, 1);
         var request = await RequestAsync(3);
@@ -122,7 +122,7 @@ public sealed class AiringSeasonTests : SeasonScenario
 
         AddEpisode("e2", 3, 2);
         await Server.PassAsync(Quarter);
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
         Server.Accounts.SaveDiscordWebhook(new Uri("https://discord.com/api/webhooks/1/token"));
         Assert.Contains("(S03E04, S03E05)", Assert.Single(await Server.AlertsAsync()));
     }
@@ -145,7 +145,7 @@ public sealed class AiringSeasonTests : SeasonScenario
         Assert.Equal((SeasonState.Requestable, 1), (season.State, season.Progress.InLibrary.Count));
 
         var request = await RequestAsync(3);
-        Assert.Equal((SeasonStatus.Airing, 0), (request.Status, Server.Site.Searches));
+        Assert.Equal((RequestStatus.Airing, 0), (request.Status, Server.Site.Searches));
 
         AddEpisode("e2", 3, 2);
         await PassUntilAsync(SecondAirsAt, TimeSpan.FromHours(6));
@@ -165,7 +165,7 @@ public sealed class AiringSeasonTests : SeasonScenario
         await Server.RestartAsync(); // What TVDB said is kept for some hours of real time.
         await PassUntilAsync(new(2026, 1, 12, 13, 0, 0, TimeSpan.Zero), TimeSpan.FromHours(1));
         Assert.True(HasTorrent("e2"));
-        Assert.Equal(SeasonStatus.Downloading, Find(request).Status);
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class AiringSeasonTests : SeasonScenario
         Server.Services.ScanSeries();
 
         await PassUntilAsync(Server.Clock.GetUtcNow().AddDays(2), TimeSpan.FromHours(1));
-        Assert.Equal((SeasonStatus.Airing, 1), (Find(request).Status, Server.Site.Searches));
+        Assert.Equal((RequestStatus.Airing, 1), (Find(request).Status, Server.Site.Searches));
         var admin = await Server.Get<SeasonViews>().ShowToAdminAsync(Find(request), Hopparr.Server.Movies.Language.English, Admin, default);
         Assert.Equal([1], admin.Missing);
     }
@@ -199,7 +199,7 @@ public sealed class AiringSeasonTests : SeasonScenario
         Complete("e2");
         await PassUntilAsync(FinaleAirsAt, TimeSpan.FromHours(6));
         await PassAsync();
-        Assert.Equal((SeasonStatus.Downloading, true), (Find(request).Status, HasTorrent("e3"))); // It stays like that.
+        Assert.Equal((RequestStatus.Downloading, true), (Find(request).Status, HasTorrent("e3"))); // It stays like that.
 
         AddPack("english", 3, 3, tags: "720p.WEB-DL-B", isHungarian: false);
         Server.Site.TechInfo["english"] = Server.Site.TechInfo["e2"];
@@ -208,24 +208,24 @@ public sealed class AiringSeasonTests : SeasonScenario
         await PassAsync();
 
         Assert.Equal(["S03E01 e1", "S03E02 english", "S03E03 english"], Links());
-        Assert.Equal((SeasonStatus.Ready, false), (Find(request).Status, HasTorrent("e2")));
+        Assert.Equal((RequestStatus.Ready, false), (Find(request).Status, HasTorrent("e2")));
     }
 
     [Theory]
-    [InlineData(false, SeasonStatus.Airing)]
-    [InlineData(true, SeasonStatus.Ready)] // Then that request follows them.
-    public async Task More_episodes_are_followed_unless_someone_has_requested_the_season_again(bool isRequestedAgain, SeasonStatus expected)
+    [InlineData(false, RequestStatus.Airing)]
+    [InlineData(true, RequestStatus.Ready)] // Then that request follows them.
+    public async Task More_episodes_are_followed_unless_someone_has_requested_the_season_again(bool isRequestedAgain, RequestStatus expected)
     {
         Server.Clock.Advance(FinaleAirsAt - Server.Clock.GetUtcNow() + TimeSpan.FromHours(1));
         foreach (var number in new[] { 1, 2, 3, 4 }) AddEpisode($"e{number}", 3, number);
         var request = await RequestAsync(3);
         foreach (var number in new[] { 1, 2, 3 }) Complete($"e{number}");
         await PassAsync();
-        Assert.Equal(SeasonStatus.Ready, Find(request).Status);
+        Assert.Equal(RequestStatus.Ready, Find(request).Status);
 
         Series.With(3, 4, "2026-02-10");
         await Server.RestartAsync();
-        if (isRequestedAgain) Assert.Equal(SeasonStatus.Airing, (await RequestAsync(3, OtherUser)).Status);
+        if (isRequestedAgain) Assert.Equal(RequestStatus.Airing, (await RequestAsync(3, OtherUser)).Status);
         await Server.PassAsync(TimeSpan.FromDays(1));
         Assert.Equal(expected, Find(request).Status);
         await PassUntilAsync(new(2026, 2, 11, 2, 0, 0, TimeSpan.Zero), TimeSpan.FromHours(6));
@@ -247,7 +247,7 @@ public sealed class AiringSeasonTests : SeasonScenario
         Assert.NotNull(Find(request).NextSearchAt);
 
         await PassUntilAsync(FinaleAirsAt.AddDays(91), TimeSpan.FromHours(6));
-        Assert.Equal((SeasonStatus.Ready, null, null), (Find(request).Status, Find(request).NextStepAt, Find(request).NextSearchAt));
+        Assert.Equal((RequestStatus.Ready, null, null), (Find(request).Status, Find(request).NextStepAt, Find(request).NextSearchAt));
         Assert.Equal(3, Server.Services.Torrents.Count);
     }
 
@@ -265,7 +265,7 @@ public sealed class AiringSeasonTests : SeasonScenario
 
         await PassUntilAsync(FinaleAirsAt.AddDays(2), TimeSpan.FromHours(1));
 
-        Assert.Equal((SeasonStatus.Ready, false), (Find(request).Status, HasTorrent("pack")));
+        Assert.Equal((RequestStatus.Ready, false), (Find(request).Status, HasTorrent("pack")));
         Assert.Equal(["S03E01 e1", "S03E02 e2", "S03E03 e3"], Links());
         Assert.Empty(await Server.AlertsAsync());
     }
@@ -333,7 +333,7 @@ public sealed class AiringSeasonTests : SeasonScenario
         await PassAsync();
         torrent.Eta = 50 * 60;
         var view = await ViewAsync(request);
-        Assert.Equal((SeasonStatus.Downloading, 0, 0.25, 3000L), (view.Status, view.InLibrary, view.Progress, view.EtaSeconds));
+        Assert.Equal((RequestStatus.Downloading, 0, 0.25, 3000L), (view.Status, view.InLibrary, view.Progress, view.EtaSeconds));
         // The episode runs for 40 minutes, and Jellyfin reads 4 minutes ahead.
         Assert.Equal([new EpisodeDownload(Id, Imdb, 3, 1, 0.25, false, 14 * 60)], await Server.Get<SeasonViews>().ShowWatchableAsync(default));
 
@@ -346,7 +346,7 @@ public sealed class AiringSeasonTests : SeasonScenario
         Assert.Single(Links());
         Complete("e1");
         await PassAsync();
-        Assert.Equal((SeasonStatus.Airing, 1), (Find(request).Status, (await ViewAsync(request)).InLibrary));
+        Assert.Equal((RequestStatus.Airing, 1), (Find(request).Status, (await ViewAsync(request)).InLibrary));
         Assert.Empty(await Server.Get<SeasonViews>().ShowWatchableAsync(default));
     }
 

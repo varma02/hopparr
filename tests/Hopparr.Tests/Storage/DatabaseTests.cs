@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using Hopparr.Server.Movies;
 using Hopparr.Server.Shows;
@@ -69,22 +70,28 @@ public sealed class DatabaseTests : IDisposable
         var kept = new Server.Requests.MovieRequest(Guid.NewGuid(), movie, [user], now, RequestStatus.Searching, null);
         var limit = new UserLimit(user.UserId, UserLimitMode.Custom, new RequestLimit(2, 7));
         new RequestStore(new Database(file), alertText: null!).CreateOrJoin(kept, limit: null);
-        new SettingsStore(new Database(file)).SaveUserLimit(limit);
         using (var connection = new SqliteConnection($"Data Source={file}"))
         {
             connection.Open();
             connection.Execute(
-                "DROP TABLE season_requesters; DROP TABLE season_requests; DROP TABLE user_series_limits; PRAGMA user_version = 6");
+                """
+                DROP TABLE season_requesters; DROP TABLE season_requests; DROP TABLE user_limits;
+                CREATE TABLE user_limits (user_id TEXT PRIMARY KEY, mode TEXT NOT NULL, movies INTEGER, days INTEGER) STRICT;
+                INSERT INTO user_limits VALUES ($user, 'Custom', 2, 7);
+                PRAGMA user_version = 6;
+                """,
+                ("$user", user.UserId));
         }
 
         var database = new Database(file);
 
         Assert.Equal((movie, now), (new RequestStore(database, alertText: null!).Find(kept.Id)!.Movie, kept.CreatedAt));
-        Assert.Equal([limit], new SettingsStore(database).GetUserLimits());
-        Assert.Empty(new SettingsStore(database).GetUserSeriesLimits());
+        var limits = new SettingsStore(database).GetLimits();
+        Assert.Equal([limit], limits.Movies.Users);
+        Assert.Empty(limits.Series.Users);
         var store = new SeasonStore(database, alertText: null!);
         var series = new Series(42, null, "A sorozat", "The Show", "The Show", "en", null, null);
-        var saved = Assert.Single(store.CreateOrJoin([new SeasonRequest(Guid.NewGuid(), series, 1, [user], now, SeasonStatus.Searching)], limit: null));
+        var saved = Assert.Single(store.CreateOrJoin([new SeasonRequest(Guid.NewGuid(), series, 1, [user], now, RequestStatus.Searching)], limit: null));
         var download = new SeasonTorrent("1", "The.Show.S01", IsPack: true, [1, 2])
         {
             Hash = "abc", LanguageTier = 1, IsStarted = true, Files = [new("a.mkv", 1)],
@@ -100,6 +107,52 @@ public sealed class DatabaseTests : IDisposable
         Assert.Equal([2], read.Downloads[0].Pending);
         Assert.Equal(["2"], read.RejectedTorrents);
         Assert.Equal([3], read.AlertedEpisodes);
+    }
+
+    [Fact]
+    public void Limits_are_kept_after_an_update_from_1_0()
+    {
+        var file = Path.Combine(folder.FullName, "hopparr.db");
+        var (custom, blocked) = (Guid.NewGuid(), Guid.NewGuid());
+        CreateVersion1(file, connection =>
+        {
+            connection.Execute("""INSERT INTO settings VALUES (1, '{"GlobalLimit":{"Movies":5,"Days":7},"RetryHours":9,"GlobalSeriesLimit":{"Seasons":2,"Days":30},"DenialDays":null}')""");
+            connection.Execute("INSERT INTO user_limits VALUES ($user, 'Custom', 3, 14)", ("$user", custom));
+            connection.Execute("INSERT INTO user_series_limits VALUES ($user, 'Blocked', NULL, NULL), ($other, 'Custom', 1, 60)", ("$user", blocked), ("$other", custom));
+        });
+
+        var settings = new SettingsStore(new Database(file));
+
+        var limits = settings.GetLimits();
+        Assert.Equal((new RequestLimit(5, 7), new RequestLimit(2, 30)), (limits.Movies.Global, limits.Series.Global));
+        Assert.Equal([new UserLimit(custom, UserLimitMode.Custom, new RequestLimit(3, 14))], limits.Movies.Users);
+        Assert.Equal(
+            new[] { new UserLimit(blocked, UserLimitMode.Blocked, null), new UserLimit(custom, UserLimitMode.Custom, new RequestLimit(1, 60)) }.ToHashSet(),
+            limits.Series.Users.ToHashSet());
+        Assert.Equal((9, null), (settings.Get().RetryHours, settings.Get().DenialDays));
+    }
+
+    [Fact]
+    public void No_limit_stays_no_limit_after_an_update_from_1_0()
+    {
+        var file = Path.Combine(folder.FullName, "hopparr.db");
+        CreateVersion1(file, connection => connection.Execute("""INSERT INTO settings VALUES (1, '{"GlobalLimit":null,"RetryHours":6}')"""));
+
+        var limits = new SettingsStore(new Database(file)).GetLimits();
+
+        Assert.Equal((null, null), (limits.Movies.Global, limits.Series.Global));
+    }
+
+    /// <summary>A database as Hopparr 1.0 made it. Its scripts are never changed, so they are taken from where they are.</summary>
+    private static void CreateVersion1(string file, Action<SqliteConnection> fill)
+    {
+        const int schema = 7;
+        var scripts = (string[])typeof(Database).GetField("Migrations", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        using var connection = new SqliteConnection($"Data Source={file}");
+        connection.Open();
+        foreach (var script in scripts.Take(schema)) connection.Execute(script);
+        connection.Execute($"PRAGMA user_version = {schema}");
+        fill(connection);
     }
 
     /// <summary>What Hopparr made before downloads could be watched early and movies could have versions.</summary>
@@ -123,6 +176,8 @@ public sealed class DatabaseTests : IDisposable
             ALTER TABLE requests ADD COLUMN video_path TEXT;
             ALTER TABLE requests ADD COLUMN denial_reason TEXT;
             ALTER TABLE requests ADD COLUMN denied_at INTEGER;
+            CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL) STRICT;
+            CREATE TABLE user_limits (user_id TEXT PRIMARY KEY, mode TEXT NOT NULL, movies INTEGER, days INTEGER) STRICT;
             PRAGMA user_version = 4;
             """);
         fill(connection);

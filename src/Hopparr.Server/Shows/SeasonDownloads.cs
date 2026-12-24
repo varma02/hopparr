@@ -71,7 +71,7 @@ public sealed class SeasonDownloads(
                 logger.LogWarning(e, "Season request {Id}: the site has changed", request.Id);
                 request = request.Change(key, _ => null);
             }
-            catch (Exception e) when (RequestWorkflow.IsTemporary(e) && !ct.IsCancellationRequested)
+            catch (Exception e) when (ServiceFailure.IsTemporary(e, ct))
             {
                 logger.LogWarning("Season request {Id} waits with '{Name}': {Reason}", request.Id, download.Name, e.Message);
                 isWaiting = true;
@@ -188,7 +188,7 @@ public sealed class SeasonDownloads(
             await jellyfin.ScanEverythingAsync(ct);
             return request with { FullScanAt = now };
         }
-        catch (Exception e) when (RequestWorkflow.IsTemporary(e) && !ct.IsCancellationRequested)
+        catch (Exception e) when (ServiceFailure.IsTemporary(e, ct))
         {
             logger.LogWarning("Season request {Id}: Jellyfin could not be asked to scan: {Reason}", request.Id, e.Message);
             return request;
@@ -203,7 +203,7 @@ public sealed class SeasonDownloads(
     {
         var stopped = request with
         {
-            Status = SeasonStatus.Stopped,
+            Status = RequestStatus.Stopped,
             NextStepAt = null,
             NextSearchAt = null,
             Downloads = request.Downloads.Select(d => d.Finished).OfType<SeasonTorrent>().ToList(),

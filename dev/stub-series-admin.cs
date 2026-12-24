@@ -4,7 +4,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Hopparr.Contracts;
-using static Hopparr.Contracts.SeasonStatus;
+using static Hopparr.Contracts.RequestStatus;
 
 /// <param name="Torrent">What the file belongs to in qBittorrent; null when it is not there.</param>
 sealed record StubEpisode(int Season, int[] Numbers, string? Title, LibraryVersion File, string? Torrent);
@@ -92,7 +92,7 @@ static class StubSeriesAdmin
         });
     }
 
-    private static IResult Change(Guid id, string lang, SeasonStatus[] allowed, Action<StubSeasonRequest> change)
+    private static IResult Change(Guid id, string lang, RequestStatus[] allowed, Action<StubSeasonRequest> change)
     {
         if (!StubSeries.Requests.TryGetValue(id, out var request)) return Error(404, ErrorCode.RequestNotFound);
         if (!allowed.Contains(StubSeries.Status(request))) return Error(409, ErrorCode.WrongStatus);
@@ -180,7 +180,7 @@ static class StubSeriesAdmin
                 .Where(episode => episode.Season == n && episode.Torrent == name).SelectMany(episode => episode.Numbers).Distinct().Count();
             return new SeriesReleaseView(
                 new($"{show.TvdbId}{n:00}{i:00}", name, release.Quality, release.Audio, ["hu"], (long)(release.GiBPerEpisode * episodes * GiB), 300 / (i + 2), release.Rejections,
-                    new Uri($"https://site.example/torrent/{show.TvdbId}{n:00}{i:00}"), new DateTimeOffset(2025, 2, 7, 12, 0, 0, TimeSpan.Zero).AddDays(i), i % 4 == 1, null, downloading.Contains(name)),
+                    new Uri($"https://site.example/torrent/{show.TvdbId}{n:00}{i:00}"), new DateTimeOffset(2025, 2, 7, 12, 0, 0, TimeSpan.Zero).AddDays(i), i % 4 == 1, downloading.Contains(name)),
                 release.First, release.Last, release.Episodes, release.First is null ? null : (long)(release.GiBPerEpisode * GiB), inLibrary);
         });
     }
@@ -222,7 +222,7 @@ static class StubSeriesAdmin
     {
         var chosen = series.Episodes.Where(episode => versionIds.Contains(episode.File.VersionId)).ToList();
         var torrents = chosen.Select(episode => episode.Torrent).OfType<string>().Distinct().ToList();
-        return new DeletionPreview(chosen[0].File.Path, null,
+        return new DeletionPreview(
             [.. chosen.SelectMany(episode => (string[])[episode.File.Path, episode.File.Path.Replace(".mkv", ".hu.srt")]), .. series.Title == "Changing Winds" && changes > 0 ? ["/media/series/new-since-then.srt"] : (string[])[]],
             [.. torrents.Select(name => new LibraryTorrent($"hash-of-{name}", name, name.Contains("COMPLETE") ? 187_000 : 0))],
             [.. series.Episodes.Except(chosen).Where(episode => episode.Torrent is { } torrent && torrents.Contains(torrent)).Select(episode => episode.File.Path)]);

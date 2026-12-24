@@ -61,6 +61,10 @@ public sealed class LibraryFolder(string path, int foldersPerItem = 1)
         ? Path.GetFullPath(target, link.DirectoryName!).TrimEnd('/')
         : null;
 
+    /// <summary>Whether a downloaded file is of this release, for what Hopparr did not download itself: a torrent's folder or file is named after it.</summary>
+    public static bool IsNamedAfter(string file, string release) =>
+        file.Split('/').Append(Path.GetFileNameWithoutExtension(file)).Contains(release, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>A library video, if it exists, and the subtitles named after it.</summary>
     public IReadOnlyList<string> WithSubtitles(string videoPath)
     {

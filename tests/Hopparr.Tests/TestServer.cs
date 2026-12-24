@@ -44,6 +44,12 @@ public sealed class TestServer : IAsyncDisposable
 
     public T Get<T>() where T : notnull => App.Services.GetRequiredService<T>();
 
+    /// <summary>Gives a user an own limit; the others stay.</summary>
+    public void LimitMovies(UserLimit limit) => Settings.SaveLimits(Settings.GetLimits() with { Movies = new(Settings.Get().GlobalLimit, [limit]) });
+
+    /// <inheritdoc cref="LimitMovies"/>
+    public void LimitSeasons(UserLimit limit) => Settings.SaveLimits(Settings.GetLimits() with { Series = new(Settings.Get().GlobalSeriesLimit, [limit]) });
+
     /// <summary>Stops the server as a shutdown would, and creates a new one on the same database.</summary>
     public async Task RestartAsync()
     {

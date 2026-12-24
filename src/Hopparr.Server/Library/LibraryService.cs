@@ -33,12 +33,12 @@ public sealed class LibraryService(
         (await Jellyfin.GetMoviesAsync([itemId], ct)).SingleOrDefault() is { } movie ? Show(movie) : throw new ApiException(ErrorCode.MovieNotFound);
 
     /// <summary>What deleting this version would do, as things are now.</summary>
-    public async Task<DeletionPreview> PreviewDeletionAsync(Guid itemId, Guid versionId, CancellationToken ct)
+    public async Task<VersionDeletionPreview> PreviewDeletionAsync(Guid itemId, Guid versionId, CancellationToken ct)
     {
         var version = (await GetAsync(itemId, ct)).Versions.FirstOrDefault(v => v.VersionId == versionId)
             ?? throw new ApiException(ErrorCode.MovieNotFound);
         RequireChangeable(version);
-        return await PreviewDeletionAsync([version.Path], ct);
+        return new VersionDeletionPreview(version.Path, LibraryFolder.TargetOf(version.Path), await PreviewDeletionAsync([version.Path], ct));
     }
 
     /// <summary>Deletes a version, unless something is not as the admin saw it in the preview.</summary>
@@ -46,7 +46,7 @@ public sealed class LibraryService(
     {
         var preview = await PreviewDeletionAsync(itemId, versionId, ct);
         return accepted.LinkTarget == preview.LinkTarget
-            ? await DeleteAsync(preview, accepted.Torrents, accepted.OtherLinks)
+            ? await DeleteAsync(preview.Deletion, accepted.Torrents, accepted.OtherLinks)
             : throw new ApiException(ErrorCode.LibraryChanged);
     }
 

@@ -2,7 +2,6 @@ using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
 using Hopparr.Server.Shows;
 using Hopparr.Server.Sites;
-using Hopparr.Server.Storage;
 
 namespace Hopparr.Server.Api;
 
@@ -64,16 +63,6 @@ public static class AdminSeriesEndpoints
             int tvdbId, ImportEpisodes body, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
             await views.ShowToAdminAsync(await service.ImportAsync(tvdbId, body, caller, ct), lang, caller, ct));
 
-        admin.MapGet("/users/series-limits", (SettingsStore settings) => settings.GetUserSeriesLimits());
-
-        admin.MapPut("/users/series-limits", (UserSeriesLimit body, SettingsStore settings) =>
-        {
-            if ((body.Mode == UserLimitMode.Custom) != (body.Limit is not null) || !IsValid(body.Limit))
-                throw new ApiException(ErrorCode.InvalidInput);
-            settings.SaveUserSeriesLimit(body);
-            return settings.GetUserSeriesLimits();
-        });
-
         var library = admin.MapGroup("/library/series");
 
         library.MapGet("", (string? q, LibrarySort? sort, int? start, SeriesLibrary series, CancellationToken ct) =>
@@ -88,13 +77,11 @@ public static class AdminSeriesEndpoints
             series.DeleteAsync(itemId, body, ct));
     }
 
-    public static bool IsValid(SeasonLimit? limit) => limit is null or { Seasons: >= 0, Days: >= 1 };
-
     private static SeriesReleaseView Show(FoundSeriesRelease found, ITorrentSite site)
     {
         var (candidate, inLibrary, isDownloading) = found;
         return new SeriesReleaseView(
-            AdminEndpoints.Show(candidate.Release, copy: null, isDownloading, site),
+            AdminEndpoints.Show(candidate.Release, isDownloading, site),
             candidate.Coverage?.FirstSeason,
             candidate.Coverage?.LastSeason,
             candidate.Coverage?.Episodes ?? [],

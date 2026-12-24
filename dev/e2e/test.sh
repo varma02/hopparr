@@ -47,12 +47,11 @@ sleep 15
 expect 'one Discord message' "$(discord | grep -c 'Elveszett hang')" 1
 release="$(admin GET movies/2/releases | jq -c '.[0]')"
 say "the admin sees: $release"
-admin POST movies/2/download "$(jq -c '{torrentId, name}' <<< "$release")" > /dev/null
+admin POST movies/2/download "$(jq -c '.release | {torrentId, name}' <<< "$release")" > /dev/null
 follow "$anna" 2 Ready
 
 say '== d. over the limit'
-bela_id="$(get "$bela" Users/Me | jq -r .Id)"
-admin PUT users/limits "{\"userId\":\"${bela_id:0:8}-${bela_id:8:4}-${bela_id:12:4}-${bela_id:16:4}-${bela_id:20}\",\"mode\":\"Custom\",\"limit\":{\"movies\":0,\"days\":7}}" > /dev/null
+limit movies "$(get "$bela" Users/Me | jq -r .Id)" '"mode":"Custom","limit":{"count":0,"days":7}'
 expect 'the request waits' "$(request "$bela" 3 | jq -r .status)" WaitingForApproval
 sleep 7
 expect 'Discord asks for approval' "$(discord | grep -c 'Harmadik part.*jóváhagyás')" 1
@@ -111,7 +110,7 @@ reach() {
 }
 # download <movie> <release>: prints the ID of the request that has it
 download() {
-  local release; release="$(admin GET "movies/$1/releases" | jq -c ".[] | select(.torrentId == \"$2\") | {torrentId, name}")"
+  local release; release="$(admin GET "movies/$1/releases" | jq -c ".[] | select(.release.torrentId == \"$2\").release | {torrentId, name}")"
   admin POST "movies/$1/download" "$release" | jq -r .request.id
 }
 # versions <title>: resolution and path of each
@@ -126,7 +125,7 @@ reach "$id" '.request.status == "Ready"'
 fifth='/media/movies/Fifth Road (2020) [old] [imdbid-tt0000005]/Fifth Road (2020) [old] [imdbid-tt0000005]'
 expect 'Jellyfin has one movie with both versions' "$(versions 'Fifth Road')" "[[480,\"$fifth - 360p.mkv\"],[720,\"$fifth - BluRay-720p.mkv\"]]"
 expect 'and lists it once' "$(get "$anna" 'Items?recursive=true&includeItemTypes=Movie&searchTerm=fifth&fields=MediaSources' | jq -c '[.TotalRecordCount, (.Items[0].MediaSources | length)]')" '[1,2]'
-copy="$(admin GET movies/5/releases | jq -c '.[0] | [.copy.versionId, .isDownloading]')"
+copy="$(admin GET movies/5/releases | jq -c '.[0] | [.copy.versionId, .release.isDownloading]')"
 plays "$(jq -r '.[0]' <<< "$copy")" Fifth.Road.2020.mkv
 say "anna had seen it; seen now: $(get "$anna" 'Items?recursive=true&includeItemTypes=Movie&searchTerm=fifth' | jq -c '.Items[0].UserData.Played')"
 
@@ -134,12 +133,12 @@ say '== i. another version of a movie that Hopparr imported, and only that is de
 reach "$(download 1 1-1)" '.request.status == "Ready"'
 iron="/media/movies/$name/$name"
 expect 'Jellyfin has one movie with both versions' "$(versions 'Iron Meadow')" "[[720,\"$iron.mkv\"],[1080,\"$iron - BluRay-1080p.mkv\"]]"
-copies="$(admin GET movies/1/releases | jq -c 'map({(.torrentId): .copy}) | add')"
+copies="$(admin GET movies/1/releases | jq -c 'map({(.release.torrentId): .copy}) | add')"
 plays "$(jq -r '."1-0".versionId' <<< "$copies")" Iron.Meadow.2020.mkv
 plays "$(jq -r '."1-1".versionId' <<< "$copies")" Iron.Meadow.2020.1080p.mkv
 path="library/movies/$(jq -r '."1-1" | "\(.itemId)/versions/\(.versionId)"' <<< "$copies")"
 preview="$(admin GET "$path/deletion")"
-admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.torrents[].hash], otherLinks}' <<< "$preview")" > /dev/null
+admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.deletion.torrents[].hash], otherLinks: .deletion.otherLinks}' <<< "$preview")" > /dev/null
 for _ in $(seq 40); do [[ "$(versions 'Iron Meadow' | jq length)" == 1 ]] && break; sleep 0.5; done
 expect 'the first version is left' "$(versions 'Iron Meadow')" "[[720,\"$iron.mkv\"]]"
 
@@ -205,7 +204,7 @@ gone() { for _ in $(seq 60); do [[ -n "$(in_jellyfin "$1")" ]] || { say "ok: Jel
 say '== n. delete the link only, and request the movie again'
 path="$(version 'Third Shore')"
 preview="$(admin GET "$path/deletion")"; say "$preview"
-expect 'the preview' "$(jq -c '[.linkTarget, .torrents[0].name, .torrents[0].requiredSeedSeconds > 170000, .otherLinks]' <<< "$preview")" '["/downloads/Third.Shore.2020.mkv","Third.Shore.2020.mkv",true,[]]'
+expect 'the preview' "$(jq -c '[.linkTarget, .deletion.torrents[0].name, .deletion.torrents[0].requiredSeedSeconds > 170000, .deletion.otherLinks]' <<< "$preview")" '["/downloads/Third.Shore.2020.mkv","Third.Shore.2020.mkv",true,[]]'
 say "$(admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [], otherLinks: []}' <<< "$preview")")"
 gone 3
 expect 'the download is still there' "$(on_disk 'ls /downloads | grep Third')" Third.Shore.2020.mkv
@@ -216,7 +215,7 @@ follow "$anna" 3 Ready
 say '== o. delete with the torrent, and request the movie again'
 path="$(version 'Fourth Gate')"
 preview="$(admin GET "$path/deletion")"
-admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.torrents[].hash], otherLinks}' <<< "$preview")" > /dev/null
+admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.deletion.torrents[].hash], otherLinks: .deletion.otherLinks}' <<< "$preview")" > /dev/null
 gone 4
 sleep 5
 expect 'the download is gone' "$(on_disk 'ls /downloads | grep -c Fourth || true')" 0
@@ -227,11 +226,11 @@ say '== p. delete a torrent with several movies'
 path="$(version 'Sixth Moon')"
 preview="$(admin GET "$path/deletion")"; say "$preview"
 seventh='/media/movies/Seventh Lake (2020) [imdbid-tt0000007]/Seventh Lake (2020) [imdbid-tt0000007].mkv'
-expect 'the preview names the other movies' "$(jq -r '.otherLinks | sort[]' <<< "$preview")" "$fifth - 360p.mkv"$'\n'"$seventh"
-if admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.torrents[].hash], otherLinks: []}' <<< "$preview")" 2> /dev/null; then fail 'it was deleted without accepting the other movies'; fi
+expect 'the preview names the other movies' "$(jq -r '.deletion.otherLinks | sort[]' <<< "$preview")" "$fifth - 360p.mkv"$'\n'"$seventh"
+if admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.deletion.torrents[].hash], otherLinks: []}' <<< "$preview")" 2> /dev/null; then fail 'it was deleted without accepting the other movies'; fi
 say 'ok: refused without accepting the other movies'
 expect 'nothing was deleted by that' "$(on_disk 'ls /downloads/Old.Pack | wc -l; ls /media/movies/S*/*.mkv | wc -l')" $'3\n2'
-result="$(admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.torrents[].hash], otherLinks}' <<< "$preview")")"; say "$result"
+result="$(admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.deletion.torrents[].hash], otherLinks: .deletion.otherLinks}' <<< "$preview")")"; say "$result"
 expect 'the links are gone, the unknown file is not' "$(jq -c '[(.deleted | length), (.leftBehind | sort)]' <<< "$result")" '[3,["/media/movies/Fifth Road (2020) [old] [imdbid-tt0000005]/Fifth Road (2020) [old] [imdbid-tt0000005] - BluRay-720p.mkv","/media/movies/Sixth Moon (2020) [imdbid-tt0000006]/notes.txt"]]'
 gone 6
 gone 7

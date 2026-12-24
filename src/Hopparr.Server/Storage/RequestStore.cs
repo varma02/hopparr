@@ -25,7 +25,7 @@ public sealed class RequestStore(Database database, AlertText alertText)
         if (existing is not null && existing.IsRequestedBy(requester.UserId)) return existing;
 
         var now = request.CreatedAt;
-        var isWithinLimit = limit is null || CountRecent(connection, requester, now.AddDays(-limit.Days)) < limit.Movies;
+        var isWithinLimit = limit is null || CountRecent(connection, requester, now.AddDays(-limit.Days)) < limit.Count;
         if (existing is not null)
         {
             var starts = existing.Status == RequestStatus.WaitingForApproval && isWithinLimit;

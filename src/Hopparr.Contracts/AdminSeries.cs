@@ -30,7 +30,6 @@ public sealed record SeasonDownload(string Name, string? Hash, IReadOnlyList<int
 // GET /api/admin/series?q=...&lang=hu returns a list of SeriesResult: like GET /api/series, but every series that is found.
 
 /// <summary>GET /api/admin/series/{tvdbId}/releases?season=2&amp;q=... searches like the movies' releases, for a season.</summary>
-/// <param name="Release">Its Copy is always null.</param>
 /// <param name="FirstSeason">Null when the name does not tell what the release covers, like <paramref name="LastSeason"/>.</param>
 /// <param name="Episodes">Empty for whole seasons.</param>
 /// <param name="BytesPerEpisode">Null when it is not known how many episodes the release has.</param>
@@ -76,9 +75,8 @@ public sealed record LibrarySeasonView(int Number, IReadOnlyList<LibraryEpisodeV
 public sealed record LibraryEpisodeView(IReadOnlyList<int> Numbers, string? Title, LibraryVersion File);
 
 /// <summary>
-/// POST /api/admin/library/series/{itemId}/deletion-preview answers with a <see cref="DeletionPreview"/> for these files together,
-/// whose Path is that of the first file and whose LinkTarget is always null. POST /api/admin/library/series/{itemId}/deletion then deletes them, on the terms of the movies'
-/// deletion, and answers with a <see cref="DeletionResult"/>.
+/// POST /api/admin/library/series/{itemId}/deletion-preview answers with a <see cref="DeletionPreview"/> for these files together. POST
+/// /api/admin/library/series/{itemId}/deletion then deletes them, on the terms of the movies' deletion, and answers with a <see cref="DeletionResult"/>.
 /// </summary>
 /// <param name="VersionIds">Of the <see cref="LibraryEpisodeView"/>s.</param>
 public sealed record EpisodeFiles(IReadOnlyList<Guid> VersionIds);
@@ -87,9 +85,3 @@ public sealed record EpisodeFiles(IReadOnlyList<Guid> VersionIds);
 /// <param name="Torrents">Hashes of torrents to delete with their files; empty to keep them.</param>
 public sealed record DeleteEpisodeFiles(
     IReadOnlyList<Guid> VersionIds, IReadOnlyList<string> Files, IReadOnlyList<string> Torrents, IReadOnlyList<string> OtherLinks);
-
-public sealed record SeasonLimit(int Seasons, int Days);
-
-/// <summary>GET and PUT /api/admin/users/series-limits, like <see cref="UserLimit"/> for movies.</summary>
-/// <param name="Limit">Set exactly when the mode is Custom.</param>
-public sealed record UserSeriesLimit(Guid UserId, UserLimitMode Mode, SeasonLimit? Limit);

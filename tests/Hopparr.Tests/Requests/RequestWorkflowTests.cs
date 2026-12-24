@@ -107,7 +107,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     public async Task A_request_over_the_limit_is_searched_only_after_approval()
     {
         server.Services.AddMovie(101, "Második");
-        server.Settings.Save(ServerSettings.Default with { GlobalLimit = new RequestLimit(Movies: 1, Days: 7) });
+        server.Settings.Update(_ => ServerSettings.Default with { GlobalLimit = new RequestLimit(Count: 1, Days: 7) });
         await CreateAsync();
 
         var second = await server.Requests.CreateAsync(101, User, default);
@@ -126,20 +126,20 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     {
         server.Services.AddMovie(101, "Második");
         server.Services.AddMovie(102, "Harmadik");
-        server.Settings.Save(ServerSettings.Default with { GlobalLimit = new RequestLimit(Movies: 1, Days: 7) });
+        server.Settings.Update(_ => ServerSettings.Default with { GlobalLimit = new RequestLimit(Count: 1, Days: 7) });
         await CreateAsync();
 
         server.Clock.Advance(TimeSpan.FromDays(8));
         Assert.Equal(RequestStatus.NotFound, (await server.Requests.CreateAsync(101, User, default)).Status);
 
-        server.Settings.SaveUserLimit(new UserLimit(User.UserId, UserLimitMode.Unlimited, null));
+        server.LimitMovies(new UserLimit(User.UserId, UserLimitMode.Unlimited, null));
         Assert.Equal(RequestStatus.NotFound, (await server.Requests.CreateAsync(102, User, default)).Status);
     }
 
     [Fact]
     public async Task Administrators_are_not_limited()
     {
-        server.Settings.Save(ServerSettings.Default with { GlobalLimit = new RequestLimit(Movies: 0, Days: 7) });
+        server.Settings.Update(_ => ServerSettings.Default with { GlobalLimit = new RequestLimit(Count: 0, Days: 7) });
 
         Assert.Equal(RequestStatus.NotFound, (await server.Requests.CreateAsync(MovieId, Admin, default)).Status);
     }
@@ -147,7 +147,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     [Fact]
     public async Task A_denied_request_is_never_searched()
     {
-        server.Settings.Save(ServerSettings.Default with { GlobalLimit = new RequestLimit(Movies: 0, Days: 7) });
+        server.Settings.Update(_ => ServerSettings.Default with { GlobalLimit = new RequestLimit(Count: 0, Days: 7) });
         var request = await CreateAsync();
 
         Assert.Equal(RequestStatus.Denied, server.Requests.Deny(request.Id, reason: null).Status);
@@ -165,13 +165,13 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         server.Clock.Advance(TimeSpan.FromDays(90) - TimeSpan.FromMinutes(1));
         await RefusedAsync(RefusalReason.Denied, CreateAsync);
         await RefusedAsync(RefusalReason.Denied, () => server.Requests.CreateAsync(MovieId, Admin, default));
-        server.Settings.Save(ServerSettings.Default with { DenialDays = null });
+        server.Settings.Update(_ => ServerSettings.Default with { DenialDays = null });
         server.Clock.Advance(TimeSpan.FromDays(3650));
         await RefusedAsync(RefusalReason.Denied, CreateAsync);
 
-        server.Settings.Save(ServerSettings.Default with { DenialDays = 3750 });
+        server.Settings.Update(_ => ServerSettings.Default with { DenialDays = 3750 });
         await RefusedAsync(RefusalReason.Denied, CreateAsync);
-        server.Settings.Save(ServerSettings.Default);
+        server.Settings.Update(_ => ServerSettings.Default);
         Assert.NotEqual(denied.Id, (await CreateAsync()).Id);
     }
 
@@ -196,7 +196,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         await RefusedAsync(RefusalReason.NotReleased, () => server.Requests.CreateAsync(101, User, default));
         await RefusedAsync(RefusalReason.AlreadyInLibrary, () => server.Requests.CreateAsync(102, User, default));
         await FailsAsync(ErrorCode.MovieNotFound, () => server.Requests.CreateAsync(999, User, default));
-        server.Settings.SaveUserLimit(new UserLimit(User.UserId, UserLimitMode.Blocked, null));
+        server.LimitMovies(new UserLimit(User.UserId, UserLimitMode.Blocked, null));
         await RefusedAsync(RefusalReason.UserBlocked, CreateAsync);
         Assert.Empty(server.Store.GetAll());
     }
@@ -206,7 +206,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     {
         server.Services.AddMovie(101, "Második");
         server.Services.UserNames[OtherUser.UserId] = "Anna";
-        server.Settings.Save(ServerSettings.Default with { GlobalLimit = new RequestLimit(Movies: 1, Days: 7) });
+        server.Settings.Update(_ => ServerSettings.Default with { GlobalLimit = new RequestLimit(Count: 1, Days: 7) });
         server.Site.AddGoodRelease(ImdbId);
         var first = await CreateAsync();
 
@@ -225,10 +225,10 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     public async Task A_waiting_request_starts_when_someone_joins_who_could_have_made_it()
     {
         server.Services.AddMovie(101, "Második");
-        server.Settings.SaveUserLimit(new UserLimit(User.UserId, UserLimitMode.Custom, new RequestLimit(Movies: 0, Days: 7)));
-        server.Settings.SaveUserLimit(new UserLimit(OtherUser.UserId, UserLimitMode.Custom, new RequestLimit(Movies: 1, Days: 7)));
+        server.LimitMovies(new UserLimit(User.UserId, UserLimitMode.Custom, new RequestLimit(Count: 0, Days: 7)));
+        server.LimitMovies(new UserLimit(OtherUser.UserId, UserLimitMode.Custom, new RequestLimit(Count: 1, Days: 7)));
         var thirdUser = new Caller(Guid.NewGuid(), IsAdmin: false);
-        server.Settings.SaveUserLimit(new UserLimit(thirdUser.UserId, UserLimitMode.Custom, new RequestLimit(Movies: 0, Days: 7)));
+        server.LimitMovies(new UserLimit(thirdUser.UserId, UserLimitMode.Custom, new RequestLimit(Count: 0, Days: 7)));
         Assert.Equal(RequestStatus.WaitingForApproval, (await CreateAsync()).Status);
 
         Assert.Equal(RequestStatus.WaitingForApproval, (await JoinAsync(thirdUser)).Status);
@@ -243,7 +243,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
     public async Task Blocked_users_cannot_join()
     {
         await CreateAsync();
-        server.Settings.SaveUserLimit(new UserLimit(OtherUser.UserId, UserLimitMode.Blocked, null));
+        server.LimitMovies(new UserLimit(OtherUser.UserId, UserLimitMode.Blocked, null));
 
         await RefusedAsync(RefusalReason.UserBlocked, () => JoinAsync(OtherUser));
     }

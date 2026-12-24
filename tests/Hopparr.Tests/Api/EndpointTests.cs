@@ -67,7 +67,7 @@ public sealed class EndpointTests : IAsyncLifetime
     [InlineData("POST", "movies/100/download?lang=hu", """{"torrentId":"1","name":"x"}""")]
     [InlineData("GET", "settings")]
     [InlineData("GET", "users/limits")]
-    [InlineData("PUT", "users/limits", """{"userId":"7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11","mode":"Unlimited","limit":null}""")]
+    [InlineData("PUT", "users/limits", """{"movies":{"global":null,"users":[]},"series":{"global":null,"users":[{"userId":"7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11","mode":"Unlimited","limit":null}]}}""")]
     [InlineData("GET", "site")]
     [InlineData("POST", "site/login", """{"twoFactorCode":"1"}""")]
     [InlineData("POST", "discord/test")]
@@ -235,21 +235,21 @@ public sealed class EndpointTests : IAsyncLifetime
             PreferredWords: ["atmos"],
             BlockedWords: ["cam"]);
         var changed = new ServerSettings(profile, new RequestLimit(5, 7), RetryHours: 2, AlertLanguage: "en", DenialDays: null, WatchablePercent: null);
-        await ReadAsync<ServerSettings>(await client.PutAsJsonAsync("/api/admin/settings", changed));
+        await ReadAsync<ServerSettings>(await client.PatchAsJsonAsync("/api/admin/settings", changed));
         Assert.Equal(
             JsonSerializer.Serialize(changed),
             JsonSerializer.Serialize(await client.GetFromJsonAsync<ServerSettings>("/api/admin/settings")));
 
         await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
-            await client.PutAsJsonAsync("/api/admin/settings", changed with { RetryHours = 0 }));
+            await client.PatchAsJsonAsync("/api/admin/settings", changed with { RetryHours = 0 }));
         await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
-            await client.PutAsJsonAsync("/api/admin/settings", changed with { AlertLanguage = "xx" }));
+            await client.PatchAsJsonAsync("/api/admin/settings", changed with { AlertLanguage = "xx" }));
         await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
-            await client.PutAsJsonAsync("/api/admin/settings", changed with { DenialDays = -1 }));
+            await client.PatchAsJsonAsync("/api/admin/settings", changed with { DenialDays = -1 }));
         foreach (var percent in new[] { 0, 100 })
         {
             await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput,
-                await client.PutAsJsonAsync("/api/admin/settings", changed with { WatchablePercent = percent }));
+                await client.PatchAsJsonAsync("/api/admin/settings", changed with { WatchablePercent = percent }));
         }
 
         await client.PostAsync("/api/admin/discord/test", null);
@@ -278,7 +278,7 @@ public sealed class EndpointTests : IAsyncLifetime
         var refused = await other.PostAsJsonAsync("/api/requests", new CreateRequest(MovieId));
         Assert.Equal((HttpStatusCode.Conflict, new RequestRefusal(RefusalReason.Denied)),
             (refused.StatusCode, await refused.Content.ReadFromJsonAsync<RequestRefusal>()));
-        await admin.PutAsJsonAsync("/api/admin/settings", ServerSettings.Default with { DenialDays = 0 });
+        await admin.PatchAsJsonAsync("/api/admin/settings", ServerSettings.Default with { DenialDays = 0 });
         Assert.Null(Assert.Single((await other.GetFromJsonAsync<MovieResult[]>("/api/search?q=a"))!).Request);
     }
 
@@ -326,7 +326,7 @@ public sealed class EndpointTests : IAsyncLifetime
     private async Task SavesAsync(bool isValid, QualityProfile profile)
     {
         using var client = Client(Admin);
-        var response = await client.PutAsJsonAsync("/api/admin/settings", ServerSettings.Default with { Profile = profile });
+        var response = await client.PatchAsJsonAsync("/api/admin/settings", ServerSettings.Default with { Profile = profile });
 
         if (isValid)
             await ReadAsync<ServerSettings>(response);
@@ -340,11 +340,34 @@ public sealed class EndpointTests : IAsyncLifetime
         using var client = Client(Admin);
         const string path = "/api/admin/users/limits";
         var custom = new UserLimit(User.UserId, UserLimitMode.Custom, new RequestLimit(1, 30));
+        var global = new RequestLimit(5, 7);
+        RequestLimits Movies(params UserLimit[] users) => new(new(global, users), new(null, []));
 
-        Assert.Equal([custom], await ReadAsync<UserLimit[]>(await client.PutAsJsonAsync(path, custom)));
-        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await client.PutAsJsonAsync(path, custom with { Limit = null }));
-        var global = new UserLimit(User.UserId, UserLimitMode.Global, null);
-        Assert.Empty(await ReadAsync<UserLimit[]>(await client.PutAsJsonAsync(path, global)));
+        Assert.Equal([custom], (await ReadAsync<RequestLimits>(await client.PutAsJsonAsync(path, Movies(custom)))).Movies.Users);
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await client.PutAsJsonAsync(path, Movies(custom with { Limit = null })));
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await client.PutAsJsonAsync(path, Movies(custom, custom)));
+        // Who is not mentioned keeps the own limit.
+        var other = new UserLimit(OtherUser.UserId, UserLimitMode.Blocked, null);
+        Assert.Equal(2, (await ReadAsync<RequestLimits>(await client.PutAsJsonAsync(path, Movies(other)))).Movies.Users.Count);
+        var saved = await ReadAsync<RequestLimits>(await client.PutAsJsonAsync(path, Movies(new UserLimit(User.UserId, UserLimitMode.Global, null))));
+        Assert.Equal((global, null, other), (saved.Movies.Global, saved.Series.Global, Assert.Single(saved.Movies.Users)));
+        Assert.Equal(global, (await client.GetFromJsonAsync<ServerSettings>("/api/admin/settings"))!.GlobalLimit);
+    }
+
+    [Fact]
+    public async Task Only_the_settings_that_are_sent_change()
+    {
+        using var client = Client(Admin);
+        const string path = "/api/admin/settings";
+
+        await ReadAsync<ServerSettings>(await client.PatchAsJsonAsync(path, new { retryHours = 3 }));
+        var saved = await ReadAsync<ServerSettings>(await client.PatchAsJsonAsync(path, new { denialDays = (int?)null }));
+
+        Assert.Equal(JsonSerializer.Serialize(ServerSettings.Default with { RetryHours = 3, DenialDays = null }), JsonSerializer.Serialize(saved));
+        foreach (object wrong in new object[] { new { unknown = 1 }, new { retryHours = "often" }, new { retryHours = (int?)null }, new { profile = (object?)null } })
+            await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await client.PatchAsJsonAsync(path, wrong));
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await client.PatchAsJsonAsync(path, new { denialDays = 5, retryHours = 0 }));
+        Assert.Null((await client.GetFromJsonAsync<ServerSettings>(path))!.DenialDays);
     }
 
     [Fact]
@@ -354,12 +377,12 @@ public sealed class EndpointTests : IAsyncLifetime
         server.Site.AddGoodRelease(FakeServices.ImdbId(MovieId));
         using var client = Client(Admin);
 
-        var releases = (await client.GetFromJsonAsync<ReleaseView[]>($"/api/admin/movies/{MovieId}/releases"))!;
+        var releases = (await client.GetFromJsonAsync<MovieReleaseView[]>($"/api/admin/movies/{MovieId}/releases"))!;
 
-        Assert.Equal(["good", "bad"], releases.Select(r => r.TorrentId));
-        Assert.Empty(releases[0].Rejections);
-        Assert.NotEmpty(releases[1].Rejections);
-        Assert.Equal("https://site.example/bad", releases[1].DetailsUrl.ToString());
+        Assert.Equal(["good", "bad"], releases.Select(r => r.Release.TorrentId));
+        Assert.Empty(releases[0].Release.Rejections);
+        Assert.NotEmpty(releases[1].Release.Rejections);
+        Assert.Equal("https://site.example/bad", releases[1].Release.DetailsUrl.ToString());
     }
 
     [Fact]
@@ -370,9 +393,9 @@ public sealed class EndpointTests : IAsyncLifetime
         server.Site.TechInfo["18"] = new TechInfo(new HashSet<string>(), new HashSet<string>(), 1280, 720);
         using var client = Client(Admin);
 
-        var releases = (await client.GetFromJsonAsync<ReleaseView[]>($"/api/admin/movies/{MovieId}/releases"))!;
+        var releases = (await client.GetFromJsonAsync<MovieReleaseView[]>($"/api/admin/movies/{MovieId}/releases"))!;
 
-        var read = Assert.Single(releases, r => !r.IsAudioGuessed);
+        var read = Assert.Single(releases, r => !r.Release.IsAudioGuessed).Release;
         Assert.Equal(("19", "hu en", "de"), (read.TorrentId, string.Join(' ', read.AudioLanguages), string.Join(' ', read.SubtitleLanguages)));
         Assert.Equal(20, server.Site.TechInfoFetches);
         await client.GetStringAsync($"/api/admin/movies/{MovieId}/releases");
@@ -386,14 +409,14 @@ public sealed class EndpointTests : IAsyncLifetime
         server.Site.Add(null, "odd", "Vasret 1080p");
         using var client = Client(Admin);
 
-        var release = Assert.Single((await client.GetFromJsonAsync<ReleaseView[]>($"/api/admin/movies/{MovieId}/releases?q=Vasret%201"))!);
+        var release = Assert.Single((await client.GetFromJsonAsync<MovieReleaseView[]>($"/api/admin/movies/{MovieId}/releases?q=Vasret%201"))!).Release;
         Assert.Equal(("odd", "Vasret 1", 0), (release.TorrentId, server.Site.LastText, server.Site.Searches));
         Assert.Contains(RejectionReason.WrongMovie, release.Rejections);
 
         await client.PostAsJsonAsync($"/api/admin/movies/{MovieId}/download", new DownloadRelease(release.TorrentId, release.Name));
-        var found = (await client.GetFromJsonAsync<ReleaseView[]>($"/api/admin/movies/{MovieId}/releases?q=Vas"))!;
-        Assert.True(Assert.Single(found).IsDownloading);
-        Assert.False(Assert.Single((await client.GetFromJsonAsync<ReleaseView[]>($"/api/admin/movies/{MovieId}/releases?q="))!).IsDownloading);
+        var found = (await client.GetFromJsonAsync<MovieReleaseView[]>($"/api/admin/movies/{MovieId}/releases?q=Vas"))!;
+        Assert.True(Assert.Single(found).Release.IsDownloading);
+        Assert.False(Assert.Single((await client.GetFromJsonAsync<MovieReleaseView[]>($"/api/admin/movies/{MovieId}/releases?q="))!).Release.IsDownloading);
     }
 
     [Fact]
@@ -501,7 +524,7 @@ public sealed class EndpointTests : IAsyncLifetime
         var saved = await client.PutAsJsonAsync("/api/admin/site/credentials", new SiteCredentials("me", "pass-word"));
         Assert.Equal("""{"id":"ncore","status":"Ok","userName":"me"}""", await saved.Content.ReadAsStringAsync());
         Assert.Equal(0, server.Site.Logins);
-        await client.PutAsJsonAsync("/api/admin/settings", ServerSettings.Default);
+        await client.PatchAsJsonAsync("/api/admin/settings", ServerSettings.Default);
 
         await ReadAsync<SiteView>(await client.PostAsJsonAsync("/api/admin/site/login", new SiteLogin("1")));
         Assert.Equal(new SiteCredentials("me", "pass-word"), server.Site.UsedCredentials);

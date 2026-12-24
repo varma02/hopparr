@@ -27,8 +27,6 @@ public sealed class SeriesEndpointTests : SeasonScenario
     [InlineData("POST", "series/42/download?lang=hu", """{"season":1,"torrentId":"1","name":"x"}""")]
     [InlineData("GET", "downloads/abc/episodes")]
     [InlineData("POST", "series/42/import?lang=hu", """{"hash":"abc","season":1,"files":[{"path":"x","episode":1}]}""")]
-    [InlineData("GET", "users/series-limits")]
-    [InlineData("PUT", "users/series-limits", $$"""{"userId":"{{SomeId}}","mode":"Unlimited","limit":null}""")]
     [InlineData("GET", "library/series")]
     [InlineData("GET", $"library/series/{SomeId}")]
     [InlineData("POST", $"library/series/{SomeId}/deletion-preview", $$"""{"versionIds":["{{SomeId}}"]}""")]
@@ -63,7 +61,7 @@ public sealed class SeriesEndpointTests : SeasonScenario
         Assert.All(series.Seasons, s => Assert.Null(s.Request));
 
         var created = await ReadAsync<SeasonRequestView[]>(await user.PostAsJsonAsync($"/api/series/{Id}/requests?lang=hu", new CreateSeasonRequests([1, 2, 3])));
-        Assert.Equal([SeasonStatus.Downloading, SeasonStatus.Downloading, SeasonStatus.Airing], created.Select(r => r.Status));
+        Assert.Equal([RequestStatus.Downloading, RequestStatus.Downloading, RequestStatus.Airing], created.Select(r => r.Status));
         Assert.Equal((0.25, 600L, true, false, null), (created[0].Progress, created[0].EtaSeconds, created[0].IsMine, created[0].IsPaused, created[0].NextAirsAt));
         Assert.Equal((SecondAirsAt, null), (created[2].NextAirsAt, created[2].Progress));
 
@@ -107,7 +105,7 @@ public sealed class SeriesEndpointTests : SeasonScenario
         using var again = await ClientAsync(Admin);
 
         var shown = Assert.Single((await again.GetFromJsonAsync<AdminSeasonRequests>("/api/admin/series/requests?finished=0"))!.Requests);
-        Assert.Equal((SeasonStatus.Downloading, "The Show", null), (shown.Request.Status, shown.Request.Title, shown.Request.Progress));
+        Assert.Equal((RequestStatus.Downloading, "The Show", null), (shown.Request.Status, shown.Request.Title, shown.Request.Progress));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await again.GetAsync($"/api/series/{Id}")).StatusCode);
     }
 
@@ -140,9 +138,9 @@ public sealed class SeriesEndpointTests : SeasonScenario
         Assert.False(creating.IsCompleted);
         Server.Clock.Advance(TimeSpan.FromSeconds(1));
 
-        Assert.All(await ReadAsync<SeasonRequestView[]>(await creating), r => Assert.Equal(SeasonStatus.Searching, r.Status));
+        Assert.All(await ReadAsync<SeasonRequestView[]>(await creating), r => Assert.Equal(RequestStatus.Searching, r.Status));
         siteAnswers.SetResult();
-        await WaitUntilAsync(() => Store.GetBySeries(Id).All(r => r.Status == SeasonStatus.Downloading));
+        await WaitUntilAsync(() => Store.GetBySeries(Id).All(r => r.Status == RequestStatus.Downloading));
         Assert.Equal((1, 1), (Server.Site.Searches, Server.Services.Torrents.Count));
     }
 
@@ -164,12 +162,12 @@ public sealed class SeriesEndpointTests : SeasonScenario
         Assert.True((await PostAsync("pause")).Request.IsPaused);
         Assert.False((await PostAsync("resume")).Request.IsPaused);
         var stopped = await PostAsync("stop", new StopDownload(true));
-        Assert.Equal((SeasonStatus.Stopped, 3, 0), (stopped.Request.Status, stopped.Missing.Count, stopped.Downloads.Count));
-        Assert.Equal(SeasonStatus.Downloading, (await PostAsync("approve")).Request.Status);
+        Assert.Equal((RequestStatus.Stopped, 3, 0), (stopped.Request.Status, stopped.Missing.Count, stopped.Downloads.Count));
+        Assert.Equal(RequestStatus.Downloading, (await PostAsync("approve")).Request.Status);
         await ErrorAsync(HttpStatusCode.Conflict, ErrorCode.WrongStatus, await admin.PostAsync($"/api/admin/series/requests/{id}/approve", null));
         await PostAsync("stop", new StopDownload(false));
         var denied = await PostAsync("deny", new DenyRequest("Nem"));
-        Assert.Equal((SeasonStatus.Denied, "Nem", true), (denied.Request.Status, denied.Request.DenialReason, denied.Request.Block is not null));
+        Assert.Equal((RequestStatus.Denied, "Nem", true), (denied.Request.Status, denied.Request.DenialReason, denied.Request.Block is not null));
         Assert.Equal(SeasonState.Denied, (await user.GetFromJsonAsync<SeriesView>($"/api/series/{Id}"))!.Seasons[0].State);
         Assert.Single((await admin.GetFromJsonAsync<AdminSeasonRequests>("/api/admin/series/requests?finished=0"))!.Requests);
         Assert.Null((await PostAsync("allow")).Request.Block);
@@ -191,7 +189,7 @@ public sealed class SeriesEndpointTests : SeasonScenario
 
         var releases = (await admin.GetFromJsonAsync<SeriesReleaseView[]>($"/api/admin/series/{Id}/releases?season=1"))!;
         Assert.Equal(["both", "e2", "next"], releases.Select(r => r.Release.TorrentId));
-        Assert.Equal((1, 2, 0, 1L << 30, 0, null), (releases[0].FirstSeason, releases[0].LastSeason, releases[0].Episodes.Count, releases[0].BytesPerEpisode, releases[0].InLibrary, releases[0].Release.Copy));
+        Assert.Equal((1, 2, 0, 1L << 30, 0), (releases[0].FirstSeason, releases[0].LastSeason, releases[0].Episodes.Count, releases[0].BytesPerEpisode, releases[0].InLibrary));
         Assert.Equal([2], releases[1].Episodes);
         Assert.Equal([RejectionReason.WrongSeason], releases[2].Release.Rejections);
         await admin.GetAsync($"/api/admin/series/{Id}/releases?season=1&q=Show.S01E02");
@@ -233,27 +231,29 @@ public sealed class SeriesEndpointTests : SeasonScenario
         using var admin = await ClientAsync(Admin);
         var settings = (await admin.GetFromJsonAsync<ServerSettings>("/api/admin/settings"))!;
         Assert.Equal((1, null, 2.0), (settings.MissingEpisodeDays, settings.GlobalSeriesLimit, settings.SeriesProfile.Qualities[0].MaxGiB));
-        var changed = settings with { MissingEpisodeDays = 3, GlobalSeriesLimit = new SeasonLimit(4, 30), SeriesProfile = settings.SeriesProfile with { MinSeeders = 2 } };
-        await ReadAsync<ServerSettings>(await admin.PutAsJsonAsync("/api/admin/settings", changed));
+        var changed = settings with { MissingEpisodeDays = 3, GlobalSeriesLimit = new RequestLimit(4, 30), SeriesProfile = settings.SeriesProfile with { MinSeeders = 2 } };
+        await ReadAsync<ServerSettings>(await admin.PatchAsJsonAsync("/api/admin/settings", changed));
         Assert.Equal(JsonSerializer.Serialize(changed), JsonSerializer.Serialize(await admin.GetFromJsonAsync<ServerSettings>("/api/admin/settings")));
         foreach (var wrong in new[]
         {
             changed with { MissingEpisodeDays = 0 },
-            changed with { GlobalSeriesLimit = new SeasonLimit(-1, 7) },
-            changed with { GlobalSeriesLimit = new SeasonLimit(1, 0) },
+            changed with { GlobalSeriesLimit = new RequestLimit(-1, 7) },
+            changed with { GlobalSeriesLimit = new RequestLimit(1, 0) },
             changed with { SeriesProfile = settings.SeriesProfile with { MinSeeders = -1 } },
         })
         {
-            await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await admin.PutAsJsonAsync("/api/admin/settings", wrong));
+            await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await admin.PatchAsJsonAsync("/api/admin/settings", wrong));
         }
 
-        var limit = new UserSeriesLimit(User.UserId, UserLimitMode.Custom, new SeasonLimit(2, 7));
-        Assert.Equal([limit], await ReadAsync<UserSeriesLimit[]>(await admin.PutAsJsonAsync("/api/admin/users/series-limits", limit)));
-        Assert.Equal("[]", await admin.GetStringAsync("/api/admin/users/limits"));
-        foreach (var wrong in new[] { limit with { Limit = null }, limit with { Mode = UserLimitMode.Blocked }, limit with { Limit = new SeasonLimit(1, 0) } })
-            await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await admin.PutAsJsonAsync("/api/admin/users/series-limits", wrong));
-        await admin.PutAsJsonAsync("/api/admin/users/series-limits", new UserSeriesLimit(User.UserId, UserLimitMode.Global, null));
-        Assert.Equal("[]", await admin.GetStringAsync("/api/admin/users/series-limits"));
+        const string path = "/api/admin/users/limits";
+        var limit = new UserLimit(User.UserId, UserLimitMode.Custom, new RequestLimit(2, 7));
+        RequestLimits Series(UserLimit user) => new(new(null, []), new(changed.GlobalSeriesLimit, [user]));
+        var saved = await ReadAsync<RequestLimits>(await admin.PutAsJsonAsync(path, Series(limit)));
+        Assert.Equal((new RequestLimit(4, 30), limit, 0), (saved.Series.Global, Assert.Single(saved.Series.Users), saved.Movies.Users.Count));
+        foreach (var wrong in new[] { limit with { Limit = null }, limit with { Mode = UserLimitMode.Blocked }, limit with { Limit = new RequestLimit(1, 0) } })
+            await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await admin.PutAsJsonAsync(path, Series(wrong)));
+        saved = await ReadAsync<RequestLimits>(await admin.PutAsJsonAsync(path, Series(new UserLimit(User.UserId, UserLimitMode.Global, null))));
+        Assert.Empty(saved.Series.Users);
     }
 
     [Fact]
@@ -282,7 +282,7 @@ public sealed class SeriesEndpointTests : SeasonScenario
         await WaitUntilAsync(() => Server.Site.Searches == searches + 1);
 
         Complete("pack");
-        await PassUntilAsync(() => Store.GetBySeries(Id)[0].Status == SeasonStatus.Ready);
+        await PassUntilAsync(() => Store.GetBySeries(Id)[0].Status == RequestStatus.Ready);
         await movie;
         Assert.Equal(RequestStatus.Searching, Server.Store.GetAll()[0].Status);
     }
@@ -299,9 +299,9 @@ public sealed class SeriesEndpointTests : SeasonScenario
         await WaitUntilAsync(() => Server.Site.Searches == 2);
 
         Complete("pack");
-        await PassUntilAsync(() => Store.GetBySeries(Id)[0].Status == SeasonStatus.Ready);
+        await PassUntilAsync(() => Store.GetBySeries(Id)[0].Status == RequestStatus.Ready);
 
-        Assert.Equal(SeasonStatus.Searching, Assert.Single(await ReadAsync<SeasonRequestView[]>(await slow)).Status);
+        Assert.Equal(RequestStatus.Searching, Assert.Single(await ReadAsync<SeasonRequestView[]>(await slow)).Status);
     }
 
     private async Task<HttpClient> ClientAsync(Hopparr.Server.Api.Caller caller)

@@ -95,18 +95,18 @@ public sealed class SeasonProgress
         }
     }
 
-    public SeasonStatus Status
+    public RequestStatus Status
     {
         get
         {
             // Whatever a pack still replaces.
-            if (request!.Status == SeasonStatus.Ready && IsOver) return SeasonStatus.Ready;
+            if (request!.Status == RequestStatus.Ready && IsOver) return RequestStatus.Ready;
 
             var atHand = InLibrary.Union(request.Delivered).ToHashSet();
-            if (Downloads.Any(d => d.IsDownloading && (d.IsChosen || d.Pending.Except(atHand).Any()))) return SeasonStatus.Downloading;
-            if (Wanted.Count > 0) return request.SearchedAt is null ? SeasonStatus.Searching : SeasonStatus.NotFound;
-            if (Unlisted.Any()) return SeasonStatus.Downloading;
-            return IsOver ? SeasonStatus.Ready : SeasonStatus.Airing;
+            if (Downloads.Any(d => d.IsDownloading && (d.IsChosen || d.Pending.Except(atHand).Any()))) return RequestStatus.Downloading;
+            if (Wanted.Count > 0) return request.SearchedAt is null ? RequestStatus.Searching : RequestStatus.NotFound;
+            if (Unlisted.Any()) return RequestStatus.Downloading;
+            return IsOver ? RequestStatus.Ready : RequestStatus.Airing;
         }
     }
 }

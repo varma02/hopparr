@@ -65,7 +65,7 @@ public sealed class SeriesLibrary(
             .Select(id => present.GetValueOrDefault(id) ?? throw new ApiException(ErrorCode.SeriesNotFound))
             .ToList();
         chosen.ForEach(RequireChangeable);
-        return await PreviewDeletionAsync(chosen.ConvertAll(f => f.Path), ct) with { LinkTarget = null };
+        return await PreviewDeletionAsync(chosen.ConvertAll(f => f.Path), ct);
     }
 
     /// <summary>Deletes these files, unless something is not as the admin saw it in the preview.</summary>

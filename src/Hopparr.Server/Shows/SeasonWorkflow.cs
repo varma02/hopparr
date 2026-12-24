@@ -113,7 +113,7 @@ public sealed class SeasonWorkflow(
         await gate.WaitAsync(ct);
         try
         {
-            if (store.Find(request.Id) is not { Status: SeasonStatus.Downloading or SeasonStatus.Airing } current)
+            if (store.Find(request.Id) is not { Status: RequestStatus.Downloading or RequestStatus.Airing } current)
                 throw new ApiException(ErrorCode.WrongStatus);
             if (!store.TrySave(await downloads.StopAsync(current, deleteFiles, ct))) throw new ApiException(ErrorCode.WrongStatus);
         }
@@ -137,7 +137,7 @@ public sealed class SeasonWorkflow(
             logger.LogWarning(e, "Season request {Id}: the site has changed", request.Id);
             return new Step(request with { NextSearchAt = clock.GetUtcNow() + TimeSpan.FromHours(settings.Get().RetryHours) });
         }
-        catch (Exception e) when (RequestWorkflow.IsTemporary(e) && !ct.IsCancellationRequested)
+        catch (Exception e) when (ServiceFailure.IsTemporary(e, ct))
         {
             logger.LogWarning("Season request {Id} waits: {Reason}", request.Id, e.Message);
             return new Step(Postpone(request, ProblemInterval));
@@ -232,7 +232,7 @@ public sealed class SeasonWorkflow(
         var text = overdue.Count == progress.Aired.Count ? alertText.NotFound(next) : alertText.Missing(next, overdue);
         return new Step(
             next with { AlertedEpisodes = [.. next.AlertedEpisodes, .. overdue] },
-            new SeasonAlert($"{next.Id}/{string.Join(',', overdue)}", SeasonStatus.NotFound, text));
+            new SeasonAlert($"{next.Id}/{string.Join(',', overdue)}", RequestStatus.NotFound, text));
     }
 
     /// <summary>For something that is not the request's fault.</summary>
@@ -257,7 +257,7 @@ public sealed class SeasonWorkflow(
             return new Step(isMissing ? request with { NextStepAt = clock.GetUtcNow() + SeasonSchedule.DownloadCheckInterval } : request);
         }
 
-        if (request.Status == SeasonStatus.Ready)
+        if (request.Status == RequestStatus.Ready)
         {
             // Only the pack that was to replace the episodes has failed, if anything. They stay as they are.
             var pack = request.Find(problem.Key);
@@ -270,7 +270,7 @@ public sealed class SeasonWorkflow(
 
         request = await downloads.GiveUpAsync(request, problem.Key) with
         {
-            Status = SeasonStatus.Failed, NextStepAt = null, NextSearchAt = null, Problems = 0,
+            Status = RequestStatus.Failed, NextStepAt = null, NextSearchAt = null, Problems = 0,
             Failure = problem.Reason, ImportFailure = problem.ImportFailure, FailureDetail = problem.Detail,
         };
         return new Step(request, new SeasonAlert(request.Id, request.Status, alertText.Failed(request, problem.Reason)));

@@ -20,13 +20,13 @@ public sealed class SeasonScheduleTests
         Assert.Equal(TimeSpan.FromMinutes(minutes), SeasonSchedule.SearchInterval(TimeSpan.FromHours(hours), retryHours: 6));
 
     [Theory]
-    [InlineData(-1, null, SeasonStatus.Searching, 0)]      // The first search.
-    [InlineData(-1, -0.1, SeasonStatus.NotFound, 9)]       // 6 minutes ago: in 9 minutes.
-    [InlineData(-1, -2.0, SeasonStatus.NotFound, 0)]       // It has aired since the last search.
-    [InlineData(-48, -0.5, SeasonStatus.NotFound, 30)]
-    [InlineData(-1000, -1.0, SeasonStatus.NotFound, 300)]
-    [InlineData(5, null, SeasonStatus.Airing, null)]
-    public void A_missing_episode_decides_when_to_search(double airsInHours, double? searchedInHours, SeasonStatus status, int? searchInMinutes)
+    [InlineData(-1, null, RequestStatus.Searching, 0)]      // The first search.
+    [InlineData(-1, -0.1, RequestStatus.NotFound, 9)]       // 6 minutes ago: in 9 minutes.
+    [InlineData(-1, -2.0, RequestStatus.NotFound, 0)]       // It has aired since the last search.
+    [InlineData(-48, -0.5, RequestStatus.NotFound, 30)]
+    [InlineData(-1000, -1.0, RequestStatus.NotFound, 300)]
+    [InlineData(5, null, RequestStatus.Airing, null)]
+    public void A_missing_episode_decides_when_to_search(double airsInHours, double? searchedInHours, RequestStatus status, int? searchInMinutes)
     {
         var request = Request() with { SearchedAt = searchedInHours is { } hours ? Now.AddHours(hours) : null };
         var details = Details(Now.AddHours(airsInHours));
@@ -42,7 +42,7 @@ public sealed class SeasonScheduleTests
     public void A_season_without_dates_is_looked_at_every_day()
     {
         var next = Plan(Request(), Details([null]), []);
-        Assert.Equal((SeasonStatus.Airing, Now.AddDays(1), null), (next.Status, next.NextStepAt, next.NextSearchAt));
+        Assert.Equal((RequestStatus.Airing, Now.AddDays(1), null), (next.Status, next.NextStepAt, next.NextSearchAt));
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed class SeasonScheduleTests
         static Episode Episode(int number, int? runtime) => new(1, number, null, null, runtime, false);
     }
 
-    private static SeasonRequest Request() => new(Guid.NewGuid(), Show, 1, [], Now, SeasonStatus.Searching);
+    private static SeasonRequest Request() => new(Guid.NewGuid(), Show, 1, [], Now, RequestStatus.Searching);
 
     private static SeriesDetails Details(params DateTimeOffset?[] airsAt) => new(
         Show, false, null, null, airsAt.Select((at, index) => new Episode(1, index + 1, null, at, 40, false)).Append(new Episode(1, 99, null, null, 40, false)).ToList());

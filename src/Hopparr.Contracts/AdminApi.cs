@@ -94,11 +94,14 @@ public enum ImportFailure
 /// Acceptable releases come first, best first. With ?q=... the site is searched for that text instead of for the movie, for a
 /// release that is not named or marked as expected.
 /// </summary>
+/// <param name="Copy">The library's version that was downloaded from this release; null when there is none.</param>
+public sealed record MovieReleaseView(ReleaseView Release, LibraryCopy? Copy);
+
+/// <summary>What the site and the profile say about a release.</summary>
 /// <param name="Rejections">Empty when Hopparr could pick this release by itself.</param>
 /// <param name="DetailsUrl">The torrent's page on the site.</param>
 /// <param name="IsAudioGuessed">The release has no readable tech info, so the audio languages are only a guess from its name.</param>
-/// <param name="Copy">The library's version that was downloaded from this release; null when there is none.</param>
-/// <param name="IsDownloading">A request is downloading this release for this movie now.</param>
+/// <param name="IsDownloading">A request is downloading this release for this movie or season now.</param>
 public sealed record ReleaseView(
     string TorrentId,
     string Name,
@@ -111,7 +114,6 @@ public sealed record ReleaseView(
     Uri DetailsUrl,
     DateTimeOffset UploadedAt,
     bool IsAudioGuessed,
-    LibraryCopy? Copy,
     bool IsDownloading);
 
 /// <summary>Identifies a version for the deletion endpoints below.</summary>
@@ -146,7 +148,11 @@ public sealed record ImportVideo(string Hash, string Path);
 /// </summary>
 public sealed record DownloadRelease(string TorrentId, string Name);
 
-/// <summary>GET and PUT /api/admin/settings. A profile that contradicts itself, such as a minimum size above the maximum, is InvalidInput.</summary>
+/// <summary>
+/// GET /api/admin/settings. PATCH /api/admin/settings takes an object with only the settings to change, where null is a value like any other,
+/// and answers with all of them. A profile that contradicts itself, such as a minimum size above the maximum, is InvalidInput, and nothing is
+/// changed then.
+/// </summary>
 /// <param name="GlobalLimit">For users without their own setting; null means unlimited.</param>
 /// <param name="RetryHours">How long to wait before searching again for a movie that was not found.</param>
 /// <param name="AlertLanguage">Of the Discord messages: the name of one of the files in translations/.</param>
@@ -169,7 +175,7 @@ public sealed record ServerSettings(
     public QualityProfile SeriesProfile { get; init; } = QualityProfile.SeriesDefault;
 
     /// <summary>Like <see cref="GlobalLimit"/>, for seasons.</summary>
-    public SeasonLimit? GlobalSeriesLimit { get; init; }
+    public RequestLimit? GlobalSeriesLimit { get; init; }
 
     /// <summary>Discord is told about an episode that is still missing this long after it aired. At least 1.</summary>
     public int MissingEpisodeDays { get; init; } = 1;
@@ -183,9 +189,22 @@ public sealed record ServerSettings(
     public static ServerSettings Default { get; } = new(QualityProfile.Default, GlobalLimit: null, RetryHours: 6);
 }
 
-public sealed record RequestLimit(int Movies, int Days);
+/// <param name="Count">Of movies or of seasons.</param>
+public sealed record RequestLimit(int Count, int Days);
 
-/// <summary>GET /api/admin/users/limits lists the users that differ from the global limit; PUT /api/admin/users/limits sets one.</summary>
+/// <summary>
+/// GET /api/admin/users/limits returns all limits. PUT /api/admin/users/limits saves limits, all of them or none, and answers like GET.
+/// </summary>
+public sealed record RequestLimits(KindLimits Movies, KindLimits Series);
+
+/// <summary>The limits for movies, or for series, which are counted in seasons.</summary>
+/// <param name="Global">For users without their own setting; null means unlimited.</param>
+/// <param name="Users">
+/// GET lists the users that differ from the global limit. PUT changes only the users that are listed; the mode Global makes one follow the
+/// global limit again.
+/// </param>
+public sealed record KindLimits(RequestLimit? Global, IReadOnlyList<UserLimit> Users);
+
 /// <param name="Limit">Set exactly when the mode is Custom.</param>
 public sealed record UserLimit(Guid UserId, UserLimitMode Mode, RequestLimit? Limit);
 
@@ -288,13 +307,14 @@ public enum LibraryFileKind
 /// </summary>
 /// <param name="LinkTarget">The file the library entry points to, which stays unless its torrent is deleted too. Null when the
 /// library holds the data itself, which is then lost.</param>
-/// <param name="Files">The library entry: the video and its subtitles.</param>
-/// <param name="Torrents">Those in qBittorrent that have this file. Usually one, or none.</param>
+public sealed record VersionDeletionPreview(string Path, string? LinkTarget, DeletionPreview Deletion);
+
+/// <summary>What a deletion takes with it.</summary>
+/// <param name="Files">The library entries: the videos and their subtitles.</param>
+/// <param name="Torrents">Those in qBittorrent that have these files. Usually one, or none.</param>
 /// <param name="OtherLinks">The other library links into these torrents. They are deleted together with the torrents, because
 /// they would not work any more.</param>
 public sealed record DeletionPreview(
-    string Path,
-    string? LinkTarget,
     IReadOnlyList<string> Files,
     IReadOnlyList<LibraryTorrent> Torrents,
     IReadOnlyList<string> OtherLinks);

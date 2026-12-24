@@ -89,7 +89,7 @@ public sealed class VersionTests : IAsyncLifetime
     [InlineData(RequestStatus.Stopped)]
     public async Task A_request_that_waits_takes_the_release(RequestStatus status)
     {
-        if (status == RequestStatus.WaitingForApproval) server.Settings.SaveUserLimit(new UserLimit(User.UserId, UserLimitMode.Custom, new RequestLimit(0, 7)));
+        if (status == RequestStatus.WaitingForApproval) server.LimitMovies(new UserLimit(User.UserId, UserLimitMode.Custom, new RequestLimit(0, 7)));
         if (status is RequestStatus.Failed or RequestStatus.Stopped) server.Site.AddGoodRelease(ImdbId);
         var request = await server.Requests.CreateAsync(MovieId, User, default);
         if (status == RequestStatus.Stopped) await server.Requests.StopAsync(request.Id, deleteFiles: true);
@@ -130,7 +130,7 @@ public sealed class VersionTests : IAsyncLifetime
         server.Services.AddMovie(101, "Második");
         server.Services.Library.Add(MovieId);
         var limited = Admin with { IsAdmin = false }; // An administrator who lost that right later.
-        server.Settings.SaveUserLimit(new UserLimit(limited.UserId, UserLimitMode.Custom, new RequestLimit(1, 7)));
+        server.LimitMovies(new UserLimit(limited.UserId, UserLimitMode.Custom, new RequestLimit(1, 7)));
 
         await DownloadAsync(Good);
 

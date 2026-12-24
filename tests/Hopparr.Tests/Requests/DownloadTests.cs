@@ -76,10 +76,10 @@ public sealed class DownloadTests : IAsyncLifetime
     [Fact]
     public async Task A_movie_is_only_watched_early_when_the_setting_allows_it()
     {
-        server.Settings.Save(ServerSettings.Default with { WatchablePercent = null });
+        server.Settings.Update(_ => ServerSettings.Default with { WatchablePercent = null });
         await CreateAsync();
         Assert.DoesNotContain("sequentialDownload", server.Services.AddedTorrents.Single());
-        server.Settings.Save(ServerSettings.Default); // Its beginning is not downloaded first, so that does not help this one.
+        server.Settings.Update(_ => ServerSettings.Default); // Its beginning is not downloaded first, so that does not help this one.
 
         await StaysOutOfTheLibraryAsync("movie.mkv");
     }
@@ -302,7 +302,7 @@ public sealed class DownloadTests : IAsyncLifetime
     [InlineData(null)]
     public async Task An_admin_can_allow_a_denied_movie_again(int? denialDays)
     {
-        server.Settings.Save(ServerSettings.Default with { DenialDays = denialDays });
+        server.Settings.Update(_ => ServerSettings.Default with { DenialDays = denialDays });
         var request = await CreateAsync();
         Assert.Throws<ApiException>(() => server.Requests.Allow(request.Id));
         await server.Requests.StopAsync(request.Id, deleteFiles: true);

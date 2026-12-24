@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Net;
 using Hopparr.Server.Alerts;
 using Hopparr.Server.Api;
 using Hopparr.Server.Downloads;
@@ -137,7 +136,7 @@ public sealed class RequestWorkflow(
             logger.LogWarning(e, "Request {Id}: the site has changed", request.Id);
             return new Step(request with { NextStepAt = NextRetry() });
         }
-        catch (Exception e) when (IsTemporary(e) && !ct.IsCancellationRequested)
+        catch (Exception e) when (ServiceFailure.IsTemporary(e, ct))
         {
             logger.LogWarning("Request {Id} waits while {Status}: {Reason}", request.Id, request.Status, e.Message);
             return Wait(request);
@@ -317,10 +316,4 @@ public sealed class RequestWorkflow(
     /// <summary>With up to 10 % extra, so that requests made together drift apart.</summary>
     private DateTimeOffset NextRetry() =>
         clock.GetUtcNow() + TimeSpan.FromHours(settings.Get().RetryHours) * (1 + Random.Shared.NextDouble() / 10);
-
-    /// <summary>The service did not answer, or is overloaded or restarting.</summary>
-    internal static bool IsTemporary(Exception e) => e
-        is QBittorrentUnreachableException
-        or TaskCanceledException
-        or HttpRequestException { StatusCode: null or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError };
 }

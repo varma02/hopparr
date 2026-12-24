@@ -1,5 +1,4 @@
 using System.Net;
-using Hopparr.Server.Downloads;
 using Hopparr.Server.Sites;
 
 namespace Hopparr.Server.Api;
@@ -37,8 +36,7 @@ public static class ErrorAnswers
         SiteLoginRequiredException => ErrorCode.SiteLoginRequired,
         SiteLoginRejectedException => ErrorCode.SiteLoginRejected,
         SiteLayoutException => ErrorCode.SiteLayoutChanged,
-        HttpRequestException or QBittorrentUnreachableException or QBittorrentRejectedException => ErrorCode.ServiceUnavailable,
-        TaskCanceledException when !context.RequestAborted.IsCancellationRequested => ErrorCode.ServiceUnavailable,
+        _ when ServiceFailure.Is(e, context.RequestAborted) => ErrorCode.ServiceUnavailable,
         _ => null,
     };
 
