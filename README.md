@@ -9,7 +9,7 @@ It has two parts:
 ## What you need
 - Jellyfin 12.4, with the [File Transformation](https://github.com/IAmParadox27/jellyfin-plugin-file-transformation) plugin in the version made for 12.4
 - qBittorrent 5.2 or later
-- Docker with Compose, and [bun](https://bun.sh) to build the plugin
+- Docker with Compose, on an x86-64 machine
 - these keys:
   - **Jellyfin API key:** Dashboard > API Keys
   - **qBittorrent API key:** Options > WebUI
@@ -32,11 +32,12 @@ Hopparr checks this when it starts and before each import, and reports a problem
 ## Install the container
 1. Copy `example.env` to `hopparr.env`, fill it in, and run `chmod 600 hopparr.env`.
 2. Copy the service from `compose.example.yaml` into your compose file. Adjust the user, the host folders and the network. Hopparr must be in the same Docker network as Jellyfin and qBittorrent. Do not publish a port and do not add a Traefik route.
-3. Run `docker compose up -d --build hopparr`. If something is missing in `hopparr.env`, `docker compose logs hopparr` lists it.
+3. Run `docker compose up -d hopparr`. If something is missing in `hopparr.env`, `docker compose logs hopparr` lists it.
 
 ## Install the plugin
 1. Install File Transformation in Jellyfin.
-2. Run `./build-plugin.sh`, and copy the folder it makes in `artifacts/` into the `plugins` folder of Jellyfin's config folder.
+2. In Dashboard > Plugins, add this repository, and then install Hopparr from the catalog:
+   `https://raw.githubusercontent.com/varma02/hopparr/plugin/manifest.json`
 3. Restart Jellyfin.
 4. Open Dashboard > Plugins > Hopparr. Enter `http://hopparr:8080` and the `HOPPARR_SECRET` from `hopparr.env`, test the connection, and save.
 5. In Hopparr's admin panel, open Settings. Log in to nCore with your user name, password and, if your account uses one, a 2FA code. Then save the Discord webhook.
@@ -64,7 +65,7 @@ Nothing needs the .NET SDK on your machine; it runs in a container.
 
 ```sh
 docker build -t hopparr .   # the container image
-./build-plugin.sh           # the plugin, in artifacts/
+./build-plugin.sh           # the plugin, in artifacts/; needs bun
 ./dev.sh test               # unit tests
 dev/e2e/up.sh && dev/e2e/test.sh && dev/e2e/test-series.sh; dev/e2e/down.sh   # whole requests with real Jellyfin and qBittorrent (podman)
 dev/demo/demo.sh start      # a local demo with the real nCore and other web plugins (podman)
@@ -84,3 +85,6 @@ Series metadata is provided by [TheTVDB](https://thetvdb.com). Please consider a
 
 ## Your data
 The `/data` volume holds the database, with your settings, nCore password and webhook, and the nCore session. Only Hopparr's own user can read these files. Keep backups of it private.
+
+## License
+[GPL-3.0](LICENSE), like Jellyfin.

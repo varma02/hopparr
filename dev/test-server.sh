@@ -21,7 +21,7 @@ mkdir -p "$data/cache" "$data/media" "$data/shows" "$plugins/FileTransformation_
 curl -sfL -o dev/.run/file-transformation.zip \
   https://github.com/IAmParadox27/jellyfin-plugin-file-transformation/releases/download/3.0.3.0/Release-12.4.0.zip
 unzip -oq dev/.run/file-transformation.zip -d "$plugins/FileTransformation_3.0.3.0"
-cp -r artifacts/Hopparr_0.1.0.0 "$plugins/"
+cp -r artifacts/Hopparr_1.0.0.0 "$plugins/"
 ./dev.sh build dev/stub.cs -o dev/.run/stub
 podman run --rm --security-opt label=disable -v "$PWD/dev/.run/node:/n" -w /n \
   mcr.microsoft.com/playwright:v1.66.1-noble npm install --no-audit --no-fund playwright@1.66.1

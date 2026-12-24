@@ -7,6 +7,9 @@ COPY src/Hopparr.Server/ src/Hopparr.Server/
 RUN dotnet publish src/Hopparr.Server -c Release --use-current-runtime --no-self-contained -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine
+# The first one also connects the image with the repository on GitHub.
+LABEL org.opencontainers.image.source=https://github.com/varma02/hopparr \
+      org.opencontainers.image.licenses=GPL-3.0-only
 # Hungarian text and nCore's time zone. The base image leaves both out and turns culture support off.
 RUN apk add --no-cache icu-libs icu-data-full tzdata
 ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false HOPPARR_DATA_PATH=/data
