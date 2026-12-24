@@ -1,7 +1,7 @@
 # Add this service to the compose file that runs Jellyfin and qBittorrent, or keep it separate and join their network.
 services:
   hopparr:
-    image: ghcr.io/varma02/hopparr:1.0
+    image: ghcr.io/varma02/hopparr:1.1
     container_name: hopparr # The Jellyfin plugin reaches it at http://hopparr:8080.
     # The user that owns the media folder. It needs to read /downloads and write /media/movies and /media/series.
     user: "1000:1000"

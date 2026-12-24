@@ -1,6 +1,6 @@
 # Hopparr plan
 
-How Hopparr works inside, and why. Version 1.0 has everything that is described here; [What is left](#what-is-left) lists what does not exist or has not been tried yet. The [README](README.md) tells how to install and use it. "You" is the admin.
+How Hopparr works inside, and why. Version 1.1 has everything that is described here; [What is left](#what-is-left) lists what does not exist or has not been tried yet. The [README](README.md) tells how to install and use it. "You" is the admin.
 
 ## How it fits together
 - **Hopparr container** (C#, .NET 10): nCore, matching, qBittorrent, import, limits, Discord, SQLite database. It sits on the same Docker network as Jellyfin and qBittorrent, with no public Traefik route.

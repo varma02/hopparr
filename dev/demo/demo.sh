@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 demo="$PWD/demo"
-plugin=Hopparr_1.0.0.0
+plugin=Hopparr_1.1.0.0
 jellyfin=http://127.0.0.1:8096
 # The containers run as this user, so that the files in demo/ belong to them.
 common=(--network hopparr-demo --userns "keep-id:uid=1000,gid=1000" --user 1000:1000 --security-opt label=disable)
