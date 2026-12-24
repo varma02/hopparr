@@ -80,13 +80,13 @@ Movies are done and running in the demo. Series are being built.
 - Daily shows and anime with absolute numbering are left to the admin's manual search for now.
 
 ## Coding standards
-Based on your `andrej-skill.md` and `tncr-skill.md`:
+The rules for the code:
 - Simplest code that does the job: no unrequested features or options, and no abstraction with a single use. The site module interface stays because you asked for it.
 - One typed request status (such as searching, waiting for approval, downloading, ready) drives the UI, alerts and retries, instead of scattered flags.
 - The container owns all rules; the plugin only shows and forwards. Both share the same typed request and response models.
 - Files stay well under 1,000 lines, and related database changes are saved together or not at all.
 - Unclear points are asked, not guessed, and edits touch only what the task needs.
-- Each build step ends with its check passing and a strict review against `tncr-skill.md`.
+- Each build step ends with its check passing and a strict review against these rules.
 
 ## Build order
 1. **nCore check (done):** samples were collected with the session you exported and cleaned of private data. They and the session stay out of git; committed tests use made-up pages.
