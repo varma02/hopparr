@@ -94,14 +94,17 @@ public sealed class SeriesEndpointTests : SeasonScenario
         Assert.Equal(Enumerable.Repeat("qbittorrent", 5), Server.Services.Calls);
     }
 
-    [Fact]
-    public async Task Requests_are_shown_while_the_services_are_away()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Requests_are_shown_while_the_services_are_away(bool isStalled)
     {
         AddPack("pack", 1, 1);
         using var admin = await ClientAsync(Admin);
         await admin.PostAsJsonAsync($"/api/series/{Id}/requests", new CreateSeasonRequests([1]));
         await Server.RestartAsync();
         Server.Services.Down.UnionWith(["api4.thetvdb.com", "jellyfin", "qbittorrent"]);
+        Server.Services.IsStalled = isStalled;
         using var again = await ClientAsync(Admin);
 
         var shown = Assert.Single((await again.GetFromJsonAsync<AdminSeasonRequests>("/api/admin/series/requests?finished=0"))!.Requests);

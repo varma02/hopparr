@@ -24,6 +24,9 @@ public sealed partial class FakeServices : HttpMessageHandler
     /// <summary>Hosts that do not answer.</summary>
     public HashSet<string> Down { get; } = [];
 
+    /// <summary>Those that are down do not refuse a call, but begin an answer that never ends, until it times out.</summary>
+    public bool IsStalled { get; set; }
+
     /// <summary>Hosts that accept a call and never answer it.</summary>
     public HashSet<string> Silent { get; } = [];
 
@@ -102,7 +105,8 @@ public sealed partial class FakeServices : HttpMessageHandler
     {
         var uri = request.RequestUri!;
         Calls.Enqueue(uri.Host);
-        if (Down.Contains(uri.Host)) throw new HttpRequestException("connection refused");
+        if (Down.Contains(uri.Host))
+            return IsStalled ? new HttpResponseMessage { Content = new StalledContent() } : throw new HttpRequestException("connection refused");
         if (Silent.Contains(uri.Host)) await Task.Delay(Timeout.Infinite, ct);
         if (Errors.TryGetValue(uri.Host, out var error)) return new HttpResponseMessage(error);
 
@@ -395,4 +399,16 @@ public sealed class FakeTorrent(string hash, string savePath)
         ["seeding_time"] = SeedingSeconds, ["ratio"] = 0.5, ["size"] = Files.Where(f => !Unwanted.Contains(f.Name)).Sum(f => f.Size), ["added_on"] = AddedOn,
         ["seq_dl"] = IsInOrder, ["f_l_piece_prio"] = IsInOrder,
     });
+}
+
+/// <summary>The body of an answer whose time runs out while it is read.</summary>
+file sealed class StalledContent : HttpContent
+{
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => throw new TaskCanceledException("timeout");
+
+    protected override bool TryComputeLength(out long length)
+    {
+        length = 0;
+        return false;
+    }
 }
