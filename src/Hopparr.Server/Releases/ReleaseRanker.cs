@@ -45,7 +45,8 @@ public static class ReleaseRanker
         string originalLanguage,
         IReadOnlyDictionary<string, TechInfo?> techInfo) => Rank(
             torrents.Select(t => new Release(
-                t, ReleaseName.Parse(t.Name), t.SizeBytes, Seasons: 0, IsSameMovie(t, movie) ? [] : [RejectionReason.WrongMovie])),
+                t, ReleaseName.Parse(t.Name), t.SizeBytes, Seasons: 0,
+                MovieMatcher.Match(t, movie) == MovieMatch.Same ? [] : [RejectionReason.WrongMovie])),
             profile, originalLanguage, techInfo);
 
     /// <inheritdoc cref="Rank(IEnumerable{SiteTorrent}, QualityProfile, MovieQuery, string, IReadOnlyDictionary{string, TechInfo?})"/>
@@ -145,17 +146,6 @@ public static class ReleaseRanker
         if (torrent.IsHungarian) audio.Add("hu");
         if (name.IsDualLanguage) audio.Add(originalLanguage);
         return audio;
-    }
-
-    private static bool IsSameMovie(SiteTorrent torrent, MovieQuery movie)
-    {
-        if (torrent.ImdbId is not null && movie.ImdbId is not null) return torrent.ImdbId == movie.ImdbId;
-
-        var name = ReleaseName.Normalize(torrent.Name) + " ";
-        return new[] { movie.HungarianTitle, movie.OriginalTitle }
-            .OfType<string>()
-            .Select(ReleaseName.Normalize)
-            .Any(title => Enumerable.Range(movie.Year - 1, 3).Any(year => name.StartsWith($"{title} {year} ", StringComparison.Ordinal)));
     }
 
     private static int IndexOf<T>(IReadOnlyList<T> items, Func<T, bool> matches)

@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text;
-using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using Hopparr.Server.Releases;
@@ -63,8 +62,8 @@ public sealed class NCoreSite : ITorrentSite
         return results
             .SelectMany(torrents => torrents)
             .DistinctBy(torrent => torrent.Id)
-            .Where(torrent => movie.ImdbId is null || torrent.ImdbId is null || torrent.ImdbId == movie.ImdbId)
-            .Where(torrent => titles.Any(title => IsNamedAfter(torrent.Name, title, movie.Year)))
+            // Those without a year are for an admin to judge; none is picked automatically.
+            .Where(torrent => MovieMatcher.Match(torrent, movie) != MovieMatch.Other)
             .ToList();
     }
 
@@ -173,18 +172,6 @@ public sealed class NCoreSite : ITorrentSite
             .Select(number => GetPageAsync($"{url}&oldal={number}", ct)));
         // A torrent moves to the next page when a new one is uploaded meanwhile.
         return [.. others.Prepend(first).SelectMany(read).DistinctBy(torrent => torrent.Id)];
-    }
-
-    /// <summary>
-    /// True for "Title.2019...", also one year off, and for "Title", "Title 1080p". Something else after the title
-    /// means another movie, such as a sequel.
-    /// </summary>
-    private static bool IsNamedAfter(string torrentName, string title, int year)
-    {
-        var words = Words(title);
-        return words != "" && Regex.IsMatch(Words(torrentName), $@"^{words}(?:$| (?:{year - 1}|{year}|{year + 1}|\d{{3,4}}[ip])\b)");
-
-        static string Words(string text) => Regex.Replace(text.Fold(), @"[\W_]+", " ").Trim();
     }
 
     private async Task<IDocument> GetPageAsync(string url, CancellationToken ct)
