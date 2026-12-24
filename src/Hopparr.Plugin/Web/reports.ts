@@ -2,6 +2,7 @@ import { createReport, findInLibrary, getReports, type ReportedItem, type Report
 import { button, closeButton, element, poster } from './dom';
 import { showItem } from './mediaDialog';
 import { text } from './texts';
+import { titleOf } from './titles';
 
 const REPORTABLE = ['Movie', 'Series', 'Season', 'Episode'];
 const PROBLEMS: ReportProblem[] = ['Video', 'Audio', 'Subtitles', 'Other'];
@@ -95,6 +96,5 @@ export const posterOf = (item: ReportedItem) => ApiClient.getUrl(`Items/${item.p
 /** For example "Title (2020)" or "Series · S01E02 · Episode". */
 export function reportedTitle({ title, year, season, episode, episodeTitle }: ReportedItem) {
     const twoDigits = (letter: string, number: number | null) => number === null ? '' : `${letter}${`${number}`.padStart(2, '0')}`;
-    const name = year === null ? title : `${title} (${year})`;
-    return [name, twoDigits('S', season) + twoDigits('E', episode), episodeTitle].filter(Boolean).join(' · ');
+    return [titleOf({ title, year }), twoDigits('S', season) + twoDigits('E', episode), episodeTitle].filter(Boolean).join(' · ');
 }

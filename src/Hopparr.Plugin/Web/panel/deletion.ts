@@ -1,31 +1,26 @@
 import { element } from '../dom';
 import { duration } from '../duration';
-import { seasonName } from '../seasonTitle';
 import { fill } from '../texts';
 import {
     ask, type DeletionPreview, type DeletionResult, errorCode, explain, get, type LibraryCopy, type LibraryEpisodeView, type LibraryFileKind, post,
+    type VersionDeletionPreview,
 } from './api';
 import { episodeNames } from './episodes';
 import { actionButton, choice } from './forms';
 import { texts } from './texts';
 import { alert, harmlessButton, modal, problemAlert } from './ui';
 
-export const titleOf = (media: { title: string; year: number | null }) => media.year === null ? media.title : `${media.title} (${media.year})`;
-
-export const seasonOf = (series: { title: string; year: number | null }, season: number) =>
-    `${titleOf(series)} · ${season === 0 ? texts().specials : seasonName(season)}`;
-
 const DELETABLE: LibraryFileKind[] = ['Link', 'BrokenLink', 'RealFile'];
 export const isDeletable = ({ kind }: { kind: LibraryFileKind }) => DELETABLE.includes(kind);
 
 /** What the dialog is about. */
-interface Deletion {
+interface Deletion<P extends DeletionPreview> {
     title: string;
-    preview: () => Promise<DeletionPreview>;
+    preview: () => Promise<P>;
     /** What becomes of the videos themselves. */
-    describe: (preview: DeletionPreview) => Node[];
+    describe: (preview: P) => Node[];
     /** Deletes what the preview showed, and these of its torrents. */
-    remove: (preview: DeletionPreview, torrents: string[]) => Promise<DeletionResult>;
+    remove: (preview: P, torrents: string[]) => Promise<DeletionResult>;
 }
 
 /** Deletes a version of a movie. */
@@ -33,7 +28,10 @@ export function openDeletion(title: string, { itemId, versionId }: LibraryCopy, 
     const path = `library/movies/${itemId}/versions/${versionId}/deletion`;
     return openDialog({
         title,
-        preview: () => get<DeletionPreview>(path),
+        preview: async () => {
+            const { linkTarget, deletion } = await get<VersionDeletionPreview>(path);
+            return { ...deletion, linkTarget };
+        },
         describe: ({ linkTarget }) => linkTarget === null
             ? [alert(texts().realFileWarning, 'warning', 'warning')]
             : list(isLinkBroken ? texts().targetGone : texts().targetStays, [linkTarget]),
@@ -60,10 +58,10 @@ export function openEpisodeDeletion(title: string, itemId: string, episodes: Lib
 }
 
 /** Shows what the deletion would do, and deletes only what was shown and accepted. */
-async function openDialog({ title, preview, describe, remove }: Deletion, onDeleted: () => void) {
+async function openDialog<P extends DeletionPreview>({ title, preview, describe, remove }: Deletion<P>, onDeleted: () => void) {
     const dialog = modal();
 
-    const showPreview = (preview: DeletionPreview, notice?: string) => {
+    const showPreview = (preview: P, notice?: string) => {
         const hasTorrents = preview.torrents.length > 0;
         const onlyLibrary = choice('hopparrDeletion', texts().onlyLibrary);
         const withTorrents = choice('hopparrDeletion', texts().withTorrents);
@@ -89,7 +87,7 @@ async function openDialog({ title, preview, describe, remove }: Deletion, onDele
     };
 
     /** Deleting torrents loses the data, so everything that goes is named once more. */
-    const showLosses = (preview: DeletionPreview) => dialog.show(texts().reallyDelete, [
+    const showLosses = (preview: P) => dialog.show(texts().reallyDelete, [
         alert(texts().lossWarning, 'warning', 'warning'),
         ...list(texts().torrentsDeleted, preview.torrents.map(torrent => torrent.name)),
         ...list(texts().libraryDeleted, [...preview.files, ...preview.otherLinks]),
@@ -98,7 +96,7 @@ async function openDialog({ title, preview, describe, remove }: Deletion, onDele
         actionButton(texts().deleteAll, () => deleteAccepted(preview, preview.torrents.map(torrent => torrent.hash)), 'hp-btn-error', 'delete'),
     ]);
 
-    const deleteAccepted = async (accepted: DeletionPreview, torrents: string[]) => {
+    const deleteAccepted = async (accepted: P, torrents: string[]) => {
         try {
             const { deleted, leftBehind } = await remove(accepted, torrents);
             dialog.show(texts().deleted,

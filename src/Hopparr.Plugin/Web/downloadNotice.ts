@@ -1,7 +1,7 @@
 import { getDownloads, getEpisodeDownloads, type RequestView } from './api';
 import { element, progressBar } from './dom';
 import { watchWarning } from './requestStatus';
-import { fill, language, percent, text } from './texts';
+import { fill, percent, text } from './texts';
 
 const POLL = 5_000;
 let latest = 0;
@@ -29,7 +29,7 @@ export async function showDownloadNotice(page: HTMLElement) {
 
 async function findDownload({ Type, ProviderIds, SeriesId, ParentIndexNumber, IndexNumber }: JellyfinItem): Promise<Download | undefined> {
     if (Type === 'Movie') {
-        return (await getDownloads(language())).find(({ tmdbId, imdbId }) => ProviderIds.Tmdb === `${tmdbId}` || isSame(ProviderIds.Imdb, imdbId));
+        return (await getDownloads()).find(({ tmdbId, imdbId }) => ProviderIds.Tmdb === `${tmdbId}` || isSame(ProviderIds.Imdb, imdbId));
     }
     if (Type !== 'Episode') return undefined;
     const episodes = (await getEpisodeDownloads()).filter(({ season, episode }) => season === ParentIndexNumber && episode === IndexNumber);

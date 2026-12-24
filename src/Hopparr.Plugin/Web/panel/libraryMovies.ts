@@ -1,6 +1,7 @@
 import { element } from '../dom';
+import { titleOf } from '../titles';
 import type { LibraryMovieView, LibraryPage, LibraryVersion } from './api';
-import { isDeletable, openDeletion, titleOf } from './deletion';
+import { isDeletable, openDeletion } from './deletion';
 import { actionButton } from './forms';
 import { itemPoster, librarySection, versionBadges, versionDetails } from './library';
 import type { View } from './navigation';

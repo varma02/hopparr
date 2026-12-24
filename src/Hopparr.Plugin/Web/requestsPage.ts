@@ -6,9 +6,9 @@ import { reportsSection } from './reports';
 import { keepUpdated, own, ownSeasons, refreshRequests } from './requests';
 import { isPlayable, requestStatus } from './requestStatus';
 import { seasonStatus } from './seasonStatus';
-import { seasonTitle } from './seasonTitle';
 import { openSeries } from './seriesDialog';
-import { language, text } from './texts';
+import { text } from './texts';
+import { seasonTitle, titleOf } from './titles';
 
 export const REQUESTS_ROUTE = '#/hopparr';
 
@@ -47,7 +47,7 @@ export function showRequestsPage(fallbackPage: HTMLElement) {
 }
 
 const movieRow = (first: RequestView) => requestRow(first, () => own, {
-    title: `${first.title} (${first.year})`,
+    title: titleOf(first),
     icon: 'movie',
     describe: requestStatus,
     onOpen: openRequest,
@@ -93,7 +93,7 @@ async function openRequest(request: RequestView) {
             showItem(itemId);
             return;
         }
-        const movie = await getMovie(request.tmdbId, language());
+        const movie = await getMovie(request.tmdbId);
         // The answer lacks a denied request once the movie can be requested again. It is still shown, with the reason.
         openMovieDialog({ ...movie, request: movie.request ?? (request.status === 'Denied' ? request : null) });
     } catch {

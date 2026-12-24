@@ -1,11 +1,11 @@
 import {
     createRequest, createSeasonRequests, getRequest, getRequests, getSeasonRequests, getSeries,
-    type MovieResult, type RefusalReason, type RequestStatus, type RequestView, type SeasonRequestView, type SeasonStatus, type SeriesView,
+    type MovieResult, type RefusalReason, type RequestStatus, type RequestView, type SeasonRequestView, type SeriesView,
 } from './api';
-import { seasonTitle } from './seasonTitle';
-import { fill, language, text } from './texts';
+import { fill, text } from './texts';
+import { seasonTitle } from './titles';
 
-const MOVING: (RequestStatus | SeasonStatus)[] = ['Searching', 'Downloading', 'Importing'];
+const MOVING: RequestStatus[] = ['Searching', 'Downloading', 'Importing'];
 const FAST_POLL = 5_000;
 const SLOW_POLL = 60_000;
 
@@ -50,15 +50,15 @@ export async function refreshRequests() {
     lastPoll = Date.now();
     const userId = ApiClient.getCurrentUserId()!;
     const refreshOthers = othersOnScreen().map(async movie => {
-        movie.request = await getRequest(movie.request.id, language());
+        movie.request = await getRequest(movie.request.id);
     });
     // With all of its seasons: what can be requested changes too.
     const refreshSeries = seriesOnScreen().map(async series => {
-        Object.assign(series, await getSeries(series.series.tvdbId, language()));
+        Object.assign(series, await getSeries(series.series.tvdbId));
     });
     const [movies, seasons] = await Promise.all([
-        getRequests(language()).catch(() => undefined),
-        getSeasonRequests(language()).catch(() => undefined),
+        getRequests().catch(() => undefined),
+        getSeasonRequests().catch(() => undefined),
     ]);
     [own, ownSeasons] = [movies, seasons];
     if (movies) announcePlayable(userId, movies);
@@ -123,7 +123,7 @@ export async function sendRequest(movie: MovieResult) {
     sending.add(movie.tmdbId);
     redraw();
     try {
-        const answer = await createRequest(movie.tmdbId, language());
+        const answer = await createRequest(movie.tmdbId);
         if ('reason' in answer) movie.refusal = answer.reason;
         else movie.request = answer;
     } catch {
@@ -135,7 +135,7 @@ export async function sendRequest(movie: MovieResult) {
 
 /** The series has to be on screen: what becomes of its seasons comes with the refresh. */
 export async function sendSeasonRequests(series: SeriesView, seasons: number[]): Promise<RefusalReason | undefined> {
-    const answer = await createSeasonRequests(series.series.tvdbId, seasons, language()).catch(() => Dashboard.alert(text('unavailable')));
+    const answer = await createSeasonRequests(series.series.tvdbId, seasons).catch(() => Dashboard.alert(text('unavailable')));
     await refreshRequests();
     return answer && 'reason' in answer ? answer.reason : undefined;
 }

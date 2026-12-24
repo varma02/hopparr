@@ -2,21 +2,9 @@ import { element } from '../dom';
 import { language } from '../texts';
 import { QUALITIES, type ReleaseView } from './api';
 import { actionButton, latestContent, sortSelect } from './forms';
-import { languageNames } from './languages';
+import { languageFacts } from './languages';
 import { type Texts, texts } from './texts';
-import { alert, badge, confirmed, emptyState, icon, list, toast } from './ui';
-
-const GIB = 2 ** 30;
-
-export const size = (bytes: number) => `${new Intl.NumberFormat(language(), { maximumFractionDigits: 1 }).format(bytes / GIB)} GiB`;
-
-/** One line about a movie or a file, with its icon in front. */
-export const fact = (iconName: string, text: string, className = '') => element('div', `hopparrFact ${className}`, icon(iconName), element('span', '', text));
-
-export const languageFacts = (audio: string[], subtitles: string[], isAudioGuessed = false) => [
-    fact('volume_up', `${texts().audio} ${languageNames(audio)}${isAudioGuessed && audio.length > 0 ? ` ${texts().guessed}` : ''}`),
-    fact('subtitles', `${texts().subtitles} ${languageNames(subtitles)}`),
-];
+import { alert, badge, confirmed, emptyState, fact, list, toast } from './ui';
 
 type Sort = keyof Texts['releaseSorts'];
 
@@ -29,17 +17,17 @@ const ORDERS: Record<Sort, (a: ReleaseView, b: ReleaseView) => number> = {
     Largest: (a, b) => b.sizeBytes - a.sizeBytes,
 };
 
-/** What can be done with a release of a movie or a season. */
-export interface ReleaseUse<R extends ReleaseView> {
+/** What can be done with what was found: a release of a movie or a season. */
+export interface ReleaseUse<R extends { release: ReleaseView }> {
     /** Says how much of it is in the library, and what it has. */
-    badges(release: R): Node[];
+    badges(found: R): Node[];
     /** With what else there is to say about it. */
-    size(release: R): string;
+    size(found: R): string;
     /** Undefined for one that is not in the library. */
-    removal(release: R): (() => Promise<void>) | undefined;
+    removal(found: R): (() => Promise<void>) | undefined;
     /** What else the admin has to know before downloading it. */
-    warnings(release: R): string[];
-    download(release: R): Promise<unknown>;
+    warnings(found: R): string[];
+    download(release: ReleaseView): Promise<unknown>;
     onDownload(): void;
 }
 
@@ -47,7 +35,7 @@ export interface ReleaseUse<R extends ReleaseView> {
  * Every release that a search finds, each with what can be done with it. The choice of their order is for the header above them;
  * it works once there is something to sort.
  */
-export function releaseList<R extends ReleaseView>(use: ReleaseUse<R>) {
+export function releaseList<R extends { release: ReleaseView }>(use: ReleaseUse<R>) {
     const results = latestContent();
     const sort = sortSelect<Sort>(texts().releaseSorts);
 
@@ -57,18 +45,19 @@ export function releaseList<R extends ReleaseView>(use: ReleaseUse<R>) {
             const releases = await find();
             if (signal.aborted) return [];
             if (releases.length === 0) return [emptyState(nothingFound, 'search_off')];
-            const rows = new Map(releases.map(release => [release, releaseRow(release, use)]));
+            const rows = new Map(releases.map(found => [found, releaseRow(found, use)]));
 
             const group = (heading: string, members: R[]) => members.length === 0 ? [] : [
                 element('h3', 'hopparrHeading', `${heading} (${members.length})`),
-                list(...members.map(release => rows.get(release)!)),
+                list(...members.map(found => rows.get(found)!)),
             ];
             const groups = element('div', 'hopparrStack');
             const show = () => {
-                const sorted = releases.toSorted(ORDERS[sort.value()]);
+                const order = ORDERS[sort.value()];
+                const sorted = releases.toSorted((a, b) => order(a.release, b.release));
                 groups.replaceChildren(
-                    ...group(texts().acceptable, sorted.filter(release => release.rejections.length === 0)),
-                    ...group(texts().rejected, sorted.filter(release => release.rejections.length > 0)));
+                    ...group(texts().acceptable, sorted.filter(({ release }) => release.rejections.length === 0)),
+                    ...group(texts().rejected, sorted.filter(({ release }) => release.rejections.length > 0)));
             };
             sort.select.addEventListener('change', show, { signal });
             sort.select.disabled = false;
@@ -79,12 +68,13 @@ export function releaseList<R extends ReleaseView>(use: ReleaseUse<R>) {
     return { root: results.root, sort: sort.root, load };
 }
 
-function releaseRow<R extends ReleaseView>(release: R, use: ReleaseUse<R>) {
+function releaseRow<R extends { release: ReleaseView }>(found: R, use: ReleaseUse<R>) {
+    const { release } = found;
     const { isDownloading } = release;
-    const removal = use.removal(release);
+    const removal = use.removal(found);
     const reasons = release.rejections.map(reason => texts().rejections[reason]).join(', ');
     const download = async () => {
-        const warnings = use.warnings(release);
+        const warnings = use.warnings(found);
         const isSure = !reasons && warnings.length === 0 || await confirmed(texts().downloadAnyway, [
             element('p', '', reasons ? `${release.name}: ${reasons}` : release.name),
             ...warnings.map(warning => alert(warning, 'warning', 'warning')),
@@ -109,8 +99,8 @@ function releaseRow<R extends ReleaseView>(release: R, use: ReleaseUse<R>) {
             name,
             element('div', 'hopparrBadges',
                 ...isDownloading ? [badge(texts().statuses.Downloading, 'info')] : [],
-                ...use.badges(release),
-                badge(QUALITIES[release.quality], 'primary'), badge(use.size(release)), badge(`${texts().seeders} ${release.seeders}`),
+                ...use.badges(found),
+                badge(QUALITIES[release.quality], 'primary'), badge(use.size(found)), badge(`${texts().seeders} ${release.seeders}`),
                 badge(`${texts().uploaded} ${uploadedAt}`)),
             element('div', 'hopparrFacts', ...languageFacts(release.audioLanguages, release.subtitleLanguages, release.isAudioGuessed))),
         element('div', 'hopparrReleaseAction', action, ...reasons ? [fact('block', reasons, 'hopparrProblem')] : []));

@@ -40,6 +40,9 @@ export const problemAlert = (message: string) => alert(message, 'error', 'error_
 export const emptyState = (message: string, iconName: string) =>
     element('div', 'hp-card hopparrEmpty', icon(iconName), element('p', '', message));
 
+/** One line about a movie or a file, with its icon in front. */
+export const fact = (iconName: string, text: string, className = '') => element('div', `hopparrFact ${className}`, icon(iconName), element('span', '', text));
+
 export const waiting = (message = '') => element('p', 'hopparrWaiting', element('span', 'hp-loading'), message);
 
 export const cardTitle = (iconName: string, title: string) => element('h2', 'hp-card-title', icon(iconName), title);

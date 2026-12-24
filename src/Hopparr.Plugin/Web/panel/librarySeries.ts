@@ -1,17 +1,17 @@
 import { element } from '../dom';
-import { seasonName } from '../seasonTitle';
 import { fill, text } from '../texts';
+import { seasonName, titleOf } from '../titles';
 import { explain, get, type LibraryEpisodeView, type LibrarySeasonView, type LibrarySeriesPage, type LibrarySeriesView } from './api';
-import { isDeletable, openEpisodeDeletion, seasonOf, titleOf } from './deletion';
-import { episodeNames } from './episodes';
+import { isDeletable, openEpisodeDeletion } from './deletion';
+import { episodeNames, seasonOf } from './episodes';
 import { actionButton } from './forms';
 import { languageName } from './languages';
 import { itemPoster, librarySection, resolutionBadge, versionBadges, versionDetails } from './library';
 import { place } from './longList';
 import type { View } from './navigation';
-import { fact, size } from './releases';
+import { size } from './size';
 import { texts } from './texts';
-import { badge, button, icon, poster, problemAlert, waiting } from './ui';
+import { badge, button, fact, icon, poster, problemAlert, waiting } from './ui';
 
 /** The series Jellyfin has. Each opens to its seasons, and these to their episodes. */
 export function librarySeriesSection(go: (view: View) => void) {

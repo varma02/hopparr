@@ -3,6 +3,7 @@ import { element } from './dom';
 import { mediaDialog } from './mediaDialog';
 import { playableAction, requestAction } from './requestStatus';
 import { text } from './texts';
+import { subtitle } from './titles';
 
 export function openMovieDialog(movie: MovieResult) {
     const { besidePoster, open, goTo } = mediaDialog({
@@ -19,7 +20,3 @@ export function openMovieDialog(movie: MovieResult) {
         status, playableAction(movie, request => void goTo(findInLibrary(request), text('notInYourLibrary'))), choice));
     open();
 }
-
-/** The year, and the original title when it differs. */
-export const subtitle = ({ title, originalTitle, year }: { title: string; originalTitle: string; year: number | null }) =>
-    [year, originalTitle !== title && originalTitle].filter(Boolean).join(' · ');

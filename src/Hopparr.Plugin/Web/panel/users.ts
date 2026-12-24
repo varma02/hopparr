@@ -1,73 +1,54 @@
 import { element } from '../dom';
-import {
-    get, put, type RequestLimit, saveSettings, type SeasonLimit, type ServerSettings, type UserLimit, type UserLimitMode,
-} from './api';
+import { get, type KindLimits, put, type RequestLimit, type RequestLimits, type UserLimitMode } from './api';
 import { field, loadedSection, longForm, numberInput, select } from './forms';
 import { texts } from './texts';
 import { badge, card, toast } from './ui';
 
 const MODES: UserLimitMode[] = ['Global', 'Custom', 'Unlimited', 'Blocked'];
 
-/** Movies and series have separate limits, which only differ in what they count. */
-interface Kind<L extends RequestLimit | SeasonLimit> {
-    /** Of the users' own limits. */
-    path: string;
-    label: string;
-    countLabel: string;
-    countOf: (limit: L) => number;
-    limitOf: (count: number, days: number) => L;
-}
-
 export const usersSection = () => loadedSection(async () => {
-    const movies: Kind<RequestLimit> = {
-        path: 'users/limits', label: texts().movies, countLabel: texts().movieCount,
-        countOf: limit => limit.movies, limitOf: (movies, days) => ({ movies, days }),
-    };
-    const series: Kind<SeasonLimit> = {
-        path: 'users/series-limits', label: texts().series, countLabel: texts().seasonCount,
-        countOf: limit => limit.seasons, limitOf: (seasons, days) => ({ seasons, days }),
-    };
-    const [users, settings, ownMovies, ownSeries] = await Promise.all([
-        ApiClient.getUsers(), get<ServerSettings>('settings'), userLimits(movies), userLimits(series),
-    ]);
-
-    const [globalMovies, globalSeries] = [globalLimit(movies, settings.globalLimit), globalLimit(series, settings.globalSeriesLimit)];
-    const editors = users.filter(user => !user.Policy.IsAdministrator).map(user => {
-        const limits = [ownMovies(user.Id, user.Name), ownSeries(user.Id, user.Name)];
-        return { limits, root: userRow(user.Name, ...limits.map(limit => limit.root)) };
-    });
-    const administrators = users.filter(user => user.Policy.IsAdministrator).map(user => userRow(user.Name, badge(texts().administrator)));
+    const [everybody, limits] = await Promise.all([ApiClient.getUsers(), get<RequestLimits>('users/limits')]);
+    const users = everybody.filter(user => !user.Policy.IsAdministrator);
+    const administrators = everybody.filter(user => user.Policy.IsAdministrator);
+    const movies = kindEditors(texts().movies, texts().movieCount, limits.movies, users);
+    const series = kindEditors(texts().series, texts().seasonCount, limits.series, users);
 
     return [longForm(
         async () => {
-            await saveSettings({ globalLimit: globalMovies.value().limit, globalSeriesLimit: globalSeries.value().limit });
-            for (const limit of editors.flatMap(editor => editor.limits)) await limit.save();
+            const sent: RequestLimits = { movies: movies.value(), series: series.value() };
+            await put('users/limits', sent);
+            movies.onSaved(sent.movies);
+            series.onSaved(sent.series);
             toast(texts().saved);
         },
         card('speed', texts().globalLimit,
             element('p', 'hopparrHelp', texts().globalLimitHelp),
-            element('div', 'hopparrLimit', globalMovies.root, globalSeries.root)),
-        card('group', texts().tabs.users, ...editors.map(editor => editor.root), ...administrators))];
+            element('div', 'hopparrLimit', movies.global, series.global)),
+        card('group', texts().tabs.users,
+            ...users.map((user, i) => userRow(user.Name, movies.own[i]!, series.own[i]!)),
+            ...administrators.map(user => userRow(user.Name, badge(texts().administrator)))))];
 });
 
-const globalLimit = <L extends RequestLimit | SeasonLimit>(kind: Kind<L>, limit: L | null) =>
-    limitEditor(kind, [['Unlimited', texts().noLimit], ['Custom', texts().limited]], limit ? 'Custom' : 'Unlimited', limit);
-
-/** Makes the editor of a user's own limit, which is sent only when it was changed. */
-async function userLimits<L extends RequestLimit | SeasonLimit>(kind: Kind<L>) {
-    const known = await get<UserLimit<L>[]>(kind.path);
-    return (id: string, name: string) => {
-        const userId = dashed(id);
+/** The editors of the limits for movies, or for series: the global one, and each user's own, which is sent only when it was changed. */
+function kindEditors(label: string, countLabel: string, { global, users: known }: KindLimits, users: JellyfinUser[]) {
+    const globalEditor = limitEditor(label, countLabel, [['Unlimited', texts().noLimit], ['Custom', texts().limited]], global ? 'Custom' : 'Unlimited', global);
+    const editors = users.map(({ Id, Name }) => {
+        const userId = dashed(Id);
         const { mode, limit } = known.find(limit => limit.userId === userId) ?? { mode: 'Global', limit: null };
-        const { root, value } = limitEditor(kind, MODES.map(mode => [mode, texts().limitModes[mode]]), mode, limit, `${name}: ${kind.label}`);
-        let saved = JSON.stringify(value());
-        const save = async () => {
-            const now = JSON.stringify(value());
-            if (now === saved) return;
-            await put(kind.path, { userId, ...value() });
-            saved = now;
-        };
-        return { root, save };
+        const { root, value } = limitEditor(label, countLabel, MODES.map(mode => [mode, texts().limitModes[mode]]), mode, limit, `${Name}: ${label}`);
+        return { root, value: () => ({ userId, ...value() }) };
+    });
+    const own = () => editors.map(({ value }) => value());
+    /** By user. */
+    const saved = new Map(own().map(limit => [limit.userId, JSON.stringify(limit)]));
+    return {
+        global: globalEditor.root,
+        own: editors.map(({ root }) => root),
+        value: (): KindLimits => ({
+            global: globalEditor.value().limit,
+            users: own().filter(limit => JSON.stringify(limit) !== saved.get(limit.userId)),
+        }),
+        onSaved: (sent: KindLimits) => sent.users.forEach(limit => saved.set(limit.userId, JSON.stringify(limit))),
     };
 }
 
@@ -75,11 +56,11 @@ async function userLimits<L extends RequestLimit | SeasonLimit>(kind: Kind<L>) {
  * The numbers only show, and only count, with the mode "Custom".
  * @param name For those who can't see which row it is in.
  */
-function limitEditor<L extends RequestLimit | SeasonLimit>(
-    { label, countLabel, countOf, limitOf }: Kind<L>, options: [mode: UserLimitMode, label: string][], mode: UserLimitMode, limit: L | null, name = label) {
+function limitEditor(
+    label: string, countLabel: string, options: [mode: UserLimitMode, label: string][], mode: UserLimitMode, limit: RequestLimit | null, name = label) {
     const modes = select(options, mode);
     modes.ariaLabel = name;
-    const count = numberInput(limit ? countOf(limit) : 5, 0);
+    const count = numberInput(limit?.count ?? 5, 0);
     const days = numberInput(limit?.days ?? 7, 1);
     const numbers = element('div', 'hopparrLimitNumbers', field(countLabel, count), field(texts().days, days));
     const isCustom = () => modes.value === 'Custom';
@@ -95,7 +76,7 @@ function limitEditor<L extends RequestLimit | SeasonLimit>(
     update();
     return {
         root: element('div', 'hopparrLimitEditor', field(label, modes), numbers),
-        value: () => ({ mode: modes.value as UserLimitMode, limit: isCustom() ? limitOf(count.valueAsNumber, days.valueAsNumber) : null }),
+        value: () => ({ mode: modes.value as UserLimitMode, limit: isCustom() ? { count: count.valueAsNumber, days: days.valueAsNumber } : null }),
     };
 }
 

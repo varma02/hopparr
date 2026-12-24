@@ -1,7 +1,11 @@
 import { findSeriesInLibrary, type SeriesResult } from '../api';
 import { fill } from '../texts';
+import { seasonName, titleOf } from '../titles';
 import { get, type LibraryEpisodeView, type LibraryFileKind, type LibrarySeasonView } from './api';
 import { texts } from './texts';
+
+export const seasonOf = (series: { title: string; year: number | null }, season: number) =>
+    `${titleOf(series)} · ${season === 0 ? texts().specials : seasonName(season)}`;
 
 const episodeName = (episode: number) => `E${`${episode}`.padStart(2, '0')}`;
 
