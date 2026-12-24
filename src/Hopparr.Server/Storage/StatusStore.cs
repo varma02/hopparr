@@ -23,7 +23,7 @@ public sealed class StatusStore(Database database)
             ON CONFLICT DO UPDATE SET status = excluded.status WHERE status <> excluded.status
             """,
             ("$subject", subject), ("$status", status)) == 1;
-        if (changed && alert is not null) AlertStore.Add(connection, subject, status, alert);
+        if (changed && alert is not null) AlertStore.Add(connection, subject, [status], alert);
         return changed;
     });
 }

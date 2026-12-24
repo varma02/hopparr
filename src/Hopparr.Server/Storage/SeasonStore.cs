@@ -42,7 +42,7 @@ public sealed class SeasonStore(Database database, AlertText alertText)
         if (!isWithinLimit)
         {
             request = request with { Status = RequestStatus.WaitingForApproval, NextStepAt = null };
-            AlertStore.Add(connection, request.Id, request.Status, alertText.WaitingForApproval(request));
+            AlertStore.Add(connection, request.Id, [request.Status], alertText.WaitingForApproval(request));
         }
         Insert(connection, request);
         return request;
@@ -128,10 +128,10 @@ public sealed class SeasonStore(Database database, AlertText alertText)
 
     /// <summary>Saves the progress of a request, together with the alert it causes.</summary>
     /// <returns>False when someone else changed the request since it was read; nothing is saved then.</returns>
-    public bool TrySave(SeasonRequest request, SeasonAlert? alert = null) => database.InTransaction(connection =>
+    public bool TrySave(SeasonRequest request, RequestAlert? alert = null) => database.InTransaction(connection =>
     {
         var saved = Save(connection, request);
-        if (saved && alert is not null) AlertStore.Add(connection, alert.Source, alert.Status, alert.Text);
+        if (saved && alert is not null) AlertStore.Add(connection, request.Id, alert.HoldsWhile, alert.Text, alert.Episodes);
         return saved;
     });
 
@@ -210,6 +210,3 @@ public sealed class SeasonStore(Database database, AlertText alertText)
         }
     }
 }
-
-/// <param name="Source">See <see cref="AlertStore.Add"/>, like <paramref name="Status"/>.</param>
-public sealed record SeasonAlert(object Source, RequestStatus Status, string Text);

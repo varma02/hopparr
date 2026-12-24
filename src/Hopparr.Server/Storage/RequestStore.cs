@@ -37,7 +37,7 @@ public sealed class RequestStore(Database database, AlertText alertText)
         if (!isWithinLimit)
         {
             request = request with { Status = RequestStatus.WaitingForApproval, NextStepAt = null };
-            AlertStore.Add(connection, request.Id, request.Status, alertText.WaitingForApproval(request));
+            AlertStore.Add(connection, request.Id, [request.Status], alertText.WaitingForApproval(request));
         }
         Insert(connection, request);
         return request;
@@ -123,10 +123,10 @@ public sealed class RequestStore(Database database, AlertText alertText)
 
     /// <summary>Saves the progress of a request, together with the alert it causes.</summary>
     /// <returns>False when someone else changed the request since it was read; nothing is saved then.</returns>
-    public bool TrySave(MovieRequest request, string? alert = null) => database.InTransaction(connection =>
+    public bool TrySave(MovieRequest request, RequestAlert? alert = null) => database.InTransaction(connection =>
     {
         var saved = Save(connection, request);
-        if (saved && alert is not null) AlertStore.Add(connection, request.Id, request.Status, alert);
+        if (saved && alert is not null) AlertStore.Add(connection, request.Id, alert.HoldsWhile, alert.Text, alert.Episodes);
         return saved;
     });
 

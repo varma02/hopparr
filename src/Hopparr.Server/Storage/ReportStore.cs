@@ -10,7 +10,7 @@ public sealed class ReportStore(Database database, AlertText alertText)
     public void Add(AdminReportView added) => database.InTransaction(connection =>
     {
         var report = added.Report;
-        AlertStore.Add(connection, report.Id, report.Status, alertText.Reported(added));
+        AlertStore.Add(connection, report.Id, [report.Status], alertText.Reported(added));
         return connection.Execute(
             "INSERT INTO reports VALUES ($id, $item, $problem, $message, $user, $userName, $created, $status)",
             ("$id", report.Id), ("$item", JsonSerializer.Serialize(report.Item)), ("$problem", report.Problem), ("$message", report.Message),

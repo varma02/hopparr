@@ -100,7 +100,7 @@ public sealed class RequestWorkflow(
         if (!requests.TrySave(changed)) throw new ApiException(ErrorCode.WrongStatus);
     }
 
-    private sealed record Step(MovieRequest Request, string? Alert = null);
+    private sealed record Step(MovieRequest Request, RequestAlert? Alert = null);
 
     private async Task<Step> TakeStepAsync(MovieRequest request, CancellationToken ct)
     {
@@ -159,7 +159,8 @@ public sealed class RequestWorkflow(
 
         return new Step(
             Next(request with { Status = RequestStatus.NotFound }, NextRetry()),
-            request.Status == RequestStatus.Searching ? alertText.NotFound(request, ranking.Rejected.Count) : null);
+            request.Status != RequestStatus.Searching ? null
+                : new RequestAlert(alertText.NotFound(request, ranking.Rejected.Count), [RequestStatus.NotFound]));
     }
 
     private async Task<Step> AddTorrentAsync(MovieRequest request, CancellationToken ct)
@@ -295,7 +296,7 @@ public sealed class RequestWorkflow(
         }
         return new Step(
             request with { Status = RequestStatus.Failed, NextStepAt = null, Failure = reason, FailureDetail = detail },
-            alertText.Failed(request, reason));
+            new RequestAlert(alertText.Failed(request, reason), [RequestStatus.Failed]));
     }
 
     /// <summary>With up to 10 % extra, so that requests made together drift apart.</summary>

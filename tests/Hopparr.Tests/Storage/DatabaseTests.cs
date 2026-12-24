@@ -75,7 +75,8 @@ public sealed class DatabaseTests : IDisposable
             connection.Open();
             connection.Execute(
                 """
-                DROP TABLE season_requesters; DROP TABLE season_requests; DROP TABLE user_limits;
+                DROP TABLE season_requesters; DROP TABLE season_requests; DROP TABLE user_limits; DROP TABLE alerts;
+                CREATE TABLE alerts (id INTEGER PRIMARY KEY, source TEXT NOT NULL UNIQUE, status TEXT NOT NULL, text TEXT NOT NULL) STRICT;
                 CREATE TABLE user_limits (user_id TEXT PRIMARY KEY, mode TEXT NOT NULL, movies INTEGER, days INTEGER) STRICT;
                 INSERT INTO user_limits VALUES ($user, 'Custom', 2, 7);
                 PRAGMA user_version = 6;
@@ -143,6 +144,72 @@ public sealed class DatabaseTests : IDisposable
         Assert.Equal((null, null), (limits.Movies.Global, limits.Series.Global));
     }
 
+    [Fact]
+    public void Waiting_alerts_are_sent_once_after_an_update_from_1_0()
+    {
+        var file = Path.Combine(folder.FullName, "hopparr.db");
+        Guid movie = Guid.NewGuid(), approved = Guid.NewGuid(), report = Guid.NewGuid();
+        Guid notFound = Guid.NewGuid(), downloading = Guid.NewGuid(), failed = Guid.NewGuid(), ready = Guid.NewGuid();
+        CreateVersion1(file, connection =>
+        {
+            InsertMovie(movie, 1, "Failed");
+            InsertMovie(approved, 2, "Searching");
+            InsertSeason(notFound, 1, "NotFound");
+            InsertSeason(downloading, 2, "Downloading");
+            InsertSeason(failed, 3, "Failed");
+            InsertSeason(ready, 4, "Ready");
+            connection.Execute("INSERT INTO reports VALUES ($id, '{}', 'Other', NULL, 'user', 'Béla', 1000, 'Open')", ("$id", report));
+            connection.Execute("INSERT INTO statuses VALUES ('series library', 'Broken'), ('a/b', 'Refused'), ('TMDB', 'Ok')");
+            Wait($"{movie}", "Failed", "movie");
+            Wait($"{approved}", "WaitingForApproval", "outdated");
+            Wait($"{notFound}/1,2", "NotFound", "missing 1 and 2");
+            Wait($"{notFound}/3", "NotFound", "missing 3");
+            Wait($"{downloading}/4", "NotFound", "missing while others download");
+            Wait($"{failed}/1", "NotFound", "outdated");
+            Wait($"{failed}", "Failed", "season");
+            Wait($"{ready}/1", "NotFound", "outdated");
+            Wait($"{report}", "Open", "report");
+            Wait("series library", "Broken", "library");
+            Wait("a/b", "Refused", "a name with a slash");
+            Wait("TMDB", "Unreachable", "outdated");
+
+            void InsertMovie(Guid id, int tmdbId, string status) => connection.Execute(
+                """
+                INSERT INTO requests (id, version, tmdb_id, movie, created_at, status, problems) VALUES ($id, 0, $tmdb, '{}', 1000, $status, 0)
+                """,
+                ("$id", id), ("$tmdb", tmdbId), ("$status", status));
+            void InsertSeason(Guid id, int season, string status) => connection.Execute(
+                """
+                INSERT INTO season_requests (id, version, tvdb_id, season, series, created_at, status, problems, downloads, rejected_torrents, alerted_episodes)
+                VALUES ($id, 0, 42, $season, '{}', 1000, $status, 0, '[]', '[]', '[]')
+                """,
+                ("$id", id), ("$season", season), ("$status", status));
+            void Wait(string source, string status, string text) => connection.Execute(
+                "INSERT INTO alerts (source, status, text) VALUES ($source, $status, $text)", ("$source", source), ("$status", status), ("$text", text));
+        });
+
+        // Opened twice, as after a restart.
+        _ = new Database(file);
+        var database = new Database(file);
+        // The alert about the same episodes is replaced, wherever it came from.
+        database.InTransaction(connection =>
+        {
+            AlertStore.Add(connection, notFound, [RequestStatus.NotFound, RequestStatus.Downloading], "missing 3 again", [3]);
+            return 0;
+        });
+
+        var alerts = new AlertStore(database);
+        List<string> sent = [];
+        while (alerts.Next() is { } alert)
+        {
+            sent.Add(alert.Text);
+            alerts.Remove(alert.Id);
+        }
+        Assert.Equal(
+            ["movie", "missing 1 and 2", "missing while others download", "season", "report", "library", "a name with a slash", "missing 3 again"],
+            sent);
+    }
+
     /// <summary>A database as Hopparr 1.0 made it. Its scripts are never changed, so they are taken from where they are.</summary>
     private static void CreateVersion1(string file, Action<SqliteConnection> fill)
     {
@@ -178,6 +245,7 @@ public sealed class DatabaseTests : IDisposable
             ALTER TABLE requests ADD COLUMN denied_at INTEGER;
             CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL) STRICT;
             CREATE TABLE user_limits (user_id TEXT PRIMARY KEY, mode TEXT NOT NULL, movies INTEGER, days INTEGER) STRICT;
+            CREATE TABLE alerts (id INTEGER PRIMARY KEY, source TEXT NOT NULL UNIQUE, status TEXT NOT NULL, text TEXT NOT NULL) STRICT;
             PRAGMA user_version = 4;
             """);
         fill(connection);

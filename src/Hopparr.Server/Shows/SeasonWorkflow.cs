@@ -34,7 +34,7 @@ public sealed class SeasonWorkflow(
     /// <summary>By TVDB ID. Its holder is the only one that works on the series' requests, because they can share torrents.</summary>
     private readonly KeyedLock<int> gates = new();
 
-    private sealed record Step(SeasonRequest Request, SeasonAlert? Alert = null);
+    private sealed record Step(SeasonRequest Request, RequestAlert? Alert = null);
 
     /// <summary>
     /// Continues every due request, one after the other. A series that is being worked on is left out, so that a slow search does not
@@ -202,9 +202,10 @@ public sealed class SeasonWorkflow(
         var overdue = SeasonSchedule.Overdue(next, progress, current.MissingEpisodeDays, now);
         if (overdue.Count == 0) return new Step(next);
         var text = overdue.Count == progress.Aired.Count ? alertText.NotFound(next) : alertText.Missing(next, overdue);
+        // They are still missing while the season downloads other ones.
         return new Step(
             next with { AlertedEpisodes = [.. next.AlertedEpisodes, .. overdue] },
-            new SeasonAlert($"{next.Id}/{string.Join(',', overdue)}", RequestStatus.NotFound, text));
+            new RequestAlert(text, [RequestStatus.NotFound, RequestStatus.Downloading], overdue));
     }
 
     /// <summary>For something that is not the request's fault.</summary>
@@ -245,6 +246,6 @@ public sealed class SeasonWorkflow(
             Status = RequestStatus.Failed, NextStepAt = null, NextSearchAt = null, Problems = 0,
             Failure = problem.Reason, ImportFailure = problem.ImportFailure, FailureDetail = problem.Detail,
         };
-        return new Step(request, new SeasonAlert(request.Id, request.Status, alertText.Failed(request, problem.Reason)));
+        return new Step(request, new RequestAlert(alertText.Failed(request, problem.Reason), [request.Status]));
     }
 }

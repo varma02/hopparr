@@ -135,6 +135,26 @@ public sealed class Database
         DROP TABLE user_series_limits;
         ALTER TABLE limits RENAME TO user_limits;
         """,
+        // The alert about missing episodes had them after a slash in its source.
+        """
+        ALTER TABLE alerts RENAME TO old_alerts;
+        CREATE TABLE alerts (
+            id INTEGER PRIMARY KEY,
+            source TEXT NOT NULL,      -- The ID of a request or report, or the subject of a status.
+            episodes TEXT NOT NULL,    -- JSON: the missing ones that the alert is about. Empty for all other alerts.
+            holds_while TEXT NOT NULL, -- JSON: the statuses of the source in which the alert is still true.
+            text TEXT NOT NULL,
+            UNIQUE (source, episodes)
+        ) STRICT;
+        INSERT INTO alerts SELECT
+            old_alerts.id,
+            coalesce(season_requests.id, source),
+            iif(season_requests.id IS NULL, '[]', '[' || substr(source, length(season_requests.id) + 2) || ']'),
+            iif(season_requests.id IS NULL, json_array(old_alerts.status), json_array('NotFound', 'Downloading')),
+            text
+            FROM old_alerts LEFT JOIN season_requests ON source LIKE season_requests.id || '/%';
+        DROP TABLE old_alerts;
+        """,
     ];
 
     private readonly string connectionString;
