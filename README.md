@@ -2,9 +2,16 @@
 
 Hopparr lets the users of a Jellyfin server request movies and series that are not in the library yet. It searches nCore, picks a release by language and quality, downloads it with qBittorrent and links it into the library. It understands Hungarian titles, dubs and subtitles, and it replaces Radarr, Sonarr, Prowlarr and Seerr.
 
+1. A user searches in Jellyfin. Below what the library has, they see movies and series that can be requested.
+2. They request one. Hopparr searches nCore at once, and within seconds they see "Downloading" with the time left, or that it may take longer.
+3. If nothing fits, the admin gets a Discord message and can pick a release by hand. Hopparr keeps looking, too.
+4. The video appears in the library, often before it is completely downloaded.
+
 It has two parts:
 - the **container** does the work. It has no user interface and is not reachable from outside;
-- the **Jellyfin plugin** adds search results, requests and settings to Jellyfin's web interface. It talks to the container for the logged-in user.
+- the **Jellyfin plugin** adds search results, requests and an admin panel to Jellyfin's web interface. It talks to the container for the logged-in user.
+
+It works wherever Jellyfin's web interface does: in browsers, and in the desktop and phone apps that load it. Native TV apps cannot show it. So far it has been tested in Chromium-based browsers only.
 
 ## What you need
 - Jellyfin 12.4, with the [File Transformation](https://github.com/IAmParadox27/jellyfin-plugin-file-transformation) plugin in the version made for 12.4
@@ -25,7 +32,7 @@ Hopparr does not copy videos. It puts symbolic links into the library that point
 | `/srv/downloads` | `/downloads` |
 | `/srv/media` | `/media` |
 
-Hopparr checks this when it starts and before each import, and reports a problem to Discord.
+Hopparr has qBittorrent save its downloads directly in `HOPPARR_DOWNLOADS_PATH`. It checks the folders when it starts and before each import, and reports a problem to Discord.
 
 > **Warning: qBittorrent's share limits.** The files in the downloads folder *are* your movies and series. If qBittorrent removes torrents together with their files when a ratio or seeding time is reached, those videos disappear from Jellyfin. In Options > BitTorrent > Seeding Limits, choose "Stop torrent" or "Remove torrent", never "Remove torrent and its files". The same goes for categories with their own limits and for deleting torrents by hand.
 
@@ -42,34 +49,77 @@ Hopparr checks this when it starts and before each import, and reports a problem
 4. Open Dashboard > Plugins > Hopparr. Enter `http://hopparr:8080` and the `HOPPARR_SECRET` from `hopparr.env`, test the connection, and save.
 5. In Hopparr's admin panel, open Settings. Log in to nCore with your user name, password and, if your account uses one, a 2FA code. Then save the Discord webhook.
 
-Jellyfin needs a library of the type "Shows" with the folder of `HOPPARR_SERIES_PATH`. If a library is still empty, its first movie or episode takes about two minutes longer to appear. Jellyfin ignores a library folder that was empty until its next full scan, which Hopparr then starts.
+Jellyfin needs a library of the type "Movies" with the folder of `HOPPARR_LIBRARY_PATH`, and one of the type "Shows" with the folder of `HOPPARR_SERIES_PATH`. If a library is still empty, its first movie or episode takes about two minutes longer to appear. Jellyfin ignores a library folder that was empty until its next full scan, which Hopparr then starts.
+
+If you use Jellyfin Enhanced, turn off its Seerr search. Otherwise users see two ways to request.
+
+## Requests
+- **What can be requested:** movies that are out digitally, on a streaming platform or on disc, or whose cinema release was a year ago; and seasons of which at least one episode has aired.
+- **Limits:** none at first. Under Users you can set one for everybody and different ones for single users, or block a user. Movies and seasons are counted separately. A request over the limit waits for your approval. Jellyfin administrators have no limit.
+- **Denying:** you can give a reason, which the user sees. The movie or season cannot be requested again for 90 days. You can change that time in the settings, or allow it again earlier.
+- **Asking together:** when something is already requested, others can join the request, and see its status under "My requests", too.
+
+## Which release it picks
+The panel's Quality tab has a profile for movies and one for series. At first both prefer small files with Hungarian sound:
+
+- **Language:** Hungarian and the original language, then Hungarian, then any other with Hungarian subtitles. Hopparr reads the languages from the release's NFO; without a readable one it guesses them from the name.
+- **Quality:** BluRay 720p, WEB 1080p, WEB 720p, BluRay 1080p, Remux 1080p, HDTV 1080p, HDTV 720p.
+- **Size:** at most 10 GiB for a movie, and up to 12 GiB if nothing smaller fits. For series, 2 and 3 GiB for each episode.
+- **Preferred and blocked words:** whole words or phrases after the title in the release's name. Upper and lower case, accents and punctuation make no difference. A blocked word rules a release out. A preferred one decides between releases of the same language and quality.
+
+If nothing fits, Hopparr searches again every 6 hours, which you can change. It never replaces a movie by a better version by itself.
+
+**By hand:** Manual search shows every release and why Hopparr would not pick it. You can download any of them, also as a second version of what you have, or search nCore with other words. A video that is in qBittorrent already can be assigned to a movie or an episode. The Movies and Series tabs list the whole library, also what was there before Hopparr. Nothing in it is changed unless you do it there.
 
 ## Series
-Users request seasons. Hopparr prefers season packs, also those with several seasons, of which it downloads only the requested ones.
+Users request seasons. Hopparr prefers season packs, also those with several seasons, of which it downloads only the requested ones. In a pack, the first episode is downloaded first and then the second.
 
 - **While a season airs,** each episode is looked for every 15 minutes on its first day, hourly for a week, and then at the interval for retries. After a day, which you can change, a missing episode is reported to Discord.
 - **When it is over,** Hopparr looks for the season pack for 90 days and puts it in place of the single episodes. What you have watched stays marked. The old torrents are deleted with their files once they have seeded for as long as nCore requires, or when nCore has dropped them.
 - **Series from before Hopparr** are only changed by hand, in the panel.
+- **A new season** is not downloaded until somebody requests it.
 - **Not automatic:** specials, daily shows, and anime with absolute episode numbers.
 
+When a season is added to a pack that is complete already, qBittorrent 5.2 sometimes needs up to half an hour to find its seeds again. If that bothers you, turn on Settings > qBittorrent > "Reconnect to seeds faster". Hopparr then adds an unreachable local address as a peer, which makes qBittorrent reconnect.
+
 ## Watching while it downloads
-Users can start watching a movie, or an episode with a torrent of its own, when 30% of it is downloaded. You can change the percentage in the panel under Settings > Watching while downloading, or leave it empty to wait for the whole movie. Until then, users see in about how long they can watch it. After that, they see a warning when the download is slower than the movie plays.
+Users can start watching a movie, or an episode with a torrent of its own, when 30% of it is downloaded. You can change the percentage in the panel under Settings > Watching while downloading, or leave it empty to wait for the whole video. Until then, users see in about how long they can watch it. After that, they see a warning when the download is slower than the video plays.
 
 For this, Jellyfin's options "Throttle Transcodes" and "Delete segments" (Dashboard > Playback > Transcoding) should be on. Both are off in a new Jellyfin. The same card in the panel tells you when they are off, and can turn them on.
 
 ## Problem reports
 The flag button on the page of a movie, series, season or episode reports a problem with it. The report goes to Discord and to the panel's Problems tab, where an admin resolves or ignores it. The user sees the outcome under "My requests".
 
+## Update and back up
+The container and the plugin belong together, so update both:
+
+1. Stop the container and copy its `/data` volume. A new version may change the database, and an older one cannot read it after that.
+2. Change the version in your compose file, and run `docker compose up -d hopparr`.
+3. Update Hopparr in Dashboard > Plugins, and restart Jellyfin.
+
+`/data` holds the database, with your settings, nCore password and webhook, and the nCore session. Only Hopparr's own user can read these files. Keep backups of it private.
+
 ## Build and test
-Nothing needs the .NET SDK on your machine; it runs in a container.
+Nothing needs the .NET SDK on your machine; it runs in a container, with Docker or podman.
 
 ```sh
 docker build -t hopparr .   # the container image
 ./build-plugin.sh           # the plugin, in artifacts/; needs bun
 ./dev.sh test               # unit tests
-dev/e2e/up.sh && dev/e2e/test.sh && dev/e2e/test-series.sh; dev/e2e/down.sh   # whole requests with real Jellyfin and qBittorrent (podman)
+tests/live-qbittorrent.sh   # the qBittorrent client with a real qBittorrent
+tests/live-jellyfin.sh      # the series library with a real Jellyfin
+dev/e2e/up.sh && dev/e2e/test.sh && dev/e2e/test-series.sh; dev/e2e/down.sh   # whole requests with both (podman, 5 GB of disk space, half an hour)
+dev/test-server.sh          # Jellyfin with an invented Hopparr, for the browser checks in dev/browser-check.mjs and dev/panel-check.mjs (podman)
 dev/demo/demo.sh start      # a local demo with the real nCore and other web plugins (podman)
 ```
+
+`plan.md` tells how Hopparr works inside, and why.
+
+### Publish a version
+1. Change the version in `src/Hopparr.Plugin/Hopparr.Plugin.csproj`, `compose.example.yaml`, and the scripts in `dev/` that name the plugin's folder. Run the tests, commit, and tag it.
+2. Build the image for `ghcr.io/varma02/hopparr:<version>` and push it. With podman, build with `--format docker`, or the health check is lost.
+3. Run `./build-plugin.sh`. Zip the files in the new folder in `artifacts/`, without the folder itself.
+4. On the branch `plugin`, add the zip, and put the version first in `manifest.json`: its `checksum` is the zip's MD5, and `targetAbi` the oldest Jellyfin it works with. Jellyfin offers the update as soon as the branch is pushed.
 
 ## Translate
 Every text is in `translations/`, one file per language: `user` is what everybody sees, `panel` the admin panel, and `discord` the messages.
@@ -82,9 +132,6 @@ Users get the language they chose in Jellyfin, and English if it has no file her
 
 ## Where the metadata comes from
 Series metadata is provided by [TheTVDB](https://thetvdb.com). Please consider adding missing information or [subscribing](https://thetvdb.com/subscribe). Movie metadata, and Hungarian texts of series that TheTVDB lacks, come from [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB.
-
-## Your data
-The `/data` volume holds the database, with your settings, nCore password and webhook, and the nCore session. Only Hopparr's own user can read these files. Keep backups of it private.
 
 ## License
 [GPL-3.0](LICENSE), like Jellyfin.

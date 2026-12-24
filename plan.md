@@ -1,18 +1,21 @@
 # Hopparr plan
 
-Movies are done and running in the demo. Series are being built.
+How Hopparr works inside, and why. Version 1.0 has everything that is described here; [What is left](#what-is-left) lists what does not exist or has not been tried yet. The [README](README.md) tells how to install and use it. "You" is the admin.
 
 ## How it fits together
 - **Hopparr container** (C#, .NET 10): nCore, matching, qBittorrent, import, limits, Discord, SQLite database. It sits on the same Docker network as Jellyfin and qBittorrent, with no public Traefik route.
-- **Jellyfin plugin** (C#, 12.4): adds TMDB results to search, "My requests" and the admin panel. It forwards calls with the logged-in user's ID and a shared secret.
-- The plugin has to inject a script into the web page, because Jellyfin 12 search plugins can only return items already in the library. It does this through the File Transformation plugin you already have installed, which has a build for 12.4. After a Jellyfin upgrade, Hopparr's UI returns once that plugin supports the new version. It works in browser, desktop and the Android/iOS apps.
-- **Dependencies:** ASP.NET, `Microsoft.Data.Sqlite`, and AngleSharp to read nCore pages. The UI is plain TypeScript with no framework. Small things are written by hand; for big ones, such as graphs, we use an established library.
+- **Jellyfin plugin** (C#, 12.4): adds movies and series that are not in the library to the search, and "My requests", problem reports and the admin panel. It forwards calls with the logged-in user's ID and a shared secret.
+- The plugin has to inject a script into the web page, because Jellyfin 12 search plugins can only return items already in the library. It does this through the File Transformation plugin, which has a build for 12.4. After a Jellyfin upgrade, Hopparr's UI returns once that plugin supports the new version. It is meant for browsers and for the desktop, Android and iOS apps, which all load the web interface.
+- **Dependencies:** ASP.NET, `Microsoft.Data.Sqlite`, and AngleSharp to read nCore pages. The UI is plain TypeScript with no framework. Small things are written by hand; for big ones an established library is used.
 - **UI language:** Hungarian and English, following Jellyfin's setting. Every text is in `translations/`, one file per language; the Discord messages have their own language setting.
-- **Look:** the admin panel has its own daisyUI-like style; everything users see blends into Jellyfin.
-- **Hosting:** a local git repo for now, with the Docker image built locally. It will later be public on GitHub, so no secrets or private nCore data are ever committed.
+- **Look:** the admin panel has shapes like daisyUI's in Jellyfin's own colours; everything users see blends into Jellyfin.
+- **Hosting:** the code is public on GitHub, so no secrets or private nCore data are ever committed. The image is in GitHub's registry. The plugin's zip files and their list for Jellyfin are on the branch `plugin`.
 
 ## Request flow
-1. Search shows library matches first, then TMDB movies you don't have, searchable by Hungarian or original title.
+This is about movies; [Series](#series) tells what is different there.
+
+1. Search shows library matches first, then movies from TMDB and series from TVDB that you don't have, by Hungarian or original title.
+   - The two are searched side by side, and neither waits for the other. Both searches are remembered for 10 minutes.
    - Unreleased movies are not listed and cannot be requested; the container checks this too, not just the search page.
    - Released means out digitally, on a streaming platform or on disc. Hopparr uses TMDB's digital and disc dates and streaming listings, from any country. Cinema-only movies stay hidden.
    - TMDB lacks those dates for some older movies, so a movie also counts as released one year after its cinema premiere.
@@ -26,27 +29,29 @@ Movies are done and running in the demo. Series are being built.
    - Torrents download in order, first and last parts first. From 30% of the video (adjustable, or off) the movie is linked early and can be watched while the rest downloads. From the start, users see how long it takes until the movie can be watched without catching up with the download. Jellyfin's options "Throttle Transcodes" and "Delete segments" have to be on for this, because otherwise it converts far ahead of the viewer.
    - Folder and file names use the English title, or the original title when there is no English one: `Dune Part Two (2024) [imdbid-tt15239678].mkv`. Single files are linked, not folders.
    - The library entry only points at the download. Deleting a torrent's files would break the movie, so Hopparr checks for that first.
-- The ETA comes from qBittorrent, so it shows "calculating" until the download has a stable speed.
+   - The ETA comes from qBittorrent, so it shows "calculating" until the download has a stable speed.
 
 ## Choosing a release
 - **Matching:** the IMDb ID is the main identifier wherever one exists: nCore search, the Jellyfin library and folder names (`[imdbid-tt...]`). TMDB ID or title plus year is used only when there is none, or when nCore finds nothing by the IMDb ID.
 - **Language order (adjustable):** Hungarian + the movie's original language, Hungarian audio, other audio with full Hungarian subtitles, otherwise not found.
-- **Quality profiles like Radarr:** allowed qualities in order, size limits, minimum seeders, preferred and blocked words.
-- **Default profile (adjustable):** BluRay 720p, WEB 1080p, WEB 720p, BluRay 1080p, Remux 1080p, then HDTV 1080p and 720p, each at most 10 GB. Up to 12 GB is a last resort when nothing smaller fits. SD is not picked automatically.
-- **No automatic upgrades for now:** Hopparr stops at the first suitable release. You can add another version by manual search, which Jellyfin shows as one movie with several versions, and remove the old one.
+- **Quality profiles like Radarr:** allowed qualities in order, size limits, minimum seeders, preferred and blocked words. Languages and the other rules can be copied between the movies' and the series' profile; the qualities cannot, because their sizes mean different things.
+- **Order:** releases within the normal size first, then by language, quality, preferred words, number of seasons, PROPER or REPACK, and seeders.
+- **Resolution** comes from the picture size in the tech info, because names are often wrong. A cropped or unusually wide picture keeps its class: 1920x804 is 1080p, 1482x620 is 720p.
+- **Default profile (adjustable):** BluRay 720p, WEB 1080p, WEB 720p, BluRay 1080p, Remux 1080p, then HDTV 1080p and 720p, each at most 10 GiB. Up to 12 GiB is a last resort when nothing smaller fits. SD is not picked automatically.
+- **No automatic upgrades:** Hopparr stops at the first suitable release. You can add another version by manual search, which Jellyfin shows as one movie with several versions, and remove the old one.
 - nCore's category shows whether a release is Hungarian. Its NFO or tech info file (MediaInfo/BDInfo) lists the exact audio and subtitle languages, so that decides; the release name is only a first hint.
 
 ## nCore and other sites
 - Each site is a module behind one interface: log in, search, details, download torrent, seeding rule.
 - The nCore user name and password and the Discord webhook are set in the admin panel and take effect without a restart. The panel never shows a saved password or webhook address again.
 - The login session is saved. When it expires, Discord alerts you, you enter a 2FA code in the admin panel, and waiting requests resume. Failed logins are never retried automatically, because they can trigger nCore's captcha.
-- Torrents seed forever. Deleting a movie asks separately about its torrent and warns if the seeding requirement isn't met (48 hours plus 0.4 hours per GB, reduced by the ratio reached).
+- Torrents seed forever, except for single episodes that a season pack has replaced. Deleting a movie asks separately about its torrent and warns if the seeding requirement isn't met (48 hours plus 0.4 hours per GB, reduced by the ratio reached).
 
 ## Limits and existing movies
 - A global default limit (X movies per Y days), a per-user override, and a per-user block.
 - A request over the limit waits for your approval in the admin panel, and the user sees "Waiting for approval". The nCore search starts once you approve it.
 - Jellyfin administrators are exempt from limits and blocks.
-- After a request is denied, nobody can request that movie for 90 days. The admin can change the number of days or make it forever, can still download the movie with a manual search, and can allow it again earlier.
+- After a request is denied, nobody can request that movie or season for 90 days. The admin can change the number of days or make it forever, can still download the movie with a manual search, and can allow it again earlier.
 - The admin can pause, resume or stop a download. Stopping removes the torrent and, unless the admin says otherwise, what it has downloaded. The request then waits for the admin.
 - When a release cannot be found by IMDb ID or title, the admin can search nCore with other words, or assign any video in qBittorrent to the movie.
 - Search leaves out what TMDB marks as adult, and obscure films with its keyword "softcore" (fewer than 50 votes). Wider keywords would hide films such as Taxi Driver. An IMDb ID finds every movie.
@@ -62,8 +67,11 @@ Movies are done and running in the demo. Series are being built.
 - "My requests" shows one row per season, such as "6 of 10 episodes, next on Friday".
 
 ### Choosing releases
-- Series get their own profile: your movie order and languages, at most 2 GB per episode, and up to 3 GB as a last resort when nothing smaller fits. All of it is adjustable. A pack's size is divided by its episodes.
+- Series get their own profile: your movie order and languages, at most 2 GiB per episode, and up to 3 GiB as a last resort when nothing smaller fits. All of it is adjustable. A pack's size is divided by its episodes.
 - For a finished season, packs come first. A multi-season pack is used when it is the best option, and only the requested seasons, NFO and sample files are downloaded. Requesting another season later extends the same download.
+- A torrent is downloaded completely as soon as every season in it is requested.
+- In qBittorrent, the first episode of a season gets the maximum priority and the second one a high one. That is only set when the download starts, so you can change it. A torrent with a single episode keeps the normal priority: at the maximum its parts come in any order, and it could not be watched early.
+- When a complete torrent gets more files, qBittorrent 5.2.4 often does not connect to its known seeds again until one of them announces itself, up to 30 minutes later. No reannounce, restart or recheck helps, but any new peer does. That is what the setting "Reconnect to seeds faster" is for: it adds an unreachable local address as a peer. It is off by default.
 - Single episodes are used while a season airs, or when no pack fits.
 - Names are read as `S01E02`, `S01`, `S01-S05` and `COMPLETE`, with Hungarian or English titles. The files inside decide which episodes a pack really has.
 
@@ -71,43 +79,40 @@ Movies are done and running in the demo. Series are being built.
 - As with movies, an episode is taken as soon as the profile accepts one, without waiting for a better version.
 - After an episode's air time, nCore is checked every 15 minutes for a day, then hourly for a week, then at the normal retry interval.
 - Discord gets one alert when an aired episode is still missing after 1 day. The time is adjustable in the panel.
-- After the final episode, the same schedule looks for the season pack. It must pass the profile, and its languages must be no worse than the episodes you have.
-- The links then switch to the pack under the same file names, so watched marks should stay. Old episode torrents are deleted with their files once nCore's seeding requirement is met, or right after the switch if nCore has already deleted them.
+- A season is over after the episode that TVDB marks as its last, or when nothing new has been announced for 21 days. Then the same schedule looks for the season pack, for 90 days. It must pass the profile, and its languages must be no worse than the episodes you have.
+- The links then switch to the pack under the same file names, so what you have watched stays marked. Old episode torrents are deleted with their files once nCore's seeding requirement is met, or right after the switch if nCore has already deleted them. Nothing is deleted while the library folder looks empty, because then the disk is probably not mounted.
 
 ### Library and admin panel
 - Files go to `/media/series/Title (2021) [imdbid-tt...]/Season 01/Title S01E02.mkv`, as links to single files. Episodes of a pack appear one by one as they finish; a single episode can be watched from 30%, like a movie.
-- The panel gets a Series tab: existing series by season, with manual search, download, remove, and assigning files by hand. Series from Sonarr are listed but never touched automatically.
-- Daily shows and anime with absolute numbering are left to the admin's manual search for now.
+- The panel's Series tab lists existing series with their seasons, episodes and size, with manual search, download, remove, and assigning files by hand. Series from Sonarr are listed but never touched automatically.
+- Daily shows and anime with absolute numbering are left to the admin's manual search.
 
 ## Coding standards
 The rules for the code:
-- Simplest code that does the job: no unrequested features or options, and no abstraction with a single use. The site module interface stays because you asked for it.
+- Simplest code that does the job: no unrequested features or options, and no abstraction with a single use. The interface for sites is there so that others can be added.
 - One typed request status (such as searching, waiting for approval, downloading, ready) drives the UI, alerts and retries, instead of scattered flags.
 - The container owns all rules; the plugin only shows and forwards. Both share the same typed request and response models.
 - Files stay well under 1,000 lines, and related database changes are saved together or not at all.
 - Unclear points are asked, not guessed, and edits touch only what the task needs.
-- Each build step ends with its check passing and a strict review against these rules.
+- A change is done when its tests pass and it was reviewed against these rules.
 
-## Build order
-1. **nCore check (done):** samples were collected with the session you exported and cleaned of private data. They and the session stay out of git; committed tests use made-up pages.
-2. **Core:** nCore module, matching and profiles, tested against those saved pages. *Check: known movies get the release you would pick.*
-3. **Download and import:** qBittorrent by API key, ETA, symlinks, and a startup check that symlinks work. *Check: one real movie reaches the library and keeps seeding.*
-4. **Plugin:** search results, request button with spinner, "My requests", limits. *Check: the full flow works in a browser and the phone app.*
-5. **Admin panel:** manual search, approvals, profiles, users, 2FA entry, Discord, managing existing movies. *Check: a request with no match is alerted once and finished by manual search.*
-6. **Demo on this machine:** Jellyfin with the same web plugins, qBittorrent and Hopparr, in the browser only, with the real nCore.
-7. **Trial beside Radarr**, then switch Radarr off. *Check: you are happy with its picks.*
-8. **Series**, then a trial beside Sonarr. After that Sonarr, Prowlarr, Seerr and Jellyfin Enhanced go.
-   - TVDB data and release names. *Check: about 100 real nCore names and 10 series are read correctly.*
-   - Partial packs. nCore allows them, seeding included.
-   - Finished seasons. *Check: a season reaches Jellyfin end to end, then a second one from the same pack.*
-   - Airing seasons. *Check: a simulated season runs from the first episode to the pack.*
-   - Pages and admin panel, then the demo.
-- Until step 8, series requests stay in Seerr. I'd turn off Jellyfin Enhanced's search results at step 7 so movies don't appear twice.
+## How it is tested
+- **Unit tests** cover the container's rules, with invented site pages, movies and series. No page of nCore is in the repo.
+- **End to end:** real Jellyfin and qBittorrent with an invented site, from the request to the library: movies, packs with several seasons, a season that airs and is then replaced by its pack, reports and deletions.
+- **Pages:** the plugin runs in a real Jellyfin against a stand-in for the container, in Chromium, on a desktop and a phone screen, in both languages.
+- **Demo:** a local copy of a real setup with other web plugins and the real nCore.
+
+## What is left
+- **Not tried yet:** the phone and desktop apps, Firefox and Safari, Docker with Traefik, a large existing library, and "Reconnect to seeds faster" with real nCore torrents.
+- **Trial beside Radarr and Sonarr**, and then switch them off, together with Prowlarr, Seerr and the search of Jellyfin Enhanced.
+- **Not there:** specials, automatic downloads of daily shows and anime, automatic upgrades, sites other than nCore, and an image for ARM machines.
+- **Known limits:** after a movie is deleted, its old request still says "Ready". When an old movie's file is not named like its folder, Jellyfin may show a second version as a movie of its own.
 
 ## Risks
 - nCore has no official API, so a site redesign can break the module; Hopparr then alerts you instead of reporting "not found". nCore's general rules don't mention automated access; they do forbid sharing the passkey or `.torrent` files, so Hopparr never sends either anywhere except your own qBittorrent.
 - RAR-packed releases can't be linked. None of the samples checked so far were packed; if one is, Hopparr reports it instead of importing it.
 - A major Jellyfin upgrade can break the plugin, but not running downloads.
+- The library only links to the downloads. If qBittorrent deletes a torrent's files, the video is gone.
 
 ## Sources
 - [nCore definition in Prowlarr](https://github.com/Prowlarr/Indexers/blob/master/definitions/v11/ncore.yml), [ncoreparser](https://github.com/radaron/ncoreparser), [captcha warning](https://github.com/darktohka/qbittorrent-plugins)
