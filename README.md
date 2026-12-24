@@ -100,6 +100,8 @@ The flag button on the page of a movie, series, season or episode reports a prob
 What has an open request is left out. A later scan doesn't report again what you ignored, and resolves what is gone. Discord gets no message about it.
 
 ## Update and back up
+The image has three kinds of tags: `1.2` is that version and never changes, `1` is the newest version 1.x, and `latest` is the newest of all. After 1.2, breaking changes only come with a new major version, such as 2.0.
+
 The container and the plugin belong together, so update both:
 
 1. Stop the container and copy its `/data` volume. A new version may change the database, and an older one cannot read it after that.
@@ -125,8 +127,10 @@ dev/demo/demo.sh start      # a local demo with the real nCore and other web plu
 `plan.md` tells how Hopparr works inside, and why.
 
 ### Publish a version
+A breaking change needs a new major version. Until then, it cannot be released.
+
 1. Change the version in `src/Hopparr.Plugin/Hopparr.Plugin.csproj`, `compose.example.yaml`, and the scripts in `dev/` that name the plugin's folder. Run the tests, commit, and tag it.
-2. Build the image for `ghcr.io/varma02/hopparr:<version>` and push it. With podman, build with `--format docker`, or the health check is lost.
+2. Build the image for `ghcr.io/varma02/hopparr:<version>` and push it, also with the tags `<major version>` and `latest`. With podman, build with `--format docker`, or the health check is lost.
 3. Run `./build-plugin.sh`. Zip the files in the new folder in `artifacts/`, without the folder itself.
 4. On the branch `plugin`, add the zip, and put the version first in `manifest.json`: its `checksum` is the zip's MD5, and `targetAbi` the oldest Jellyfin it works with. Jellyfin offers the update as soon as the branch is pushed.
 
