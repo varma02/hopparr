@@ -18,7 +18,7 @@ public sealed class AiringSeasonTests : SeasonScenario
         AddEpisode("e1", 3, 1);
         AddPack("fake", 3, 3); // No pack is believed before the finale.
         var request = await RequestAsync(3);
-        Assert.Equal(["e1"], request.Downloads.Select(d => d.TorrentId));
+        Assert.Equal(["e1"], request.Downloads.Select(d => d.Key));
         Complete("e1");
         await PassAsync();
         Assert.Equal((RequestStatus.Airing, SecondAirsAt), (Find(request).Status, (await ViewAsync(request)).NextAirsAt));
@@ -149,7 +149,7 @@ public sealed class AiringSeasonTests : SeasonScenario
 
         AddEpisode("e2", 3, 2);
         await PassUntilAsync(SecondAirsAt, TimeSpan.FromHours(6));
-        Assert.Equal(["e2"], Find(request).Downloads.Select(d => d.TorrentId));
+        Assert.Equal(["e2"], Find(request).Downloads.Select(d => d.Key));
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class AiringSeasonTests : SeasonScenario
         Assert.Equal(expected, Find(request).Status);
         await PassUntilAsync(new(2026, 2, 11, 2, 0, 0, TimeSpan.Zero), TimeSpan.FromHours(6));
 
-        Assert.Equal(["e4"], Store.GetActive().Single().Downloads.Where(d => d.IsDownloading).Select(d => d.TorrentId));
+        Assert.Equal(["e4"], Store.GetActive().Single().Downloads.Where(d => d.IsDownloading).Select(d => d.Key));
         Assert.Equal(4, Server.Services.Torrents.Count);
     }
 

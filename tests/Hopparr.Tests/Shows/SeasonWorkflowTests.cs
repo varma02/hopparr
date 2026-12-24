@@ -16,7 +16,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         AddEpisode("one", 1, 1);
 
         var request = await RequestAsync(1);
-        Assert.Equal((RequestStatus.Downloading, "pack"), (request.Status, Assert.Single(request.Downloads).TorrentId));
+        Assert.Equal((RequestStatus.Downloading, "pack"), (request.Status, Assert.Single(request.Downloads).Key));
         Assert.Contains("name=stopped\r\n\r\ntrue", Assert.Single(Server.Services.AddedTorrents));
         Assert.Contains("sequentialDownload", Server.Services.AddedTorrents[0]);
         Assert.Equal(("downloading", 4), (Torrent("pack").State, Wanted("pack").Length));
@@ -60,7 +60,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         for (var episode = 1; episode <= 3; episode++) AddEpisode($"e{episode}", 1, episode);
 
         var request = await RequestAsync(1);
-        Assert.Equal(["e1", "e2", "e3"], request.Downloads.Select(d => d.TorrentId));
+        Assert.Equal(["e1", "e2", "e3"], request.Downloads.Select(d => d.Key));
         foreach (var id in new[] { "e1", "e2", "e3" }) Complete(id);
         await PassAsync();
 
@@ -102,7 +102,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         var requests = await RequestAsync([3, 1, 2, 1]);
 
         Assert.Equal([1, 2, 3], requests.Select(r => r.Season));
-        Assert.Equal(["both", "both", "new"], requests.Select(r => Assert.Single(r.Downloads).TorrentId));
+        Assert.Equal(["both", "both", "new"], requests.Select(r => Assert.Single(r.Downloads).Key));
         Assert.Empty(Torrent("both").Unwanted);
         Assert.Equal((1, 2), (Server.Site.Searches, Server.Services.AddedTorrents.Count));
         Complete("both");
@@ -249,7 +249,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
 
         var request = await RequestAsync(1);
 
-        Assert.Equal(["e1"], request.Downloads.Select(d => d.TorrentId));
+        Assert.Equal(["e1"], request.Downloads.Select(d => d.Key));
         Assert.Equal(["wrong"], request.RejectedTorrents);
         Assert.False(HasTorrent("wrong"));
         await PassUntilAsync(Server.Clock.GetUtcNow().AddDays(1), TimeSpan.FromHours(1));
@@ -264,7 +264,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
 
         var request = await RequestAsync(1);
 
-        Assert.Equal([("two", "1,2"), ("e3", "3")], request.Downloads.Select(d => (d.TorrentId!, string.Join(',', d.Episodes))));
+        Assert.Equal([("two", "1,2"), ("e3", "3")], request.Downloads.Select(d => (d.Key, string.Join(',', d.Episodes))));
     }
 
     [Theory]
@@ -397,7 +397,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         // The torrent was added, but Hopparr stopped before it had chosen the files and saved that.
         Store.TrySave(Find(request) with
         {
-            Downloads = [Find(request).Downloads[0] with { Hash = null, IsStarted = false }], NextStepAt = Server.Clock.GetUtcNow(),
+            Downloads = [Find(request).Downloads[0] with { Hash = null, Stage = DownloadStage.Queued }], NextStepAt = Server.Clock.GetUtcNow(),
         });
         Torrent("both").Priorities.Clear();
         Torrent("both").State = "stoppedDL";

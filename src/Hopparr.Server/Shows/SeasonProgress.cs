@@ -52,7 +52,7 @@ public sealed class SeasonProgress
     /// <summary>Nothing is left to request.</summary>
     public bool IsComplete => IsOver && Aired.All(e => InLibrary.Contains(e.Number));
 
-    private IEnumerable<SeasonTorrent> Downloads => (request?.Downloads ?? []).Where(d => !d.IsReplaced);
+    private IEnumerable<SeasonTorrent> Downloads => (request?.Downloads ?? []).Where(d => d.Stage != DownloadStage.Replaced);
 
     /// <summary>Jellyfin has not found these yet.</summary>
     private IEnumerable<LinkedEpisode> Unlisted => (request?.Links ?? []).Where(l => l is { IsComplete: true, IsListed: false });
@@ -87,7 +87,7 @@ public sealed class SeasonProgress
         {
             if (!IsOver || LastAiredAt + PackPatience <= now || Downloads.Any(d => d is { IsPack: true, IsDownloading: true })) return [];
             return (
-                from download in Downloads
+                from download in Downloads.OfType<SeasonRelease>()
                 where download is { IsPack: false, IsChosen: false, LanguageTier: not null }
                 from episode in download.Episodes
                 where download.Links.All(l => !l.Episodes.Contains(episode) || LibraryPaths.Contains(l.VideoPath))

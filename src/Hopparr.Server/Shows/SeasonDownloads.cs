@@ -43,13 +43,13 @@ public sealed class SeasonDownloads(
             var torrent = download.Hash is null ? null : known.GetValueOrDefault(download.Hash);
             try
             {
-                if (download.IsReplaced)
+                if (download.Stage == DownloadStage.Replaced)
                 {
                     if (await torrents.TryCleanUpAsync(request, download, torrent, ct)) request = request.Change(key, _ => null);
                     continue;
                 }
                 if (!download.IsDownloading) continue;
-                if (!download.IsStarted)
+                if (download.Stage == DownloadStage.Queued)
                 {
                     request = await torrents.StartAsync(request, download, ct);
                     if (request.Find(key) is not { } started) continue;
