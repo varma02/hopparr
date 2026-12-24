@@ -11,39 +11,6 @@ public static class AdminSeriesEndpoints
     /// <param name="admin">Refuses everybody else.</param>
     public static void MapAdminSeriesEndpoints(this IEndpointRouteBuilder admin)
     {
-        var requests = admin.MapGroup("/series/requests");
-
-        requests.MapGet("", async (int finished, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
-        {
-            if (finished < 0) throw new ApiException(ErrorCode.InvalidInput);
-            var (newest, hasMore) = service.GetNewest(finished);
-            return new AdminSeasonRequests(await views.ShowToAdminAsync(newest, lang, caller, ct), hasMore);
-        });
-
-        requests.MapPost("/{id:guid}/approve", async (
-            Guid id, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.ApproveAsync(id, ct), lang, caller, ct));
-
-        requests.MapPost("/{id:guid}/deny", (
-            Guid id, DenyRequest? body, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
-            views.ShowToAdminAsync(service.Deny(id, body?.Reason), lang, caller, ct));
-
-        requests.MapPost("/{id:guid}/allow", (
-            Guid id, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
-            views.ShowToAdminAsync(service.Allow(id), lang, caller, ct));
-
-        requests.MapPost("/{id:guid}/pause", async (
-            Guid id, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.SetPausedAsync(id, isPaused: true, ct), lang, caller, ct));
-
-        requests.MapPost("/{id:guid}/resume", async (
-            Guid id, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.SetPausedAsync(id, isPaused: false, ct), lang, caller, ct));
-
-        requests.MapPost("/{id:guid}/stop", async (
-            Guid id, StopDownload body, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.StopAsync(id, body.DeleteFiles), lang, caller, ct));
-
         admin.MapGet("/series", async (string q, Language lang, SeasonService service, SeasonViews views, CancellationToken ct) =>
             string.IsNullOrWhiteSpace(q)
                 ? throw new ApiException(ErrorCode.InvalidInput)
@@ -51,7 +18,7 @@ public static class AdminSeriesEndpoints
 
         admin.MapGet("/series/{tvdbId:int}/releases", async (
             int tvdbId, int season, string? q, SeasonService service, ITorrentSite site, CancellationToken ct) =>
-            (await service.SearchReleasesAsync(tvdbId, season, string.IsNullOrWhiteSpace(q) ? null : q, ct)).Select(found => Show(found, site)));
+            (await service.SearchReleasesAsync(tvdbId, season, string.IsNullOrWhiteSpace(q) ? null : q, ct)).Select(found => ReleaseViews.Show(found, site)));
 
         admin.MapPost("/series/{tvdbId:int}/download", async (
             int tvdbId, DownloadSeriesRelease body, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
@@ -75,17 +42,5 @@ public static class AdminSeriesEndpoints
 
         library.MapPost("/{itemId:guid}/deletion", (Guid itemId, DeleteEpisodeFiles body, SeriesLibrary series, CancellationToken ct) =>
             series.DeleteAsync(itemId, body, ct));
-    }
-
-    private static SeriesReleaseView Show(FoundSeriesRelease found, ITorrentSite site)
-    {
-        var (candidate, inLibrary, isDownloading) = found;
-        return new SeriesReleaseView(
-            AdminEndpoints.Show(candidate.Release, isDownloading, site),
-            candidate.Coverage?.FirstSeason,
-            candidate.Coverage?.LastSeason,
-            candidate.Coverage?.Episodes ?? [],
-            candidate.BytesPerEpisode,
-            inLibrary);
     }
 }

@@ -15,7 +15,7 @@ namespace Hopparr.Server.Requests;
 /// is the only way a request moves on, so after a restart it continues with the step it was at.
 /// </summary>
 public sealed class RequestWorkflow(
-    RequestStore requests,
+    MovieStore requests,
     SettingsStore settings,
     ReleaseSearch search,
     SiteMonitor site,

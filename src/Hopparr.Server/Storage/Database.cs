@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace Hopparr.Server.Storage;
@@ -228,6 +229,16 @@ public static class SqliteExtensions
             rows.Add(read(reader));
         return rows;
     }
+
+    public static string? Text(this SqliteDataReader row, string column) => row[column] as string;
+
+    public static T? Name<T>(this SqliteDataReader row, string column) where T : struct, Enum =>
+        row.Text(column) is { } name ? Enum.Parse<T>(name) : null;
+
+    public static T Json<T>(this SqliteDataReader row, string column) => JsonSerializer.Deserialize<T>(row.Text(column)!)!;
+
+    public static DateTimeOffset? Time(this SqliteDataReader row, string column) =>
+        row[column] is long milliseconds ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds) : null;
 
     private static SqliteCommand Command(SqliteConnection connection, string sql, (string Name, object? Value)[] parameters)
     {

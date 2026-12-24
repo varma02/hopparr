@@ -3,7 +3,6 @@ using Hopparr.Server.Alerts;
 using Hopparr.Server.Downloads;
 using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
-using Hopparr.Server.Releases;
 using Hopparr.Server.Requests;
 using Hopparr.Server.Sites;
 using Hopparr.Server.Storage;
@@ -21,37 +20,6 @@ public static class AdminEndpoints
                 ? await next(context)
                 : Results.StatusCode(StatusCodes.Status403Forbidden));
 
-        admin.MapGet("/requests", async (int finished, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-        {
-            if (finished < 0) throw new ApiException(ErrorCode.InvalidInput);
-            var (requests, hasMore) = service.GetNewest(finished);
-            return new AdminRequests(await views.ShowToAdminAsync(requests, lang, caller, ct), hasMore);
-        });
-
-        admin.MapPost("/requests/{id:guid}/approve", async (
-            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.ApproveAsync(id, ct), lang, caller, ct));
-
-        admin.MapPost("/requests/{id:guid}/deny", (
-            Guid id, DenyRequest? body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-            views.ShowToAdminAsync(service.Deny(id, body?.Reason), lang, caller, ct));
-
-        admin.MapPost("/requests/{id:guid}/allow", (
-            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-            views.ShowToAdminAsync(service.Allow(id), lang, caller, ct));
-
-        admin.MapPost("/requests/{id:guid}/pause", async (
-            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.SetPausedAsync(id, isPaused: true, ct), lang, caller, ct));
-
-        admin.MapPost("/requests/{id:guid}/resume", async (
-            Guid id, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.SetPausedAsync(id, isPaused: false, ct), lang, caller, ct));
-
-        admin.MapPost("/requests/{id:guid}/stop", async (
-            Guid id, StopDownload body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-            await views.ShowToAdminAsync(await service.StopAsync(id, body.DeleteFiles), lang, caller, ct));
-
         admin.MapGet("/reports", (int closed, ReportStore reports) =>
             closed < 0 ? throw new ApiException(ErrorCode.InvalidInput) : reports.GetNewest(closed));
 
@@ -68,7 +36,7 @@ public static class AdminEndpoints
         admin.MapGet("/movies/{tmdbId:int}/releases", async (
             int tmdbId, string? q, RequestService service, ITorrentSite site, CancellationToken ct) =>
             (await service.SearchReleasesAsync(tmdbId, string.IsNullOrWhiteSpace(q) ? null : q, ct))
-                .Select(found => new MovieReleaseView(Show(found.Candidate, found.IsDownloading, site), found.Copy)));
+                .Select(found => ReleaseViews.Show(found, site)));
 
         admin.MapPost("/movies/{tmdbId:int}/download", async (
             int tmdbId, DownloadRelease body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
@@ -145,6 +113,7 @@ public static class AdminEndpoints
             Guid itemId, Guid versionId, DeleteLibraryFile body, LibraryService library, CancellationToken ct) =>
             library.DeleteAsync(itemId, versionId, body, ct));
 
+        admin.MapAdminRequestEndpoints();
         admin.MapAdminSeriesEndpoints();
     }
 
@@ -154,20 +123,6 @@ public static class AdminEndpoints
         var report = reports.Find(id) ?? throw new ApiException(ErrorCode.ReportNotFound);
         return isClosed ? report : throw new ApiException(ErrorCode.WrongStatus);
     }
-
-    public static ReleaseView Show(Candidate candidate, bool isDownloading, ITorrentSite site) => new(
-        candidate.Torrent.Id,
-        candidate.Torrent.Name,
-        candidate.Quality,
-        candidate.AudioLanguages,
-        candidate.SubtitleLanguages,
-        candidate.Torrent.SizeBytes,
-        candidate.Torrent.Seeders,
-        candidate.Rejections,
-        site.DetailsUrl(candidate.Torrent.Id),
-        candidate.Torrent.UploadedAt,
-        candidate.IsAudioGuessed,
-        isDownloading);
 
     /// <summary>Only Discord itself, so that a typo is noticed and nobody can point Hopparr at another host.</summary>
     private static Uri ParseWebhook(string text) =>

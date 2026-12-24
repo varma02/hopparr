@@ -31,7 +31,7 @@ public sealed class DatabaseTests : IDisposable
             Insert(connection, ready, 100, "Ready", null, replaces: null);
         });
 
-        var store = new RequestStore(new Database(file), alertText: null!);
+        var store = new MovieStore(new Database(file), alertText: null!);
 
         var request = store.Find(failed)!;
         Assert.Equal((RequestStatus.Failed, FailureReason.ImportFailed, ImportFailure.FileSystem), (request.Status, request.Failure, request.ImportFailure));
@@ -69,7 +69,7 @@ public sealed class DatabaseTests : IDisposable
         var (user, now) = (new Requester(Guid.NewGuid(), "Béla"), DateTimeOffset.UnixEpoch.AddDays(1));
         var kept = new Server.Requests.MovieRequest(Guid.NewGuid(), movie, [user], now, RequestStatus.Searching, null);
         var limit = new UserLimit(user.UserId, UserLimitMode.Custom, new RequestLimit(2, 7));
-        new RequestStore(new Database(file), alertText: null!).CreateOrJoin(kept, limit: null);
+        new MovieStore(new Database(file), alertText: null!).CreateOrJoin(kept, limit: null);
         using (var connection = new SqliteConnection($"Data Source={file}"))
         {
             connection.Open();
@@ -86,13 +86,13 @@ public sealed class DatabaseTests : IDisposable
 
         var database = new Database(file);
 
-        Assert.Equal((movie, now), (new RequestStore(database, alertText: null!).Find(kept.Id)!.Movie, kept.CreatedAt));
+        Assert.Equal((movie, now), (new MovieStore(database, alertText: null!).Find(kept.Id)!.Movie, kept.CreatedAt));
         var limits = new SettingsStore(database).GetLimits();
         Assert.Equal([limit], limits.Movies.Users);
         Assert.Empty(limits.Series.Users);
         var store = new SeasonStore(database, alertText: null!);
         var series = new Series(42, null, "A sorozat", "The Show", "The Show", "en", null, null);
-        var saved = Assert.Single(store.CreateOrJoin([new SeasonRequest(Guid.NewGuid(), series, 1, [user], now, RequestStatus.Searching)], limit: null));
+        var saved = Assert.Single(store.CreateOrJoin([new SeasonRequest(Guid.NewGuid(), series, 1, [user], now, RequestStatus.Searching, null)], limit: null));
         var download = new SeasonTorrent("1", "The.Show.S01", IsPack: true, [1, 2])
         {
             Hash = "abc", LanguageTier = 1, IsStarted = true, Files = [new("a.mkv", 1)],

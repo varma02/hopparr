@@ -232,10 +232,4 @@ public sealed class SeasonDownloads(
     {
         foreach (var link in request.Unfinished) await library.UnlinkAsync(link.VideoPath, link.Target);
     }
-
-    public async Task SetPausedAsync(SeasonRequest request, bool isPaused, CancellationToken ct)
-    {
-        foreach (var hash in request.Downloads.Where(d => d.IsDownloading).Select(d => d.Hash).OfType<string>().Distinct())
-            await qBittorrent.SetPausedAsync(hash, isPaused, ct);
-    }
 }

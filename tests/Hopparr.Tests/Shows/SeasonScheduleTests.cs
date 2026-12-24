@@ -94,7 +94,7 @@ public sealed class SeasonScheduleTests
         static Episode Episode(int number, int? runtime) => new(1, number, null, null, runtime, false);
     }
 
-    private static SeasonRequest Request() => new(Guid.NewGuid(), Show, 1, [], Now, RequestStatus.Searching);
+    private static SeasonRequest Request() => new(Guid.NewGuid(), Show, 1, [], Now, RequestStatus.Searching, null);
 
     private static SeriesDetails Details(params DateTimeOffset?[] airsAt) => new(
         Show, false, null, null, airsAt.Select((at, index) => new Episode(1, index + 1, null, at, 40, false)).Append(new Episode(1, 99, null, null, 40, false)).ToList());

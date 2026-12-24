@@ -33,7 +33,7 @@ public static class ServerApp
             .AddSingleton(site)
             .AddSingleton(clock)
             .AddSingleton(database)
-            .AddSingleton<RequestStore>()
+            .AddSingleton<MovieStore>()
             .AddSingleton<SeasonStore>()
             .AddSingleton<ReportStore>()
             .AddSingleton(settings)

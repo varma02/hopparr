@@ -12,24 +12,27 @@ namespace Hopparr.Server.Requests;
 /// <param name="Copy">See <see cref="ReleaseView"/>, like <paramref name="IsDownloading"/>.</param>
 public sealed record FoundRelease(Candidate Candidate, LibraryCopy? Copy, bool IsDownloading);
 
-/// <summary>What users and admins can do: search, request, approve, deny, pick a release and control its download.</summary>
+/// <summary>What users and admins can do with movies: search, request, pick a release, and what <see cref="RequestLifecycle{TRequest}"/> has.</summary>
 /// <remarks>What cannot be done is thrown as <see cref="RequestRefusedException"/> or <see cref="ApiException"/>.</remarks>
 public sealed class RequestService(
     TmdbClient tmdb,
     JellyfinClient jellyfin,
-    RequestStore requests,
+    MovieStore requests,
     SettingsStore settings,
     ReleaseSearch search,
     LibraryService library,
     QBittorrentClient qBittorrent,
     RequestWorkflow workflow,
     IHostApplicationLifetime lifetime,
-    TimeProvider clock)
+    TimeProvider clock) : RequestLifecycle<MovieRequest>(requests, settings, jellyfin, qBittorrent, lifetime, clock)
 {
-    /// <summary>How long an answer waits for the search. The search itself goes on after that.</summary>
-    private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(5);
+    private readonly MovieStore requests = requests;
 
-    private const int MaxReasonLength = 500;
+    protected override KindLimits LimitsIn(RequestLimits limits) => limits.Movies;
+
+    protected override Task RunAsync(MovieRequest request, CancellationToken ct) => workflow.RunAsync(request.Id, ct);
+
+    protected override Task StopAsync(MovieRequest request, bool deleteFiles, CancellationToken ct) => workflow.StopAsync(request.Id, deleteFiles, ct);
 
     /// <summary>Released movies that are not in the library.</summary>
     /// <param name="query">A title, or an IMDb ID or address, which finds a movie even if it is erotic.</param>
@@ -43,7 +46,7 @@ public sealed class RequestService(
     public async Task<IReadOnlyList<(MovieHit Hit, MovieDetails Details, bool IsInLibrary)>> FindMoviesAsync(
         string query, Language language, CancellationToken ct)
     {
-        var library = jellyfin.GetLibraryAsync(ct);
+        var library = Jellyfin.GetLibraryAsync(ct);
         var found = await AskTmdbAsync(query, language, ct);
         var known = await library;
         return found
@@ -66,15 +69,10 @@ public sealed class RequestService(
     public async Task<MovieDetails> GetMovieAsync(int tmdbId, CancellationToken ct) =>
         await tmdb.GetMovieAsync(tmdbId, ct) ?? throw new ApiException(ErrorCode.MovieNotFound);
 
-    /// <summary>What admins see: see <see cref="AdminRequests"/>.</summary>
-    public (IReadOnlyList<MovieRequest> Requests, bool HasMore) GetNewest(int finished) => requests.GetNewest(
-        settings.Get().DenialDays is { } days ? clock.GetUtcNow().AddDays(-days) : DateTimeOffset.UnixEpoch, finished);
-
     /// <summary>For each of these movies the request that a new one would join, or the denied one that forbids a new one.</summary>
     public IReadOnlyList<MovieRequest> GetCurrent(IReadOnlySet<int> tmdbIds)
     {
-        var now = clock.GetUtcNow();
-        var denialDays = settings.Get().DenialDays;
+        var (now, denialDays) = (Now, DenialDays);
         return requests.GetLatest()
             .Where(r => tmdbIds.Contains(r.Movie.TmdbId) && (r.IsActive || r.BlockAt(now, denialDays) is not null))
             .ToList();
@@ -83,65 +81,15 @@ public sealed class RequestService(
     /// <summary>Joins the movie's active request if there is one.</summary>
     public async Task<MovieRequest> CreateAsync(int tmdbId, Caller caller, CancellationToken ct)
     {
-        var answerTime = Task.Delay(AnswerWithin, clock, ct);
+        var answerTime = AnswerTime(ct);
         var limit = LimitFor(caller);
         var details = await GetMovieAsync(tmdbId, ct);
         if (!details.IsReleased(Today)) throw new RequestRefusedException(RefusalReason.NotReleased);
-        if ((await jellyfin.GetLibraryAsync(ct)).Contains(details.Movie)) throw new RequestRefusedException(RefusalReason.AlreadyInLibrary);
+        if ((await Jellyfin.GetLibraryAsync(ct)).Contains(details.Movie)) throw new RequestRefusedException(RefusalReason.AlreadyInLibrary);
         if (GetCurrent(new HashSet<int> { tmdbId }) is [{ IsActive: false }]) throw new RequestRefusedException(RefusalReason.Denied);
 
         var request = requests.CreateOrJoin(await NewRequestAsync(details.Movie, caller, ct), limit);
-        return await StartAsync(request.Id, answerTime);
-    }
-
-    public async Task<MovieRequest> ApproveAsync(Guid id, CancellationToken ct)
-    {
-        var request = Get(id);
-        if (request.Status is not (RequestStatus.WaitingForApproval or RequestStatus.Stopped or RequestStatus.Failed))
-            throw new ApiException(ErrorCode.WrongStatus);
-        Save(request.Start(clock.GetUtcNow()));
-        return await StartAsync(id, Task.Delay(AnswerWithin, clock, ct));
-    }
-
-    /// <param name="reason">For the requesters; may be empty.</param>
-    public MovieRequest Deny(Guid id, string? reason)
-    {
-        if (reason?.Length > MaxReasonLength) throw new ApiException(ErrorCode.InvalidInput);
-        var request = Get(id);
-        if (request.Status is not (RequestStatus.WaitingForApproval or RequestStatus.NotFound or RequestStatus.Stopped or RequestStatus.Failed))
-            throw new ApiException(ErrorCode.WrongStatus);
-        Save(request with
-        {
-            Status = RequestStatus.Denied, NextStepAt = null, Failure = null, ImportFailure = null, FailureDetail = null,
-            DenialReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
-            DeniedAt = request.IsExtra ? null : clock.GetUtcNow(), // The movie itself was not denied.
-        });
-        return Get(id);
-    }
-
-    /// <summary>Lets the movie be requested again, although this request was denied.</summary>
-    public MovieRequest Allow(Guid id)
-    {
-        var request = Get(id);
-        if (request.Status != RequestStatus.Denied) throw new ApiException(ErrorCode.WrongStatus);
-        Save(request with { DeniedAt = null });
-        return Get(id);
-    }
-
-    public async Task<MovieRequest> SetPausedAsync(Guid id, bool isPaused, CancellationToken ct)
-    {
-        var request = Get(id);
-        if (request is not { Status: RequestStatus.Downloading, TorrentHash: { } hash }) throw new ApiException(ErrorCode.WrongStatus);
-        await qBittorrent.SetPausedAsync(hash, isPaused, ct);
-        return request;
-    }
-
-    /// <summary>Ends a download, even if the admin does not wait for the answer.</summary>
-    /// <param name="deleteFiles">See <see cref="StopDownload"/>.</param>
-    public async Task<MovieRequest> StopAsync(Guid id, bool deleteFiles)
-    {
-        await workflow.StopAsync(Get(id).Id, deleteFiles, lifetime.ApplicationStopping);
-        return Get(id);
+        return (await StartAsync([request], answerTime))[0];
     }
 
     /// <summary>The admin's own search. It also works for movies that are not released, not requested or in the library.</summary>
@@ -171,75 +119,43 @@ public sealed class RequestService(
 
     /// <summary>Downloads a release that the admin picked, whether or not the profile accepts it.</summary>
     public Task<MovieRequest> DownloadAsync(int tmdbId, DownloadRelease release, Caller admin, CancellationToken ct) =>
-        AssignAsync(tmdbId, request => request.Download(release.TorrentId, release.Name, clock.GetUtcNow()), admin, ct);
+        AssignAsync(tmdbId, request => request.Download(release.TorrentId, release.Name, Now), admin, ct);
 
     /// <summary>The videos of any torrent in qBittorrent, largest first.</summary>
     public async Task<IEnumerable<TorrentFile>> GetVideosAsync(string hash, CancellationToken ct) =>
-        TorrentContent.VideosIn(await qBittorrent.GetFilesAsync(await GetTorrentAsync(hash, ct), ct));
+        TorrentContent.VideosIn(await QBittorrent.GetFilesAsync(await GetTorrentAsync(hash, ct), ct));
 
     /// <summary>Brings a file into the library as this movie, once its torrent is complete.</summary>
     public async Task<MovieRequest> ImportAsync(int tmdbId, ImportVideo video, Caller admin, CancellationToken ct)
     {
         var torrent = await GetTorrentAsync(video.Hash, ct);
-        if (TorrentContent.VideosIn(await qBittorrent.GetFilesAsync(torrent, ct)).All(f => f.Name != video.Path))
+        if (TorrentContent.VideosIn(await QBittorrent.GetFilesAsync(torrent, ct)).All(f => f.Name != video.Path))
             throw new ApiException(ErrorCode.InvalidInput);
 
         var download = requests.GetActive().FirstOrDefault(r =>
             r.Movie.TmdbId == tmdbId && r.Status == RequestStatus.Downloading && r.TorrentHash == torrent.Hash);
         if (download is null)
-            return await AssignAsync(tmdbId, request => request.Import(torrent, video.Path, clock.GetUtcNow()), admin, ct);
+            return await AssignAsync(tmdbId, request => request.Import(torrent, video.Path, Now), admin, ct);
 
-        await workflow.ChooseFileAsync(download.Id, torrent, video.Path, lifetime.ApplicationStopping);
-        return await StartAsync(download.Id, Task.Delay(AnswerWithin, clock, ct));
+        await workflow.ChooseFileAsync(download.Id, torrent, video.Path, Stopping);
+        return await StartAsync(download, ct);
     }
-
-    private async Task<TorrentStatus> GetTorrentAsync(string hash, CancellationToken ct) =>
-        (await qBittorrent.GetAllAsync(ct)).SingleOrDefault(t => t.Hash == hash) ?? throw new ApiException(ErrorCode.InvalidInput);
 
     /// <param name="pick">Gives a new request its download. They are saved together, so that no search can start for it.</param>
     private async Task<MovieRequest> AssignAsync(int tmdbId, Func<MovieRequest, MovieRequest> pick, Caller admin, CancellationToken ct)
     {
         var movie = (await GetMovieAsync(tmdbId, ct)).Movie;
-        var isInLibrary = (await jellyfin.GetLibraryAsync(ct)).Contains(movie);
+        var isInLibrary = (await Jellyfin.GetLibraryAsync(ct)).Contains(movie);
         var request = requests.Assign(pick(await NewRequestAsync(movie, admin, ct)), isInLibrary);
-        return await StartAsync(request.Id, Task.Delay(AnswerWithin, clock, ct));
+        return await StartAsync(request, ct);
     }
 
-    private DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
-
-    private MovieRequest Get(Guid id) => requests.Find(id) ?? throw new ApiException(ErrorCode.RequestNotFound);
-
-    private void Save(MovieRequest request)
-    {
-        if (!requests.TrySave(request)) throw new ApiException(ErrorCode.WrongStatus);
-    }
+    private DateOnly Today => DateOnly.FromDateTime(Now.UtcDateTime);
 
     private async Task<MovieRequest> NewRequestAsync(Movie movie, Caller caller, CancellationToken ct)
     {
-        var userName = await jellyfin.GetUserNameAsync(caller.UserId, ct);
-        var now = clock.GetUtcNow();
-        return new MovieRequest(Guid.NewGuid(), movie, [new Requester(caller.UserId, userName)], now, RequestStatus.Searching, now);
-    }
-
-    /// <returns>Null when the user may request any number of movies.</returns>
-    private RequestLimit? LimitFor(Caller caller)
-    {
-        if (caller.IsAdmin) return null;
-        var limits = settings.GetLimits().Movies;
-        var own = limits.Users.SingleOrDefault(l => l.UserId == caller.UserId);
-        return own?.Mode switch
-        {
-            UserLimitMode.Blocked => throw new RequestRefusedException(RefusalReason.UserBlocked),
-            UserLimitMode.Unlimited => null,
-            UserLimitMode.Custom => own.Limit,
-            _ => limits.Global,
-        };
-    }
-
-    /// <summary>Starts the request's work in the background and returns what it reached by the time of the answer.</summary>
-    private async Task<MovieRequest> StartAsync(Guid id, Task answerTime)
-    {
-        await Task.WhenAny(workflow.RunAsync(id, lifetime.ApplicationStopping), answerTime);
-        return Get(id);
+        var requester = await RequesterAsync(caller, ct);
+        var now = Now;
+        return new MovieRequest(Guid.NewGuid(), movie, [requester], now, RequestStatus.Searching, now);
     }
 }

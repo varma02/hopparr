@@ -1,24 +1,19 @@
+using Hopparr.Server.Requests;
+
 namespace Hopparr.Server.Shows;
 
 /// <summary>A request for one season and how far it got. <see cref="SeasonWorkflow"/> moves it on.</summary>
 /// <remarks>What has aired and what the library has is asked when it is needed, not stored here.</remarks>
+/// <param name="NextStepAt">When to look at the downloads and the air dates again. One that is Ready can still wait for the season pack.</param>
 public sealed record SeasonRequest(
-    Guid Id, Series Series, int Season, IReadOnlyList<Requester> Requesters, DateTimeOffset CreatedAt, RequestStatus Status)
+    Guid Id, Series Series, int Season, IReadOnlyList<Requester> Requesters, DateTimeOffset CreatedAt, RequestStatus Status, DateTimeOffset? NextStepAt)
+    : Request(Id, Requesters, CreatedAt, Status, NextStepAt)
 {
-    /// <summary>Counts the saves, so that two parties cannot overwrite each other's changes.</summary>
-    public int Version { get; init; }
-
-    /// <summary>When to look at the downloads and the air dates again. Null while nothing happens by itself.</summary>
-    public DateTimeOffset? NextStepAt { get; init; }
-
     /// <summary>When to search the site again. Null when there is nothing to search for.</summary>
     public DateTimeOffset? NextSearchAt { get; init; }
 
     /// <summary>When the last search ended; null before the first one.</summary>
     public DateTimeOffset? SearchedAt { get; init; }
-
-    /// <summary>Steps in a row that something went wrong in.</summary>
-    public int Problems { get; init; }
 
     /// <summary>Also those that are complete: their torrents hold what the library links to.</summary>
     public IReadOnlyList<SeasonTorrent> Downloads { get; init; } = [];
@@ -29,29 +24,11 @@ public sealed record SeasonRequest(
     /// <summary>The missing episodes that Discord was told about.</summary>
     public IReadOnlyList<int> AlertedEpisodes { get; init; } = [];
 
-    /// <summary>When Jellyfin was asked to scan its series library, after the latest link was made.</summary>
-    public DateTimeOffset? LibraryScanAt { get; init; }
-
-    /// <summary>When Jellyfin was asked to scan everything, because the first scan did not find an episode.</summary>
-    public DateTimeOffset? FullScanAt { get; init; }
-
-    public FailureReason? Failure { get; init; }
-    public ImportFailure? ImportFailure { get; init; }
-    public string? FailureDetail { get; init; }
-
-    /// <summary>What the admin wrote for the requesters when denying it.</summary>
-    public string? DenialReason { get; init; }
-
-    /// <summary>Null when the denial does not keep anyone from requesting the season again.</summary>
-    public DateTimeOffset? DeniedAt { get; init; }
-
-    /// <summary>A season has one such request at most. One that is Ready can still wait for the season pack.</summary>
-    public bool IsActive => Status is not (RequestStatus.Ready or RequestStatus.Denied);
-
     /// <summary>Nothing happens before an admin does something.</summary>
     public bool IsHalted => Status is RequestStatus.WaitingForApproval or RequestStatus.Failed or RequestStatus.Stopped or RequestStatus.Denied;
 
-    public bool IsRequestedBy(Guid userId) => Requesters.Any(r => r.UserId == userId);
+    public override IReadOnlyList<string> RunningTorrents =>
+        IsHalted ? [] : Downloads.Where(d => d.IsDownloading).Select(d => d.Hash).OfType<string>().Distinct().ToList();
 
     public IEnumerable<LinkedEpisode> Links => Downloads.SelectMany(d => d.Links);
 
@@ -61,22 +38,15 @@ public sealed record SeasonRequest(
     /// <summary>The links that must not stay when the download ends before the episode is complete.</summary>
     public IEnumerable<LinkedEpisode> Unfinished => Links.Where(l => !l.IsComplete);
 
-    /// <summary>See <see cref="Requests.MovieRequest.BlockAt"/>.</summary>
-    public RequestBlock? BlockAt(DateTimeOffset now, int? days)
-    {
-        if (Status != RequestStatus.Denied || DeniedAt is not { } deniedAt) return null;
-        DateTimeOffset? until = days is null ? null : deniedAt.AddDays(days.Value);
-        return until <= now ? null : new RequestBlock(until);
-    }
-
     /// <summary>Starts over with a search for what is missing. What it has brought or is downloading stays.</summary>
-    public SeasonRequest Start(DateTimeOffset now) => new(Id, Series, Season, Requesters, CreatedAt, RequestStatus.Searching)
+    public override SeasonRequest Start(DateTimeOffset now) => new(Id, Series, Season, Requesters, CreatedAt, RequestStatus.Searching, now)
     {
         Version = Version,
-        NextStepAt = now,
         // Another request may have deselected its files in the meantime.
         Downloads = Downloads.Select(d => d.Pending.Any() ? d with { IsStarted = false } : d).ToList(),
     };
+
+    public override SeasonRequest Deny(string? reason, DateTimeOffset now) => (SeasonRequest)base.Deny(reason, now) with { NextSearchAt = null };
 
     /// <summary>Goes on with a download that an admin chose, before anything is searched.</summary>
     public SeasonRequest Choose(SeasonTorrent download, DateTimeOffset now) => (IsHalted ? Start(now) : this).With(download) with

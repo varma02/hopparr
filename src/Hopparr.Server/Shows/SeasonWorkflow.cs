@@ -51,14 +51,11 @@ public sealed class SeasonWorkflow(
         }
     }
 
-    /// <summary>Takes all steps of some requests of a series that are due now, one request after the other.</summary>
-    public async Task RunAsync(IReadOnlyList<SeasonRequest> requests, CancellationToken ct)
+    /// <summary>Takes all steps of one request that are due now, once nobody else works on the series.</summary>
+    public async Task RunAsync(SeasonRequest request, CancellationToken ct)
     {
-        foreach (var request in requests)
-        {
-            using var gate = await gates.EnterAsync(request.Series.TvdbId, ct);
-            await RunAsync(request.Id, searches: true, ct);
-        }
+        using var gate = await gates.EnterAsync(request.Series.TvdbId, ct);
+        await RunAsync(request.Id, searches: true, ct);
     }
 
     private async Task RunAsync(Guid id, bool searches, CancellationToken ct)

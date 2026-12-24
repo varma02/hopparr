@@ -3,22 +3,15 @@ using Hopparr.Server.Movies;
 
 namespace Hopparr.Server.Requests;
 
-/// <summary>One request and how far it got. <see cref="RequestWorkflow"/> moves it from status to status.</summary>
-/// <param name="NextStepAt">Null while nothing happens by itself: waiting for an admin, or finished.</param>
+/// <summary>A request for a movie and how far it got. <see cref="RequestWorkflow"/> moves it from status to status.</summary>
 public sealed record MovieRequest(
     Guid Id,
     Movie Movie,
     IReadOnlyList<Requester> Requesters,
     DateTimeOffset CreatedAt,
     RequestStatus Status,
-    DateTimeOffset? NextStepAt)
+    DateTimeOffset? NextStepAt) : Request(Id, Requesters, CreatedAt, Status, NextStepAt)
 {
-    /// <summary>Counts the saves, so that two parties cannot overwrite each other's changes.</summary>
-    public int Version { get; init; }
-
-    /// <summary>Failed attempts at the current step.</summary>
-    public int Problems { get; init; }
-
     /// <summary>Another version of a movie that is in the library or downloading already. Nobody can join it.</summary>
     public bool IsExtra { get; init; }
 
@@ -38,44 +31,19 @@ public sealed record MovieRequest(
     /// <summary>The movie's video in the library, a link; set before the download is complete when it can be watched by then.</summary>
     public string? VideoPath { get; init; }
 
-    /// <summary>When Jellyfin was asked to scan its movie library, after the video was linked.</summary>
-    public DateTimeOffset? LibraryScanAt { get; init; }
-
-    /// <summary>When Jellyfin was asked to scan everything, because the first scan did not find the movie.</summary>
-    public DateTimeOffset? FullScanAt { get; init; }
-
     /// <summary>Jellyfin has the video, although it is still downloading.</summary>
     public bool IsWatchable { get; init; }
 
-    public FailureReason? Failure { get; init; }
-    public ImportFailure? ImportFailure { get; init; }
-    public string? FailureDetail { get; init; }
-
-    /// <summary>What the admin wrote for the requesters when denying it.</summary>
-    public string? DenialReason { get; init; }
-
-    /// <summary>Null when the denial does not keep anyone from requesting the movie again.</summary>
-    public DateTimeOffset? DeniedAt { get; init; }
-
-    /// <summary>Whether it can still bring the movie into the library. A movie has one such request at most, besides extras.</summary>
-    public bool IsActive => Status is not (RequestStatus.Ready or RequestStatus.Denied);
-
     public bool IsRunning => Status is RequestStatus.Downloading or RequestStatus.Importing;
 
-    public bool IsRequestedBy(Guid userId) => Requesters.Any(r => r.UserId == userId);
+    public override IReadOnlyList<string> RunningTorrents => this is { Status: RequestStatus.Downloading, TorrentHash: { } hash } ? [hash] : [];
 
-    /// <summary>Whether this denied request keeps its movie from being requested now, and until when.</summary>
-    /// <param name="days">See <see cref="ServerSettings.DenialDays"/>.</param>
-    public RequestBlock? BlockAt(DateTimeOffset now, int? days)
-    {
-        if (Status != RequestStatus.Denied || DeniedAt is not { } deniedAt) return null;
-        DateTimeOffset? until = days is null ? null : deniedAt.AddDays(days.Value);
-        return until <= now ? null : new RequestBlock(until);
-    }
-
-    /// <summary>Starts over with a search, whatever happened before.</summary>
-    public MovieRequest Start(DateTimeOffset now) =>
+    public override MovieRequest Start(DateTimeOffset now) =>
         new(Id, Movie, Requesters, CreatedAt, RequestStatus.Searching, now) { Version = Version, IsExtra = IsExtra };
+
+    /// <summary>For an extra, the movie itself was not denied.</summary>
+    public override MovieRequest Deny(string? reason, DateTimeOffset now) =>
+        (MovieRequest)base.Deny(reason, now) with { DeniedAt = IsExtra ? null : now };
 
     /// <summary>Starts over with this release.</summary>
     public MovieRequest Download(string torrentId, string torrentName, DateTimeOffset now) => Start(now) with

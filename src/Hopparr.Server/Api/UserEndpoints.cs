@@ -33,15 +33,15 @@ public static class UserEndpoints
             CreateRequest body, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
             await views.ShowAsync(await service.CreateAsync(body.TmdbId, caller, ct), lang, caller, ct));
 
-        api.MapGet("/requests", (Language lang, Caller caller, RequestStore requests, RequestViews views, CancellationToken ct) =>
+        api.MapGet("/requests", (Language lang, Caller caller, MovieStore requests, RequestViews views, CancellationToken ct) =>
             views.ShowAsync(requests.GetByUser(caller.UserId), lang, caller, ct));
 
-        api.MapGet("/downloads", (Language lang, Caller caller, RequestStore requests, RequestViews views, CancellationToken ct) =>
+        api.MapGet("/downloads", (Language lang, Caller caller, MovieStore requests, RequestViews views, CancellationToken ct) =>
             // Not the extras, because the movie has a complete version then.
             views.ShowAsync(requests.GetActive().Where(r => r is { IsWatchable: true, IsExtra: false }).ToList(), lang, caller, ct));
 
         api.MapGet("/requests/{id:guid}", async (
-            Guid id, Language lang, Caller caller, RequestStore requests, RequestViews views, CancellationToken ct) =>
+            Guid id, Language lang, Caller caller, MovieStore requests, RequestViews views, CancellationToken ct) =>
             await views.ShowAsync(requests.Find(id) ?? throw new ApiException(ErrorCode.RequestNotFound), lang, caller, ct));
 
         api.MapPost("/reports", async (

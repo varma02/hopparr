@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Hopparr.Server.Movies;
@@ -25,25 +26,21 @@ public sealed partial class AlertText(SettingsStore settings)
 
     public string Test => Text("test");
 
-    public string WaitingForApproval(MovieRequest request) => Text("waitingForApproval", ("movie", Movie(request)));
+    public string WaitingForApproval(Request request) => Text("waitingForApproval", ("movie", Name(request)));
 
     /// <param name="releases">How many releases of the movie the site has.</param>
     public string NotFound(MovieRequest request, int releases) =>
-        Text(releases == 0 ? "noReleases" : "noSuitableRelease", ("movie", Movie(request)), ("count", $"{releases}"));
+        Text(releases == 0 ? "noReleases" : "noSuitableRelease", ("movie", Name(request)), ("count", $"{releases}"));
 
-    public string Failed(MovieRequest request, FailureReason reason) => Text($"failed{reason}", ("movie", Movie(request)));
+    public string Failed(Request request, FailureReason reason) => request is SeasonRequest && reason == FailureReason.ImportFailed
+        ? Text("failedEpisodeImport", ("season", Name(request)))
+        : Text($"failed{reason}", ("movie", Name(request)));
 
-    public string WaitingForApproval(SeasonRequest request) => Text("waitingForApproval", ("movie", Season(request)));
-
-    public string NotFound(SeasonRequest request) => Text("seasonNotFound", ("season", Season(request)));
+    public string NotFound(SeasonRequest request) => Text("seasonNotFound", ("season", Name(request)));
 
     public string Missing(SeasonRequest request, IEnumerable<int> episodes) => Text(
         "episodesMissing",
-        ("season", Season(request)), ("episodes", string.Join(", ", episodes.Select(e => $"S{request.Season:00}E{e:00}"))));
-
-    public string Failed(SeasonRequest request, FailureReason reason) => reason == FailureReason.ImportFailed
-        ? Text("failedEpisodeImport", ("season", Season(request)))
-        : Text($"failed{reason}", ("movie", Season(request)));
+        ("season", Name(request)), ("episodes", string.Join(", ", episodes.Select(e => $"S{request.Season:00}E{e:00}"))));
 
     public string Reported(AdminReportView added)
     {
@@ -68,15 +65,15 @@ public sealed partial class AlertText(SettingsStore settings)
 
     public string Unreachable(string service) => Text("unreachable", ("service", service));
 
-    private string Movie(MovieRequest request) => Text("movie",
-        ("title", Escape(request.Movie.TitleIn(TitleLanguage))),
-        ("year", $"{request.Movie.Year}"),
-        ("names", Names(request.Requesters)));
-
-    private string Season(SeasonRequest request) => Text("season",
-        ("title", Escape(request.Series.TitleIn(TitleLanguage))),
-        ("number", $"S{request.Season:00}"),
-        ("names", Names(request.Requesters)));
+    /// <summary>What was requested, and by whom.</summary>
+    private string Name(Request request) => request switch
+    {
+        MovieRequest { Movie: var movie } => Text("movie",
+            ("title", Escape(movie.TitleIn(TitleLanguage))), ("year", $"{movie.Year}"), ("names", Names(request.Requesters))),
+        SeasonRequest { Series: var series, Season: var season } => Text("season",
+            ("title", Escape(series.TitleIn(TitleLanguage))), ("number", $"S{season:00}"), ("names", Names(request.Requesters))),
+        _ => throw new UnreachableException($"a {request.GetType()} has no name"),
+    };
 
     private Language TitleLanguage => settings.Get().AlertLanguage == "hu" ? Language.Hungarian : Language.English;
 

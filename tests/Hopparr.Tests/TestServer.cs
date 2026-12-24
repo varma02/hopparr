@@ -37,7 +37,7 @@ public sealed class TestServer : IAsyncDisposable
 
     public RequestService Requests => Get<RequestService>();
     public SeasonService Seasons => Get<SeasonService>();
-    public RequestStore Store => Get<RequestStore>();
+    public MovieStore Store => Get<MovieStore>();
     public SettingsStore Settings => Get<SettingsStore>();
     public AccountStore Accounts => Get<AccountStore>();
     public string DataFolder => data.FullName;
