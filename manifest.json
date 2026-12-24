@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "6b1f0c3e-52c4-4a0e-9d0b-7f5f3c1a8e42",
+    "name": "Hopparr",
+    "overview": "Request movies and series from Jellyfin's own search",
+    "description": "Users find movies and series that are not in the library yet in Jellyfin's search, and request them. Needs the Hopparr container and the File Transformation plugin; see https://github.com/varma02/hopparr.",
+    "owner": "varma02",
+    "category": "General",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "First release.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/varma02/hopparr/plugin/hopparr_1.0.0.0.zip",
+        "checksum": "1618f23efc05ea369214215be370688a",
+        "timestamp": "2026-12-24T07:42:20Z"
+      }
+    ]
+  }
+]
