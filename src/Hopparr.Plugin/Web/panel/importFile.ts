@@ -1,10 +1,10 @@
 import { element } from '../dom';
 import { percent } from '../texts';
+import { titleOf } from '../titles';
 import { type DownloadedVideo, type DownloadView, explain, get, post } from './api';
-import { titleOf } from './deletion';
 import { actionButton, choice, field, input } from './forms';
 import type { MovieToFind } from './navigation';
-import { size } from './releases';
+import { size } from './size';
 import { texts } from './texts';
 import { badge, button, emptyState, harmlessButton, modal, problemAlert, toast, waiting } from './ui';
 

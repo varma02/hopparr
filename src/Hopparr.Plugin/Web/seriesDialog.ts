@@ -1,12 +1,11 @@
 import { findSeriesInLibrary, getSeries, type RefusalReason, type SeasonView, type SeriesView } from './api';
 import { button, element } from './dom';
 import { link, mediaDialog } from './mediaDialog';
-import { subtitle } from './movieDialog';
 import { keepUpdated, redraw, sendSeasonRequests } from './requests';
 import { spinner } from './requestStatus';
 import { seasonState } from './seasonStatus';
-import { seasonName } from './seasonTitle';
-import { fill, language, text } from './texts';
+import { fill, text } from './texts';
+import { seasonName, subtitle } from './titles';
 
 let latest = 0;
 
@@ -15,7 +14,7 @@ export async function openSeries(tvdbId: number) {
     const [mine, address] = [++latest, location.href];
     Dashboard.showLoadingMsg();
     try {
-        const series = await getSeries(tvdbId, language());
+        const series = await getSeries(tvdbId);
         // After a second click, or once the user has moved on, it would be one dialog too many.
         if (mine === latest && address === location.href) openSeriesDialog(series);
     } catch {

@@ -1,12 +1,12 @@
 import type { RefusalReason, ReportView, RequestView, SeasonRequestView } from '../api';
-import { language } from '../texts';
+import * as http from '../http';
 import { texts } from './texts';
 
 /* Mirrors Hopparr.Contracts/AdminApi.cs and AdminSeries.cs, as the container writes it. */
 
-/** Newest first: all that are open or denied for now, and as many finished ones as were asked for. */
+/** Of movies or of seasons, newest first: all that are open or denied for now, and as many finished ones as were asked for. */
 export interface AdminRequests {
-    requests: AdminRequestView[];
+    requests: (AdminRequestView | AdminSeasonRequestView)[];
     /** Whether there are more finished ones. */
     hasMore: boolean;
 }
@@ -16,13 +16,17 @@ export type FailureReason = 'QBittorrentRefused' | 'TorrentMissing' | 'TorrentBr
 export type ImportFailure =
     'ContentMissing' | 'NoVideo' | 'SeveralVideos' | 'RarArchive' | 'DiscFolder' | 'DiscImage' | 'LinkedFolder' | 'FileSystem';
 
-export interface AdminRequestView {
-    request: RequestView;
+/** What the requests of movies and of seasons have in common. */
+interface AnyAdminRequestView {
     requesters: { userName: string }[];
-    torrentName: string | null;
     failure: FailureReason | null;
     importFailure: ImportFailure | null;
     failureDetail: string | null;
+}
+
+export interface AdminRequestView extends AnyAdminRequestView {
+    request: RequestView;
+    torrentName: string | null;
     /** Set once qBittorrent has the torrent. */
     torrentHash: string | null;
     /** Of the whole torrent. Only while downloading. */
@@ -31,20 +35,11 @@ export interface AdminRequestView {
     isExtra: boolean;
 }
 
-export interface AdminSeasonRequests {
-    requests: AdminSeasonRequestView[];
-    hasMore: boolean;
-}
-
-export interface AdminSeasonRequestView {
+export interface AdminSeasonRequestView extends AnyAdminRequestView {
     request: SeasonRequestView;
-    requesters: { userName: string }[];
     /** Episodes that have aired and are neither in the library nor downloading. */
     missing: number[];
     downloads: SeasonDownload[];
-    failure: FailureReason | null;
-    importFailure: ImportFailure | null;
-    failureDetail: string | null;
 }
 
 export interface SeasonDownload {
@@ -86,9 +81,13 @@ export interface ReleaseView {
     uploadedAt: string;
     /** The audio languages are only a guess from the name. */
     isAudioGuessed: boolean;
+    isDownloading: boolean;
+}
+
+export interface MovieReleaseView {
+    release: ReleaseView;
     /** The library's version that was downloaded from this release. */
     copy: LibraryCopy | null;
-    isDownloading: boolean;
 }
 
 export interface SeriesReleaseView {
@@ -188,12 +187,8 @@ export interface QualityProfile {
 }
 
 export interface RequestLimit {
-    movies: number;
-    days: number;
-}
-
-export interface SeasonLimit {
-    seasons: number;
+    /** Of movies or of seasons. */
+    count: number;
     days: number;
 }
 
@@ -202,7 +197,7 @@ export interface ServerSettings {
     /** Its sizes are for one episode. */
     seriesProfile: QualityProfile;
     globalLimit: RequestLimit | null;
-    globalSeriesLimit: SeasonLimit | null;
+    globalSeriesLimit: RequestLimit | null;
     retryHours: number;
     /** Of the Discord messages. */
     alertLanguage: string;
@@ -218,10 +213,24 @@ export interface ServerSettings {
 
 export type UserLimitMode = 'Global' | 'Custom' | 'Unlimited' | 'Blocked';
 
-export interface UserLimit<L extends RequestLimit | SeasonLimit> {
+export interface UserLimit {
     userId: string;
     mode: UserLimitMode;
-    limit: L | null;
+    /** Set exactly when the mode is Custom. */
+    limit: RequestLimit | null;
+}
+
+/** Everything in it has to be sent, also what is null. */
+export interface RequestLimits {
+    movies: KindLimits;
+    series: KindLimits;
+}
+
+export interface KindLimits {
+    /** Null means unlimited. */
+    global: RequestLimit | null;
+    /** Those that differ from the global limit. Sent, it changes only the users that are listed. */
+    users: UserLimit[];
 }
 
 export interface SiteView {
@@ -301,9 +310,14 @@ export interface LibraryEpisodeView {
     file: LibraryVersion;
 }
 
-export interface DeletionPreview {
-    /** Null when the library holds the data itself, and always for episodes. */
+/** Of a version of a movie. */
+export interface VersionDeletionPreview {
+    /** Null when the library holds the data itself. */
     linkTarget: string | null;
+    deletion: DeletionPreview;
+}
+
+export interface DeletionPreview {
     files: string[];
     torrents: { hash: string; name: string; requiredSeedSeconds: number }[];
     otherLinks: string[];
@@ -319,28 +333,19 @@ export type ErrorCode =
     | 'SiteLoginRejected' | 'SiteLayoutChanged' | 'DiscordWebhookMissing' | 'LibraryFileUntouchable' | 'LibraryChanged'
     | 'LibraryNotWritable' | 'ServiceUnavailable';
 
-const request = (type: 'GET' | 'POST' | 'PUT', path: string, body?: object, query?: Record<string, string>) => ({
-    type,
-    url: ApiClient.getUrl(`Hopparr/Admin/${path}`, { lang: language(), ...query }),
-    ...body && { contentType: 'application/json', data: JSON.stringify(body) },
-});
-
-export const get = <T>(path: string, query?: Record<string, string>) =>
-    ApiClient.fetch<T>({ ...request('GET', path, undefined, query), dataType: 'json' });
+export const get = <T>(path: string, query?: Record<string, string>) => http.get<T>(`Admin/${path}`, query);
 /** How many calls may have changed what was loaded before them. */
 export let changes = 0;
-export const post = <T>(path: string, body?: object) =>
-    ApiClient.fetch<T>({ ...request('POST', path, body), dataType: 'json' }).finally(() => { changes++; });
+export const post = <T>(path: string, body?: object) => http.post<T>(`Admin/${path}`, body).finally(() => { changes++; });
 /** For a question that has a body. */
-export const ask = <T>(path: string, body: object) => ApiClient.fetch<T>({ ...request('POST', path, body), dataType: 'json' });
-export const put = <T>(path: string, body: object) => ApiClient.fetch<T>({ ...request('PUT', path, body), dataType: 'json' });
+export const ask = <T>(path: string, body: object) => http.post<T>(`Admin/${path}`, body);
+export const put = <T>(path: string, body: object) => http.put<T>(`Admin/${path}`, body);
 
 /** Answers without a body. */
-export const sendDiscordTest = () => ApiClient.fetch(request('POST', 'discord/test'));
+export const sendDiscordTest = () => ApiClient.fetch(http.request('POST', 'Admin/discord/test'));
 
-/** Each part of the panel saves only what it edits, on top of what is stored now. */
-export const saveSettings = async (changes: Partial<ServerSettings>) =>
-    put<ServerSettings>('settings', { ...await get<ServerSettings>('settings'), ...changes });
+/** Each part of the panel sends only what it edits. The rest stays as it is, also what was changed elsewhere since. */
+export const saveSettings = (changes: Partial<ServerSettings>) => http.patch<ServerSettings>('Admin/settings', changes);
 
 /** The body can be read only once, so this reads a copy. */
 const errorBody = (response: Response) =>

@@ -1,19 +1,20 @@
 import { type MovieResult, searchMovies, searchSeries, type SeriesResult } from './api';
 import { card } from './card';
 import { button, element } from './dom';
-import { openMovieDialog, subtitle } from './movieDialog';
+import { openMovieDialog } from './movieDialog';
 import { refreshRequests } from './requests';
 import { briefStatus, requestAction, spinner } from './requestStatus';
 import { openSeries } from './seriesDialog';
-import { language, text } from './texts';
+import { text } from './texts';
+import { subtitle } from './titles';
 
 /** The same delay as Jellyfin's own search. */
 const DEBOUNCE = 500;
 
 /** Listed separately, as Jellyfin lists its own results. */
 const KINDS = [
-    { title: 'movies', library: 'movies', find: async (query: string) => (await searchMovies(query, language())).map(movieCard) },
-    { title: 'series', library: 'tvshows', find: async (query: string) => (await searchSeries(query, language())).map(seriesCard) },
+    { title: 'movies', library: 'movies', find: async (query: string) => (await searchMovies(query)).map(movieCard) },
+    { title: 'series', library: 'tvshows', find: async (query: string) => (await searchSeries(query)).map(seriesCard) },
 ] as const;
 
 let section: HTMLElement | undefined;

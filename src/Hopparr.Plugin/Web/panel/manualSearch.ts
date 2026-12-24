@@ -1,6 +1,6 @@
 import type { SeriesResult } from '../api';
 import { element } from '../dom';
-import { subtitle } from '../movieDialog';
+import { subtitle } from '../titles';
 import { type AdminMovie, changes, explain, get } from './api';
 import { latestContent, searchForm, type Section } from './forms';
 import { place } from './longList';

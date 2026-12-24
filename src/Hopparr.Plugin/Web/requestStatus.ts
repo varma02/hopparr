@@ -48,23 +48,26 @@ export const spinner = (label: 'sending' | 'searching') =>
     element('div', 'hopparrLoading', element('div', 'hopparrSpinner'), element('div', '', text(label)));
 
 export function requestStatus(request: RequestView) {
-    const status = statusLine(request);
-    if (request.status === 'Denied') return [status, ...denial(request)];
-    if (request.status !== 'Downloading') return [status];
+    if (request.status !== 'Downloading') return outcome(request);
     const { watching, timeLeft } = downloadTimes(request);
     return [
-        status,
+        statusLine(request),
         ...watching ? [element('div', 'hopparrWatchable', watching)] : [],
         ...request.isWatchable ? watchWarning(request) : [],
         ...timeLeft ? [element('div', 'secondary', timeLeft)] : [],
     ];
 }
 
-/** Why it was denied, and until when it can't be requested again. */
-export const denial = ({ denialReason, block }: Pick<RequestView, 'denialReason' | 'block'>) => [
-    ...denialReason ? [element('div', 'secondary hopparrReason', denialReason)] : [],
-    ...block ? [element('div', 'secondary', blockText(block))] : [],
-];
+/** The status and, of a denied request, why it was denied and until when it can't be requested again. */
+export function outcome(request: RequestView | SeasonRequestView) {
+    const { status, denialReason, block } = request;
+    if (status !== 'Denied') return [statusLine(request)];
+    return [
+        statusLine(request),
+        ...denialReason ? [element('div', 'secondary hopparrReason', denialReason)] : [],
+        ...block ? [element('div', 'secondary', blockText(block))] : [],
+    ];
+}
 
 /** Below a poster there is little room: only what matters most about a download. The dialog says the rest. */
 export function briefStatus(request: RequestView) {

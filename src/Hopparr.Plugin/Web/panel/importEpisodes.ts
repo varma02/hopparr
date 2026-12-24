@@ -2,11 +2,10 @@ import type { SeriesResult } from '../api';
 import { element } from '../dom';
 import { fill } from '../texts';
 import { type DownloadedEpisode, post } from './api';
-import { seasonOf } from './deletion';
-import { effectOn, episodeNames, episodesOf, replacementWarnings } from './episodes';
+import { effectOn, episodeNames, episodesOf, replacementWarnings, seasonOf } from './episodes';
 import { actionButton, numberInput } from './forms';
 import { chooseFromTorrent } from './importFile';
-import { size } from './releases';
+import { size } from './size';
 import { texts } from './texts';
 import { alert } from './ui';
 

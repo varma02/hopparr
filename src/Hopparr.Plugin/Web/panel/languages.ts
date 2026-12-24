@@ -1,5 +1,6 @@
 import { language } from '../texts';
 import { texts } from './texts';
+import { fact } from './ui';
 
 /** Stands for the language the movie was made in. */
 export const ORIGINAL = 'original';
@@ -20,4 +21,9 @@ export function languageName(code: string) {
     }
 }
 
-export const languageNames = (codes: string[]) => codes.map(languageName).join(', ') || texts().unknownLanguages;
+const languageNames = (codes: string[]) => codes.map(languageName).join(', ') || texts().unknownLanguages;
+
+export const languageFacts = (audio: string[], subtitles: string[], isAudioGuessed = false) => [
+    fact('volume_up', `${texts().audio} ${languageNames(audio)}${isAudioGuessed && audio.length > 0 ? ` ${texts().guessed}` : ''}`),
+    fact('subtitles', `${texts().subtitles} ${languageNames(subtitles)}`),
+];

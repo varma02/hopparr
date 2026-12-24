@@ -1,5 +1,5 @@
 import { element, type PosterIcon } from '../dom';
-import { titleOf } from './deletion';
+import { titleOf } from '../titles';
 import { actionButton, searchForm } from './forms';
 import { texts } from './texts';
 import { poster } from './ui';

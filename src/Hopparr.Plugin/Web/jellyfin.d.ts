@@ -3,14 +3,20 @@ interface JellyfinApiClient {
     getCurrentUserId(): string | null;
     getUrl(path: string, query?: Record<string, string>): string;
     /** Without a dataType it resolves to the response itself. It always rejects with the response itself. */
-    fetch<T = Response>(request: { type: 'GET' | 'POST' | 'PUT'; url: string; dataType?: 'json'; contentType?: string; data?: string }): Promise<T>;
+    fetch<T = Response>(request: { type: 'GET' | 'POST' | 'PUT' | 'PATCH'; url: string; dataType?: 'json'; contentType?: string; data?: string }): Promise<T>;
     serverId(): string;
     getItem(userId: string, itemId: string): Promise<JellyfinItem>;
-    getUsers(): Promise<{ Id: string; Name: string; Policy: { IsAdministrator: boolean } }[]>;
+    getUsers(): Promise<JellyfinUser[]>;
     getPluginConfiguration<T>(pluginId: string): Promise<T>;
     updatePluginConfiguration(pluginId: string, configuration: object): Promise<unknown>;
     getNamedConfiguration<T>(name: string): Promise<T>;
     updateNamedConfiguration(name: string, configuration: object): Promise<unknown>;
+}
+
+interface JellyfinUser {
+    Id: string;
+    Name: string;
+    Policy: { IsAdministrator: boolean };
 }
 
 interface JellyfinItem {

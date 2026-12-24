@@ -1,20 +1,20 @@
-import type { RequestStatus, SeasonStatus } from '../api';
+import type { RequestStatus } from '../api';
 import { element, type PosterIcon } from '../dom';
 import { blockText, downloadTimes, timeLeft } from '../requestStatus';
 import { fill, language, percent, text } from '../texts';
+import { titleOf } from '../titles';
 import { type AdminRequestView, type AdminSeasonRequestView, post, type SeasonDownload } from './api';
-import { seasonOf, titleOf } from './deletion';
-import { episodeNames } from './episodes';
+import { episodeNames, seasonOf } from './episodes';
 import { actionButton, checkbox, field, textarea } from './forms';
 import { chooseEpisodes } from './importEpisodes';
 import { chooseFile } from './importFile';
 import type { View } from './navigation';
-import { fact, size } from './releases';
+import { size } from './size';
 import { texts } from './texts';
-import { badge, button, type Color, harmlessButton, modal, poster, progressBar } from './ui';
+import { badge, button, type Color, fact, harmlessButton, modal, poster, progressBar } from './ui';
 
-export const NEEDS_ADMIN: (RequestStatus | SeasonStatus)[] = ['WaitingForApproval', 'Failed', 'NotFound', 'Stopped'];
-const COLORS: Record<RequestStatus | SeasonStatus, Color> = {
+export const NEEDS_ADMIN: RequestStatus[] = ['WaitingForApproval', 'Failed', 'NotFound', 'Stopped'];
+const COLORS: Record<RequestStatus, Color> = {
     WaitingForApproval: 'warning', NotFound: 'warning', Failed: 'error', Stopped: 'neutral', Searching: 'info', Downloading: 'info', Importing: 'info',
     Airing: 'success', Ready: 'success', Denied: 'neutral',
 };

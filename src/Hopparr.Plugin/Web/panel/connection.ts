@@ -1,3 +1,4 @@
+import { post } from '../http';
 import type { Connection } from './texts';
 
 const PLUGIN_ID = '6b1f0c3e-52c4-4a0e-9d0b-7f5f3c1a8e42';
@@ -12,10 +13,4 @@ export const savedConfiguration = () => ApiClient.getPluginConfiguration<Configu
 
 export const saveConfiguration = (configuration: Configuration) => ApiClient.updatePluginConfiguration(PLUGIN_ID, configuration);
 
-export const testConnection = (configuration: Configuration) => ApiClient.fetch<Connection>({
-    type: 'POST',
-    url: ApiClient.getUrl('Hopparr/Test'),
-    dataType: 'json',
-    contentType: 'application/json',
-    data: JSON.stringify(configuration),
-});
+export const testConnection = (configuration: Configuration) => post<Connection>('Test', configuration);

@@ -1,17 +1,19 @@
-import { get, post, type ReleaseView } from './api';
-import { openDeletion, titleOf } from './deletion';
+import { titleOf } from '../titles';
+import { get, type MovieReleaseView, post } from './api';
+import { openDeletion } from './deletion';
 import { chooseFile } from './importFile';
 import type { MovieToFind } from './navigation';
 import { type PageContext, releasePage } from './releasePage';
-import { releaseList, size } from './releases';
+import { releaseList } from './releases';
+import { size } from './size';
 import { texts } from './texts';
 import { badge } from './ui';
 
 /** Every release of a movie. */
 export function movieReleases(movie: MovieToFind, context: PageContext) {
-    const releases = releaseList<ReleaseView>({
+    const releases = releaseList<MovieReleaseView>({
         badges: ({ copy }) => copy ? [badge(texts().alreadyInLibrary, 'success')] : [],
-        size: ({ sizeBytes }) => size(sizeBytes),
+        size: ({ release }) => size(release.sizeBytes),
         removal: ({ copy }) => copy ? () => openDeletion(titleOf(movie), copy, search) : undefined,
         warnings: () => [],
         download: ({ torrentId, name }) => post(`movies/${movie.tmdbId}/download`, { torrentId, name }),
@@ -26,7 +28,7 @@ export function movieReleases(movie: MovieToFind, context: PageContext) {
         choices: [releases.sort],
         releases: releases.root,
         load: q => releases.load(
-            () => get<ReleaseView[]>(`movies/${movie.tmdbId}/releases`, q ? { q } : {}),
+            () => get<MovieReleaseView[]>(`movies/${movie.tmdbId}/releases`, q ? { q } : {}),
             q ? texts().noOtherReleases : texts().noReleases),
     }, context);
     search();

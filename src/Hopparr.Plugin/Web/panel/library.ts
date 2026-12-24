@@ -1,10 +1,11 @@
 import { element, type PosterIcon } from '../dom';
 import { changes, explain, get, type LibrarySort, type LibraryVersion } from './api';
 import { latestContent, searchForm, type Section, sortSelect } from './forms';
+import { languageFacts } from './languages';
 import { keptRows, listEnd, place } from './longList';
-import { fact, languageFacts, size } from './releases';
+import { size } from './size';
 import { texts } from './texts';
-import { badge, emptyState, list, toast } from './ui';
+import { badge, emptyState, fact, list, toast } from './ui';
 
 /** The container decides how many there are on a page. */
 const PAGE_SIZE = 50;
