@@ -1,4 +1,4 @@
-// What browser-check.mjs and panel-check.mjs share.
+// What browser-check.mjs and the modules of panel-check.mjs share.
 import { chromium } from '/n/node_modules/playwright/index.mjs';
 
 export const BASE = 'http://127.0.0.1:8096';
@@ -18,6 +18,8 @@ export function check(name, passed, detail = '') {
 export async function appears(name, locator, timeout = 10000) {
     await locator.first().waitFor({ timeout }).then(() => check(name, true), error => check(name, false, error.message.split('\n')[0]));
 }
+
+export const noErrors = page => check('no script errors', page.errors.length === 0, page.errors.join('; '));
 
 export async function login(user, locale, device) {
     const page = await (await browser.newContext({ ...device, locale })).newPage();

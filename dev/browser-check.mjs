@@ -2,7 +2,7 @@
 // Run one scenario at a time from the project folder, desktopEnglish first and on a freshly started stub:
 //   podman run --rm --pod hopparr-plugin-test --security-opt label=disable -v "$PWD/dev/.run/node:/n" -v "$PWD/dev:/d" \
 //     mcr.microsoft.com/playwright:v1.66.1-noble node /d/browser-check.mjs desktopEnglish
-import { api, appears, BASE, check, DESKTOP, finish, login, PHONE, recordToasts, shot } from './browser.mjs';
+import { api, appears, BASE, check, DESKTOP, finish, login, noErrors, PHONE, recordToasts, shot } from './browser.mjs';
 
 const card = (page, title) => page.locator('.hopparrCard', { has: page.getByText(title, { exact: true }) });
 /** A line of "My requests". */
@@ -187,7 +187,7 @@ async function desktopEnglish() {
     await appears('newer query shown', card(page, 'Winterland'));
     await page.waitForTimeout(3500);
     check('stale answer dropped', await card(page, 'Winter Harbor').count() === 0);
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 
     // What a normal user may not do, and a forged identity.
     check('settings refused', (await api(page, 'Plugins/6b1f0c3e52c44a0e9d0b7f5f3c1a8e42/Configuration')).status === 403);
@@ -238,7 +238,7 @@ async function phoneHungarian() {
     check('header buttons do not overlap', !overlaps);
     check('own requests only', await page.locator('.hopparrRow').count() === 1);
     check('drawer closed', await entry(page, '.MuiDrawer-root').count() === 0);
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 const notice = page => page.locator('#itemDetailPage:not(.hide) .hopparrNotice');
@@ -380,7 +380,7 @@ async function watching() {
     await openItem(page, ids['Winter Sun']);
     await page.waitForTimeout(7000);
     check('then it asks once', calls === 1, calls);
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 /** The same on a phone, in Hungarian. Needs a freshly started stub. */
@@ -413,7 +413,7 @@ async function watchingPhone() {
     check('fits the screen', width <= 390, width);
     await page.waitForTimeout(1000);
     await shot(page, 'phone-notice-hu');
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 async function legacyLayout() {
@@ -428,7 +428,7 @@ async function legacyLayout() {
     await appears('legacy: my requests', page.locator('.hopparrRequests'));
     check('legacy header title', await page.locator('.pageTitle').innerText() === 'My requests');
     await shot(page, 'desktop-legacy-requests');
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 async function containerDown() {
@@ -439,7 +439,7 @@ async function containerDown() {
     await shot(page, 'phone-down-hu');
     await openRequests(page);
     await appears('requests page says so too', page.locator('.hopparrRequests').getByText('A Hopparr most nem elérhető'));
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 /** After desktopEnglish, whose requests it shows. */
@@ -457,7 +457,7 @@ async function lightTheme() {
     await openRequests(page);
     await page.locator('.hopparrRow').first().waitFor();
     await shot(page, 'desktop-light-requests-hu');
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 /** Two people want the same movie. Needs a freshly started stub. */
@@ -599,7 +599,7 @@ async function reporting() {
         return [await send({ itemId: '00000000-0000-0000-0000-000000000001', problem: 'Audio' }), await send({ itemId: Items[0].Id, problem: 'Audio' }), await send({ itemId, problem: 'Other' })].join();
     }, ids['Winter Sun']);
     check('refuses unknown items, folders and an empty message', refused === '404,404,400', refused);
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 async function reportingPhone() {
@@ -617,7 +617,7 @@ async function reportingPhone() {
     await appears('hu: status', row(page, 'Winter Sun').getByText('Az adminra vár'));
     check('fits the screen', await page.evaluate(() => document.documentElement.scrollWidth) <= 390);
     await shot(page, 'phone-reports-hu');
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 const season = (page, name) => dialog(page).locator('.hopparrSeason', { has: page.getByText(name, { exact: true }) });
@@ -740,7 +740,7 @@ async function series() {
     const first = 'Strange Skies · Season 1 is ready to watch!,Strange Skies · Season 2: 4 new episodes';
     check('a toast for the season, and one for the batch of episodes', (await toasts(page)).sort().join() === first, (await toasts(page)).join());
 
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 /** The list of requests, and the toasts while a season airs. Needs a freshly started stub. */
@@ -795,7 +795,7 @@ async function seriesAiring() {
     await shot(page, 'desktop-series-requests-en');
     await row(page, 'Strange Skies').click();
     await page.waitForURL(/#\/details\?id=/, { timeout: 8000 }).then(() => check('its row opens the series', true), () => check('its row opens the series', false, page.url()));
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 /** Seasons that others requested or that can't be requested, and episodes that still download. Needs a freshly started stub. */
@@ -853,7 +853,7 @@ async function seriesOthers() {
     await notice(page).waitFor();
     await stub(page, 'series/103/2/Ready');
     await notice(page).waitFor({ state: 'detached', timeout: 8000 }).then(() => check('gone when it is complete', true), () => check('gone when it is complete', false));
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 /** On a phone, in Hungarian, with awkward texts. Needs a freshly started stub. */
@@ -916,7 +916,7 @@ async function seriesPhone() {
     await openShow(page, 'folyóparti', 'Folyóparti történetek');
     await season(page, '4. évad').tap();
     await shot(page, 'phone-series-light-hu');
-    check('no script errors', page.errors.length === 0, page.errors.join('; '));
+    noErrors(page);
 }
 
 const scenarios = { series, seriesAiring, seriesOthers, seriesPhone, reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };

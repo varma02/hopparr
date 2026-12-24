@@ -1,5 +1,5 @@
-// What the scenarios of panel-check.mjs and panel-series.mjs share.
-import { BASE, check } from './browser.mjs';
+// What the scenarios of panel-check.mjs share, whichever module they are in.
+import { api, BASE, check, shot } from './browser.mjs';
 
 export const STUB = 'http://127.0.0.1:8080/stub';
 export const ID = '00000000-0000-0000-0000-000000000001';
@@ -13,6 +13,11 @@ export const field = (page, label) => page.locator('#hopparrPanel').getByLabel(l
 export const formOf = (page, heading) => page.locator('#hopparrPanel .hopparrForm').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
 export const banner = (page, text) => page.locator('#hopparrPanel .hopparrAttention').filter({ hasText: text });
 export const modal = page => page.locator('.hp-modal.opened');
+export const closed = page => modal(page).waitFor({ state: 'detached' });
+export const ready = page => visible(page, '.hopparrRelease').first().waitFor();
+/** Of the buttons. */
+export const names = scope => scope.getByRole('button').allInnerTexts().then(texts => texts.map(name => name.split('\n').at(-1)).join());
+export const adminApi = async (page, path) => JSON.parse((await api(page, `Hopparr/Admin/${path}`)).body);
 export const openTab = (page, name) => page.locator('.hopparrTabs').getByRole('button', { name, exact: true }).click();
 
 /** From a movie in the manual search. */
@@ -33,6 +38,12 @@ export async function openPanel(page) {
     await visible(page, '.hopparrTabs').waitFor();
 }
 
+/** With a site that needs no login. */
+export async function openSite(page) {
+    await page.request.post(`${STUB}/site/Ok`);
+    await openPanel(page);
+}
+
 export async function toast(page, name, text) {
     await page.waitForFunction(text => window.toasts.some(toast => toast.includes(text)), text, { timeout: 12000 })
         .then(() => check(name, true), async () => check(name, false, await page.evaluate(() => window.toasts.join(' | '))));
@@ -49,8 +60,15 @@ export const place = (page, selector) => visible(page, selector).evaluateAll(row
 export const scrollToEnd = page => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
 export const spinner = page => visible(page, '.hopparrListEnd .hp-loading');
 
+/** The panel and an open dialog, on a phone. */
+export async function fitsPhone(page, name, picture) {
+    const width = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll('.hp-modal')].map(d => d.getBoundingClientRect().right)));
+    check(`${name} fits the screen`, width <= 390, width);
+    await shot(page, picture);
+}
+
 /** The texts on the screen that can't be read well: their contrast, as WCAG computes it, is below 4.5. */
-export const faintTexts = (page, scope) => page.evaluate(scope => {
+const faintTexts = (page, scope) => page.evaluate(scope => {
     const context = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
     const paint = color => {
         context.fillStyle = color;
@@ -75,6 +93,16 @@ export const faintTexts = (page, scope) => page.evaluate(scope => {
         .map(node => ({ text: node.textContent.trim().slice(0, 30), className: node.className, contrast: Math.round(contrast(node) * 100) / 100 }))
         .filter(({ contrast }) => contrast < 4.5);
 }, scope);
+
+/** Every text of the panel, or of what the selector is for. */
+export async function readableIn(page, theme, part, picture, scope = '#hopparrPanel') {
+    await page.waitForTimeout(400); // Colors change gradually.
+    let faint = await faintTexts(page, scope);
+    // Jellyfin's own white on blue.
+    if (theme === 'appletv') faint = faint.filter(({ className }) => !/hp-btn-primary|playlist_add_check/.test(className));
+    check(`${theme}: ${part}`, faint.length === 0, JSON.stringify(faint));
+    await shot(page, picture);
+}
 
 export const THEMES = ['dark', 'light', 'appletv', 'blueradiance', 'purplehaze', 'wmc'];
 
