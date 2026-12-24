@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Hopparr.Server.Alerts;
 using Hopparr.Server.Api;
 using Hopparr.Server.Library;
@@ -32,10 +31,8 @@ public sealed class SeasonWorkflow(
     /// <summary>For a season that is complete already.</summary>
     private static readonly TimeSpan ReadyProblemInterval = TimeSpan.FromHours(1);
 
-    /// <summary>
-    /// One per series, by TVDB ID. Its holder is the only one that works on the series' requests, because they can share torrents.
-    /// </summary>
-    private readonly ConcurrentDictionary<int, SemaphoreSlim> gates = [];
+    /// <summary>By TVDB ID. Its holder is the only one that works on the series' requests, because they can share torrents.</summary>
+    private readonly KeyedLock<int> gates = new();
 
     private sealed record Step(SeasonRequest Request, SeasonAlert? Alert = null);
 
@@ -48,16 +45,9 @@ public sealed class SeasonWorkflow(
     {
         foreach (var request in store.GetDue(clock.GetUtcNow(), searches))
         {
-            var gate = GateOf(request);
-            if (!gate.Wait(0, ct)) continue;
-            try
-            {
-                await RunAsync(request.Id, searches, ct);
-            }
-            finally
-            {
-                gate.Release();
-            }
+            ct.ThrowIfCancellationRequested();
+            using var gate = gates.TryEnter(request.Series.TvdbId);
+            if (gate is not null) await RunAsync(request.Id, searches, ct);
         }
     }
 
@@ -66,16 +56,8 @@ public sealed class SeasonWorkflow(
     {
         foreach (var request in requests)
         {
-            var gate = GateOf(request);
-            await gate.WaitAsync(ct);
-            try
-            {
-                await RunAsync(request.Id, searches: true, ct);
-            }
-            finally
-            {
-                gate.Release();
-            }
+            using var gate = await gates.EnterAsync(request.Series.TvdbId, ct);
+            await RunAsync(request.Id, searches: true, ct);
         }
     }
 
@@ -109,21 +91,11 @@ public sealed class SeasonWorkflow(
     public async Task StopAsync(SeasonRequest request, bool deleteFiles, CancellationToken ct)
     {
         // Waits until no step is running, because that could still add a torrent or a link for the old state.
-        var gate = GateOf(request);
-        await gate.WaitAsync(ct);
-        try
-        {
-            if (store.Find(request.Id) is not { Status: RequestStatus.Downloading or RequestStatus.Airing } current)
-                throw new ApiException(ErrorCode.WrongStatus);
-            if (!store.TrySave(await downloads.StopAsync(current, deleteFiles, ct))) throw new ApiException(ErrorCode.WrongStatus);
-        }
-        finally
-        {
-            gate.Release();
-        }
+        using var gate = await gates.EnterAsync(request.Series.TvdbId, ct);
+        if (store.Find(request.Id) is not { Status: RequestStatus.Downloading or RequestStatus.Airing } current)
+            throw new ApiException(ErrorCode.WrongStatus);
+        if (!store.TrySave(await downloads.StopAsync(current, deleteFiles, ct))) throw new ApiException(ErrorCode.WrongStatus);
     }
-
-    private SemaphoreSlim GateOf(SeasonRequest request) => gates.GetOrAdd(request.Series.TvdbId, _ => new SemaphoreSlim(1));
 
     private async Task<Step> TakeStepAsync(
         SeasonRequest request, Func<SeasonRequest, CancellationToken, Task<Step>> take, CancellationToken ct)

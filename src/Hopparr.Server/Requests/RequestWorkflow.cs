@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using Hopparr.Server.Alerts;
 using Hopparr.Server.Api;
@@ -38,8 +37,8 @@ public sealed class RequestWorkflow(
     /// <summary>For each of the two scans: first of the movie library, then of everything.</summary>
     private static readonly TimeSpan ScanTimeout = TimeSpan.FromMinutes(2);
 
-    /// <summary>One per request that had work to do. Its holder is the only one that works on the request.</summary>
-    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> gates = [];
+    /// <summary>By request ID. Its holder is the only one that works on the request.</summary>
+    private readonly KeyedLock<Guid> gates = new();
 
     /// <summary>Continues every due request with one of these statuses, one after the other.</summary>
     public async Task RunDueAsync(RequestStatus[] statuses, CancellationToken ct)
@@ -51,8 +50,8 @@ public sealed class RequestWorkflow(
     /// <summary>Takes all steps of one request that are due now. Does nothing when that is already going on.</summary>
     public async Task RunAsync(Guid id, CancellationToken ct)
     {
-        var gate = GateOf(id);
-        if (!gate.Wait(0)) return;
+        using var gate = gates.TryEnter(id);
+        if (gate is null) return;
         try
         {
             while (requests.Find(id) is { } request && request.NextStepAt <= clock.GetUtcNow())
@@ -69,10 +68,6 @@ public sealed class RequestWorkflow(
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // Hopparr is stopping. The request continues after the restart.
-        }
-        finally
-        {
-            gate.Release();
         }
     }
 
@@ -98,22 +93,12 @@ public sealed class RequestWorkflow(
     /// <summary>Waits until no step is running, because that could still add a torrent or a link for the old state.</summary>
     private async Task ChangeDownloadAsync(Guid id, Func<MovieRequest, Task<MovieRequest>> change, CancellationToken ct)
     {
-        var gate = GateOf(id);
-        await gate.WaitAsync(ct);
-        try
-        {
-            if (requests.Find(id) is not { Status: RequestStatus.Downloading } request) throw new ApiException(ErrorCode.WrongStatus);
-            var changed = await change(request);
-            await UnlinkAsync(request);
-            if (!requests.TrySave(changed)) throw new ApiException(ErrorCode.WrongStatus);
-        }
-        finally
-        {
-            gate.Release();
-        }
+        using var gate = await gates.EnterAsync(id, ct);
+        if (requests.Find(id) is not { Status: RequestStatus.Downloading } request) throw new ApiException(ErrorCode.WrongStatus);
+        var changed = await change(request);
+        await UnlinkAsync(request);
+        if (!requests.TrySave(changed)) throw new ApiException(ErrorCode.WrongStatus);
     }
-
-    private SemaphoreSlim GateOf(Guid id) => gates.GetOrAdd(id, _ => new SemaphoreSlim(1));
 
     private sealed record Step(MovieRequest Request, string? Alert = null);
 
