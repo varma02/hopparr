@@ -93,17 +93,22 @@ public sealed class DatabaseTests : IDisposable
         var store = new SeasonStore(database, alertText: null!);
         var series = new Series(42, null, "A sorozat", "The Show", "The Show", "en", null, null);
         var saved = Assert.Single(store.CreateOrJoin([new SeasonRequest(Guid.NewGuid(), series, 1, [user], now, RequestStatus.Searching, null)], limit: null));
-        var download = new SeasonTorrent("1", "The.Show.S01", IsPack: true, [1, 2])
+        var download = new SeasonRelease("1", "The.Show.S01", IsPack: true, [1, 2])
         {
-            Hash = "abc", LanguageTier = 1, IsStarted = true, Files = [new("a.mkv", 1)],
+            Hash = "abc", LanguageTier = 1, Stage = DownloadStage.Started,
             Links = [new LinkedEpisode([1], "/media/a.mkv", "/downloads/a.mkv", IsComplete: true, IsListed: false)],
         };
-        Assert.True(store.TrySave(saved with { Downloads = [download], RejectedTorrents = ["2"], AlertedEpisodes = [3], SearchedAt = now, FullScanAt = now }));
+        var files = new SeasonFiles("abc", "The.Show.S01", [3], [new("a.mkv", 3)]);
+        Assert.True(store.TrySave(saved with { Downloads = [download, files], RejectedTorrents = ["2"], AlertedEpisodes = [3], SearchedAt = now, FullScanAt = now }));
         Assert.False(store.TrySave(saved)); // It has been changed since.
 
         var read = store.Find(saved.Id)!;
         Assert.Equal((series, now, now, 1), (read.Series, read.SearchedAt, read.FullScanAt, read.Version));
-        Assert.Equal(("abc", 1, true, "files of abc"), (read.Downloads[0].Hash, read.Downloads[0].LanguageTier, read.Downloads[0].IsPack, read.Downloads[0].Key));
+        var release = Assert.IsType<SeasonRelease>(read.Downloads[0]);
+        Assert.Equal(("abc", 1, true, "1", DownloadStage.Started), (release.Hash, release.LanguageTier, release.IsPack, release.Key, release.Stage));
+        var assigned = Assert.IsType<SeasonFiles>(read.Downloads[1]);
+        Assert.Equal(("abc", "files of abc", true, DownloadStage.Queued), (assigned.Hash, assigned.Key, assigned.IsChosen, assigned.Stage));
+        Assert.Equal(files.Files, assigned.Files);
         Assert.Equal([1], read.Downloads[0].Delivered);
         Assert.Equal([2], read.Downloads[0].Pending);
         Assert.Equal(["2"], read.RejectedTorrents);
@@ -208,6 +213,69 @@ public sealed class DatabaseTests : IDisposable
         Assert.Equal(
             ["movie", "missing 1 and 2", "missing while others download", "season", "report", "library", "a name with a slash", "missing 3 again"],
             sent);
+    }
+
+    [Fact]
+    public void Downloads_of_seasons_are_kept_after_an_update_from_1_0()
+    {
+        var file = Path.Combine(folder.FullName, "hopparr.db");
+        var (filled, empty) = (Guid.NewGuid(), Guid.NewGuid());
+        const string link = """{"Episodes":[1],"VideoPath":"/media/1.mkv","Target":"/downloads/1.mkv","IsComplete":true,"IsListed":true}""";
+        CreateVersion1(file, connection =>
+        {
+            Insert(connection, empty, 1, "[]");
+            // As 1.0 wrote them, with two lists that nothing reads.
+            Insert(connection, filled, 2, $$"""
+                [{"TorrentId":"queued","Name":"A","IsPack":true,"Episodes":[1,2],"Hash":null,"LanguageTier":1,"IsChosen":false,"Files":null,"IsStarted":false,"IsReplaced":false,"Links":[],"Delivered":[],"Pending":[1,2]},
+                {"TorrentId":"again","Name":"B","IsPack":true,"Episodes":[1,2],"Hash":"b","LanguageTier":null,"IsChosen":true,"Files":null,"IsStarted":false,"IsReplaced":false,"Links":[{{link}}],"Delivered":[1],"Pending":[2]},
+                {"TorrentId":"started","Name":"C","IsPack":false,"Episodes":[1],"Hash":"c","LanguageTier":0,"IsChosen":false,"Files":null,"IsStarted":true,"IsReplaced":false,"Links":[{{link}}],"Delivered":[1],"Pending":[]},
+                {"TorrentId":"replaced","Name":"D","IsPack":false,"Episodes":[],"Hash":"d","LanguageTier":0,"IsChosen":false,"Files":null,"IsStarted":true,"IsReplaced":true,"Links":[],"Delivered":[],"Pending":[]},
+                {"TorrentId":"never started","Name":"E","IsPack":false,"Episodes":[],"Hash":null,"LanguageTier":0,"IsChosen":false,"Files":null,"IsStarted":false,"IsReplaced":true,"Links":[],"Delivered":[],"Pending":[]},
+                {"TorrentId":null,"Name":"F","IsPack":false,"Episodes":[1],"Hash":"f","LanguageTier":null,"IsChosen":true,"Files":[{"Path":"a.mkv","Episode":1}],"IsStarted":true,"IsReplaced":false,"Links":[{{link}}],"Delivered":[1],"Pending":[]},
+                {"TorrentId":null,"Name":"G","IsPack":false,"Episodes":[2],"Hash":"g","LanguageTier":null,"IsChosen":true,"Files":[{"Path":"b.mkv","Episode":2}],"IsStarted":false,"IsReplaced":false,"Links":[],"Delivered":[],"Pending":[2]}]
+                """);
+        });
+
+        var store = new SeasonStore(new Database(file), alertText: null!);
+
+        Check(store.Find(filled)!);
+        Assert.True(store.TrySave(store.Find(filled)!));
+        Check(store.Find(filled)!);
+        Assert.Empty(store.Find(empty)!.Downloads);
+
+        static void Check(SeasonRequest request)
+        {
+            Assert.Equal(
+                [
+                    ("queued", "A", true, null, 1, false, DownloadStage.Queued), ("again", "B", true, "b", null, true, DownloadStage.Queued),
+                    ("started", "C", false, "c", 0, false, DownloadStage.Started), ("replaced", "D", false, "d", 0, false, DownloadStage.Replaced),
+                    ("never started", "E", false, null, 0, false, DownloadStage.Replaced),
+                ],
+                request.Downloads.OfType<SeasonRelease>().Select(d => (d.TorrentId, d.Name, d.IsPack, d.Hash, d.LanguageTier, d.IsChosen, d.Stage)));
+            Assert.Equal(
+                [
+                    ("files of f", "F", false, "f", new EpisodeFileChoice("a.mkv", 1), true, DownloadStage.Started),
+                    ("files of g", "G", false, "g", new EpisodeFileChoice("b.mkv", 2), true, DownloadStage.Queued),
+                ],
+                request.Downloads.OfType<SeasonFiles>().Select(d => (d.Key, d.Name, d.IsPack, d.Hash, d.Files.Single(), d.IsChosen, d.Stage)));
+            Assert.Equal(["A", "B", "C", "D", "E", "F", "G"], request.Downloads.Select(d => d.Name));
+            Assert.Equal(["1,2", "1,2", "1", "", "", "1", "2"], request.Downloads.Select(d => string.Join(',', d.Episodes)));
+            Assert.Equal(["", "1", "1", "", "", "1", ""], request.Downloads.Select(d => string.Join(',', d.Delivered)));
+            var linked = request.Downloads[2].Links.Single();
+            Assert.Equal(("/media/1.mkv", "/downloads/1.mkv", true, true), (linked.VideoPath, linked.Target, linked.IsComplete, linked.IsListed));
+        }
+
+        static void Insert(SqliteConnection connection, Guid id, int season, string downloads)
+        {
+            var series = JsonSerializer.Serialize(new Series(42, null, "A sorozat", "The Show", "The Show", "en", null, null));
+            connection.Execute(
+                """
+                INSERT INTO season_requests VALUES ($id, 0, 42, $season, $series, 1000, 'Downloading', 2000, NULL, NULL, 0, $downloads, '[]', '[]',
+                    NULL, NULL, NULL, NULL, NULL, NULL, NULL)
+                """,
+                ("$id", id), ("$season", season), ("$series", series), ("$downloads", downloads));
+            connection.Execute("INSERT INTO season_requesters VALUES ($id, $user, 'Béla', 1000)", ("$id", id), ("$user", Guid.NewGuid()));
+        }
     }
 
     /// <summary>A database as Hopparr 1.0 made it. Its scripts are never changed, so they are taken from where they are.</summary>

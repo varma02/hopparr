@@ -45,7 +45,7 @@ public sealed partial class TvdbClient(HttpClient http, TmdbClient tmdb, IMemory
                     NullIfEmpty(r.Thumbnail) ?? NullIfEmpty(r.ImageUrl));
             })
             .ToList();
-        return cache.Set(key, hits, TmdbClient.SearchLifetime);
+        return cache.Set(key, hits, CacheLifetime.Search);
     }
 
     /// <returns>The TVDB ID; null when TVDB does not know the IMDb ID, or knows it as a movie or an episode.</returns>

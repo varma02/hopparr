@@ -70,6 +70,16 @@ public sealed class NCoreSiteTests : IDisposable
     }
 
     [Fact]
+    public async Task By_title_a_release_is_kept_whose_name_lacks_the_apostrophe()
+    {
+        _fake.Answer = _ => Html(ListPage(Row(1, "hd", "Millers.Tower.2019.1080p"), Row(2, "hd", "Millers.Tower.1999.1080p")));
+
+        var torrents = await NewSite().SearchMovieAsync(new MovieQuery(null, null, "Miller's Tower", 2019), default);
+
+        Assert.Equal("1", Assert.Single(torrents).Id);
+    }
+
+    [Fact]
     public async Task Titles_are_searched_when_the_imdb_id_finds_nothing()
     {
         _fake.Answer = request => Html(request.EndsWith("&miben=imdb")

@@ -10,7 +10,7 @@ using Hopparr.Server.Storage;
 namespace Hopparr.Server.Shows;
 
 /// <param name="Request">See <see cref="SeasonView"/>, like <paramref name="State"/>.</param>
-public sealed record SeasonOverview(SeasonProgress Progress, SeasonState State, SeasonRequest? Request);
+public sealed record SeasonOverview(SeasonFacts Facts, SeasonState State, SeasonRequest? Request);
 
 /// <param name="InLibrary">See <see cref="SeriesReleaseView"/>.</param>
 public sealed record FoundSeriesRelease(SeriesCandidate Candidate, int InLibrary, bool IsDownloading);
@@ -80,13 +80,13 @@ public sealed class SeasonService(
         return (details, details.Seasons.Select(season =>
         {
             var request = latest.GetValueOrDefault(season.Key);
-            var progress = new SeasonProgress(details, season.Key, request, episodes, now);
+            var facts = new SeasonFacts(details, season.Key, episodes, request?.Unfinished ?? [], now);
             var state = request is { IsActive: true } ? SeasonState.Requested
-                : progress.Aired.Count == 0 ? SeasonState.NotAired
-                : progress.IsComplete ? SeasonState.InLibrary
+                : facts.Aired.Count == 0 ? SeasonState.NotAired
+                : facts.IsComplete ? SeasonState.InLibrary
                 : request?.BlockAt(now, denialDays) is not null ? SeasonState.Denied
                 : SeasonState.Requestable;
-            return new SeasonOverview(progress, state, request);
+            return new SeasonOverview(facts, state, request);
         }).ToList());
     }
 
@@ -101,7 +101,7 @@ public sealed class SeasonService(
         var limit = LimitFor(caller);
         var (details, overviews) = await GetSeriesAsync(tvdbId, ct);
         var wanted = seasons.Distinct().Order()
-            .Select(number => overviews.SingleOrDefault(o => o.Progress.Season == number) ?? throw new ApiException(ErrorCode.InvalidInput))
+            .Select(number => overviews.SingleOrDefault(o => o.Facts.Season == number) ?? throw new ApiException(ErrorCode.InvalidInput))
             .ToList();
         foreach (var season in wanted)
         {
@@ -109,7 +109,7 @@ public sealed class SeasonService(
         }
 
         var requester = await RequesterAsync(caller, ct);
-        var requests = store.CreateOrJoin(wanted.ConvertAll(s => NewRequest(details, s.Progress.Season, requester)), limit);
+        var requests = store.CreateOrJoin(wanted.ConvertAll(s => NewRequest(details, s.Facts.Season, requester)), limit);
         return await StartAsync(requests, answerTime);
     }
 
@@ -136,7 +136,7 @@ public sealed class SeasonService(
             .Where(e => e.Season == season)
             .Select(e => (e.Numbers, File: LibraryFolder.TargetOf(e.File.Path) ?? e.File.Path))
             .ToList();
-        var used = store.GetBySeries(tvdbId).SelectMany(r => r.Downloads, (r, d) => (Request: r, Download: d)).ToLookup(u => u.Download.TorrentId);
+        var used = store.GetBySeries(tvdbId).SelectMany(r => r.Downloads.OfType<SeasonRelease>(), (r, d) => (Request: r, Download: d)).ToLookup(u => u.Download.TorrentId);
         return candidates.Select(candidate =>
         {
             var torrent = candidate.Release.Torrent;
@@ -153,7 +153,7 @@ public sealed class SeasonService(
     {
         // A name that tells nothing can stand for many episodes.
         var isPack = SeriesReleaseName.Parse(release.Name).Coverage is not { IsPack: false };
-        return AssignAsync(tvdbId, release.Season, new SeasonTorrent(release.TorrentId, release.Name, isPack, []) { IsChosen = true }, admin, ct);
+        return AssignAsync(tvdbId, release.Season, new SeasonRelease(release.TorrentId, release.Name, isPack, []) { IsChosen = true }, admin, ct);
     }
 
     /// <summary>The videos of any torrent in qBittorrent with what their names tell.</summary>
@@ -172,10 +172,7 @@ public sealed class SeasonService(
         if (episodes.Count == 0 || episodes.Exists(e => e < 1) || episodes.Distinct().Count() < episodes.Count || !import.Files.All(f => videos.Contains(f.Path)))
             throw new ApiException(ErrorCode.InvalidInput);
 
-        return await AssignAsync(tvdbId, import.Season, new SeasonTorrent(null, torrent.Name, IsPack: false, episodes)
-        {
-            Hash = torrent.Hash, Files = import.Files, IsChosen = true,
-        }, admin, ct);
+        return await AssignAsync(tvdbId, import.Season, new SeasonFiles(torrent.Hash, torrent.Name, episodes, import.Files), admin, ct);
     }
 
     /// <summary>A new request is saved together with its download, so that no search can start for it before.</summary>
