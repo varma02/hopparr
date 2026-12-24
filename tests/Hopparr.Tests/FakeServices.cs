@@ -68,6 +68,9 @@ public sealed partial class FakeServices : HttpMessageHandler
     /// <summary>qBittorrent does not take a new torrent before this is done.</summary>
     public Task AddDelay { get; set; } = Task.CompletedTask;
 
+    /// <summary>qBittorrent's answer to a new peer.</summary>
+    public HttpStatusCode PeersAnswer { get; set; } = HttpStatusCode.OK;
+
     /// <summary>The hash of a release of the <see cref="FakeSite"/>.</summary>
     public static string HashOf(string torrentId) => Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(torrentId)));
 
@@ -227,14 +230,16 @@ public sealed partial class FakeServices : HttpMessageHandler
             case "files":
                 var holder = Torrents.Single(t => uri.Query == $"?hash={t.Hash}");
                 return Json(holder.Files
-                    .Select((f, index) => new { index, name = f.Name, size = f.Size, progress = f.Progress, priority = holder.Unwanted.Contains(f.Name) ? 0 : 1 }));
+                    .Select((f, index) => new { index, name = f.Name, size = f.Size, progress = f.Progress, priority = holder.PriorityOf(f.Name) }));
             case "filePrio":
                 var form = System.Web.HttpUtility.ParseQueryString(body);
                 var changed = Torrents.Single(t => t.Hash == form["hash"]);
-                var names = form["id"]!.Split('|').Select(index => changed.Files[int.Parse(index)].Name);
-                if (form["priority"] == "0") changed.Unwanted.UnionWith(names);
-                else changed.Unwanted.ExceptWith(names);
+                foreach (var index in form["id"]!.Split('|')) changed.Priorities[changed.Files[int.Parse(index)].Name] = int.Parse(form["priority"]!);
                 return new HttpResponseMessage(HttpStatusCode.OK);
+            case "addPeers":
+                var peers = System.Web.HttpUtility.ParseQueryString(body);
+                Torrents.Single(t => t.Hash == peers["hashes"]).AddPeer(peers["peers"]!);
+                return new HttpResponseMessage(PeersAnswer);
             case "trackers":
                 var message = Torrents.Single(t => uri.Query == $"?hash={t.Hash}").TrackerError;
                 return Json(new object[] { new { tier = -1, status = 0, msg = "" }, new { tier = 0, status = message is null ? 2 : 5, msg = message ?? "" } });
@@ -349,13 +354,30 @@ public sealed class FakeTorrent(string hash, string savePath)
     /// <summary>With names relative to the save path.</summary>
     public List<(string Name, long Size, double Progress)> Files { get; } = [];
 
+    /// <summary>By the names of the files. Those that are not here have the normal one, 1.</summary>
+    public Dictionary<string, int> Priorities { get; } = [];
+
+    public int PriorityOf(string file) => Priorities.GetValueOrDefault(file, 1);
+
     /// <summary>The names of the files that are not downloaded.</summary>
-    public HashSet<string> Unwanted { get; } = [];
+    public IReadOnlyList<string> Unwanted => Files.Select(f => f.Name).Where(f => PriorityOf(f) == 0).ToList();
 
     /// <summary>What its tracker refuses it with; null when all is well.</summary>
     public string? TrackerError { get; set; }
 
-    public void Pause() => State = HasAll ? "stoppedUP" : "stoppedDL";
+    /// <summary>Those that were added by hand, with the state that the torrent had then.</summary>
+    public List<string> AddedPeers { get; } = [];
+
+    public void AddPeer(string address) => AddedPeers.Add($"{address} {State}");
+
+    /// <summary>How often it was stopped.</summary>
+    public int Stops { get; private set; }
+
+    public void Pause()
+    {
+        Stops++;
+        State = HasAll ? "stoppedUP" : "stoppedDL";
+    }
 
     public void Resume() => State = HasAll ? "uploading" : "downloading";
 

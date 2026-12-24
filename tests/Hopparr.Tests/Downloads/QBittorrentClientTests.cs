@@ -117,12 +117,12 @@ public sealed class QBittorrentClientTests
     public async Task A_torrents_paths_are_its_files_and_their_folders()
     {
         server.Answer("torrents/info", HttpStatusCode.OK, Info("uploading"));
-        server.Answer("torrents/files", HttpStatusCode.OK, """[{"index":0,"name":"Film/film.mkv","size":100,"progress":0.5,"priority":1},{"index":1,"name":"Film/Subs/hu.srt","size":1,"progress":1,"priority":1},{"index":2,"name":"film.nfo","size":1,"progress":1,"priority":1}]""");
+        server.Answer("torrents/files", HttpStatusCode.OK, """[{"index":0,"name":"Film/film.mkv","size":100,"progress":0.5,"priority":6},{"index":1,"name":"Film/Subs/hu.srt","size":1,"progress":1,"priority":1},{"index":2,"name":"film.nfo","size":1,"progress":1,"priority":1}]""");
 
         var torrent = Assert.Single(await client.GetAllAsync(default));
 
         Assert.Equal((7000, DateTimeOffset.FromUnixTimeSeconds(1700000000), true), (torrent.SizeBytes, torrent.AddedAt, torrent.IsInOrder));
-        Assert.Equal(new TorrentFile("Film/film.mkv", "/downloads/Film/film.mkv", 100, 0.5, true), (await client.GetFilesAsync(torrent, default))[0]);
+        Assert.Equal(new TorrentFile("Film/film.mkv", "/downloads/Film/film.mkv", 100, 0.5, FilePriority.High), (await client.GetFilesAsync(torrent, default))[0]);
         Assert.Equal(
             ["/downloads/Film", "/downloads/Film/Subs", "/downloads/Film/Subs/hu.srt", "/downloads/Film/film.mkv", "/downloads/film.nfo"],
             (await client.GetPathsAsync(torrent, default)).Order(StringComparer.Ordinal));
@@ -175,19 +175,26 @@ public sealed class QBittorrentClientTests
              {"index":4,"name":"e","size":1,"progress":0,"priority":6}]
             """);
 
-        await client.SetWantedFilesAsync(Hash, new HashSet<string> { "a", "b", "c", "e" }, default);
-        Assert.Equal(
+        await client.SetWantedFilesAsync(Hash, Files(("a", FilePriority.Maximum), ("b", FilePriority.Normal), ("c", FilePriority.Normal), ("e", FilePriority.High)), default);
+        Assert.Equal( // The first one is complete, so its priority does not matter.
             ["", $"hashes={Hash}", $"hash={Hash}&id=1%7C2&priority=1", $"hash={Hash}&id=3&priority=0", $"hashes={Hash}", ""],
             server.Requests.Select(r => r.Body));
 
         server.Requests.Clear();
-        await client.SetWantedFilesAsync(Hash, new HashSet<string> { "a", "d", "e" }, default);
+        await client.SetWantedFilesAsync(Hash, Files(("a", FilePriority.Normal), ("d", FilePriority.Maximum), ("e", FilePriority.High)), default);
         Assert.Equal(["", $"hashes={Hash}", ""], server.Requests.Select(r => r.Body)); // Only started.
 
         server.Requests.Clear();
-        await Assert.ThrowsAsync<ArgumentException>(() => client.SetWantedFilesAsync(Hash, new HashSet<string> { "a", "x" }, default));
-        await Assert.ThrowsAsync<ArgumentException>(() => client.SetWantedFilesAsync(Hash, new HashSet<string>(), default));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.SetWantedFilesAsync(Hash, Files(("a", FilePriority.Normal), ("x", FilePriority.Normal)), default));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.SetWantedFilesAsync(Hash, Files(), default));
         Assert.Equal(2, server.Requests.Count);
+
+        // Another order of the same files does not stop the torrent, nor start it.
+        server.Requests.Clear();
+        await client.SetPrioritiesAsync(Hash, Files(("a", FilePriority.Normal), ("d", FilePriority.High), ("e", FilePriority.Normal)), default);
+        Assert.Equal(["", $"hash={Hash}&id=3&priority=6", $"hash={Hash}&id=4&priority=1"], server.Requests.Select(r => r.Body));
+
+        static Dictionary<string, FilePriority> Files(params (string Name, FilePriority Priority)[] files) => files.ToDictionary(f => f.Name, f => f.Priority);
     }
 
     [Theory]

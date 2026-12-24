@@ -98,7 +98,7 @@ public sealed partial class QBittorrentClient(HttpClient http, QBittorrentSettin
     public async Task<IReadOnlyList<TorrentFile>> GetFilesAsync(TorrentStatus torrent, CancellationToken ct)
     {
         return (await GetFileEntriesAsync(torrent.Hash, ct))
-            .Select(f => new TorrentFile(f.Name, Path.GetFullPath(f.Name, torrent.SavePath), f.Size, f.Progress, f.IsWanted))
+            .Select(f => new TorrentFile(f.Name, Path.GetFullPath(f.Name, torrent.SavePath), f.Size, f.Progress, f.Priority))
             .ToList();
     }
 
@@ -107,28 +107,43 @@ public sealed partial class QBittorrentClient(HttpClient http, QBittorrentSettin
     /// goes back to downloading, and is not reported as complete any more once this returns. It can take minutes until it finds
     /// peers again. Files that are no longer wanted stay on disk as far as they are there.
     /// </summary>
-    /// <param name="wanted">Names in the torrent.</param>
+    /// <param name="wanted">Names in the torrent, with their priorities.</param>
     /// <exception cref="ArgumentException">The torrent does not have one of them, or none is wanted. Nothing was changed.</exception>
-    public async Task SetWantedFilesAsync(string hash, IReadOnlySet<string> wanted, CancellationToken ct)
+    public async Task SetWantedFilesAsync(string hash, IReadOnlyDictionary<string, FilePriority> wanted, CancellationToken ct)
     {
         var files = await GetFileEntriesAsync(hash, ct);
-        if (wanted.Count == 0 || !wanted.IsSubsetOf(files.Select(f => f.Name)))
-            throw new ArgumentException($"torrent {hash} does not have these files: {string.Join(", ", wanted)}", nameof(wanted));
+        if (wanted.Count == 0 || wanted.Keys.Except(files.Select(f => f.Name)).Any())
+            throw new ArgumentException($"torrent {hash} does not have these files: {string.Join(", ", wanted.Keys)}", nameof(wanted));
 
-        var changed = files.Where(f => f.IsWanted != wanted.Contains(f.Name)).ToLookup(f => wanted.Contains(f.Name), f => f.Index);
-        if (changed.Count > 0)
-        {
-            // Without a stop in between, qBittorrent forgets how long the torrent has seeded, and does not ask the tracker for
-            // peers until the next regular announce.
+        // Without a stop in between, qBittorrent forgets how long the torrent has seeded, and does not ask the tracker for
+        // peers until the next regular announce.
+        if (files.Any(f => f.IsWanted != wanted.ContainsKey(f.Name)))
             await PostAsync("torrents/stop", ct, ("hashes", hash));
-            foreach (var indexes in changed)
-                await PostAsync("torrents/filePrio", ct, ("hash", hash), ("id", string.Join('|', indexes)), ("priority", indexes.Key ? "1" : "0"));
-        }
+        await SetPrioritiesAsync(hash, files, wanted, ct);
         await PostAsync("torrents/start", ct, ("hashes", hash));
 
-        var isMissing = files.Any(f => wanted.Contains(f.Name) && f.Progress < 1);
+        var isMissing = files.Any(f => wanted.ContainsKey(f.Name) && f.Progress < 1);
         await WaitForAsync(hash, t => t.State != TorrentState.Stopped && !(isMissing && t.State == TorrentState.Complete), ct);
     }
+
+    /// <summary>Changes the priorities of the files that a torrent downloads already, whether or not it is paused.</summary>
+    /// <param name="wanted">All of them.</param>
+    public async Task SetPrioritiesAsync(string hash, IReadOnlyDictionary<string, FilePriority> wanted, CancellationToken ct) =>
+        await SetPrioritiesAsync(hash, await GetFileEntriesAsync(hash, ct), wanted, ct);
+
+    private async Task SetPrioritiesAsync(string hash, FileEntry[] files, IReadOnlyDictionary<string, FilePriority> wanted, CancellationToken ct)
+    {
+        var changed = files
+            // The order does not matter any more for a file that is complete.
+            .Where(f => f.IsWanted != wanted.ContainsKey(f.Name) || (f.Progress < 1 && f.Priority != wanted.GetValueOrDefault(f.Name)))
+            .ToLookup(f => wanted.GetValueOrDefault(f.Name), f => f.Index);
+        foreach (var indexes in changed)
+            await PostAsync("torrents/filePrio", ct, ("hash", hash), ("id", string.Join('|', indexes)), ("priority", $"{(int)indexes.Key}"));
+    }
+
+    /// <summary>See <see cref="Contracts.ServerSettings.AddsUnreachablePeer"/>. The address is the discard port of qBittorrent's own machine.</summary>
+    public Task AddUnreachablePeerAsync(string hash, CancellationToken ct) =>
+        PostAsync("torrents/addPeers", ct, ("hashes", hash), ("peers", "127.0.0.1:9"));
 
     /// <summary>
     /// Whether the site has deleted the torrent, as its tracker says. False while the tracker has not answered or does not
@@ -273,10 +288,9 @@ public sealed partial class QBittorrentClient(HttpClient http, QBittorrentSettin
     private sealed record ParsedTorrent(string Hash);
 
     /// <param name="Name">The path in the torrent, with its folder.</param>
-    /// <param name="Priority">0 for a file that is not downloaded.</param>
-    private sealed record FileEntry(int Index, string Name, long Size, double Progress, int Priority)
+    private sealed record FileEntry(int Index, string Name, long Size, double Progress, FilePriority Priority)
     {
-        public bool IsWanted => Priority > 0;
+        public bool IsWanted => Priority != FilePriority.None;
     }
 
     /// <param name="Msg">From the tracker when it answered, else qBittorrent's own words.</param>

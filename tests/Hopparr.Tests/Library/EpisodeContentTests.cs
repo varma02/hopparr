@@ -133,5 +133,5 @@ public sealed class EpisodeContentTests
     private static IReadOnlyList<EpisodeVideo> Read(string torrent, params string[] names) => EpisodeContent.Read(Files(names), torrent);
 
     private static List<TorrentFile> Files(params string[] names) =>
-        names.Select(n => new TorrentFile(n, "/downloads/" + n, TorrentContent.IsSample(n) || n.EndsWith("srt") ? 1000 : Episode, 1, true)).ToList();
+        names.Select(n => new TorrentFile(n, "/downloads/" + n, TorrentContent.IsSample(n) || n.EndsWith("srt") ? 1000 : Episode, 1, FilePriority.Normal)).ToList();
 }
