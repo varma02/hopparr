@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "1.1.0.0",
+        "changelog": "Update the Hopparr container to 1.1 at the same time: this version needs it. Copy its /data first. Changes to settings and limits no longer overwrite each other, and releases of titles with an apostrophe are found.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/varma02/hopparr/plugin/hopparr_1.1.0.0.zip",
+        "checksum": "5910443b9edc1e299a5d7868e14fafb1",
+        "timestamp": "2026-12-24T10:00:27Z"
+      },
+      {
         "version": "1.0.0.0",
         "changelog": "First release.",
         "targetAbi": "12.4.0.0",
