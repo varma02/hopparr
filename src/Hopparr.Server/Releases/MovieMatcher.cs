@@ -26,6 +26,8 @@ public static partial class MovieMatcher
         var name = ReleaseName.Normalize(torrent.Name) + " ";
         var afterTitle = new[] { movie.HungarianTitle, movie.OriginalTitle }
             .OfType<string>()
+            // "Ocean's Eleven" is "Oceans.Eleven" or "Ocean.s.Eleven".
+            .SelectMany(title => new[] { title, title.Replace('\'', ' ').Replace('’', ' ') })
             .Select(title => ReleaseName.Normalize(title) + " ")
             .Where(title => title != " " && name.StartsWith(title, StringComparison.Ordinal))
             .Select(title => name[title.Length..])

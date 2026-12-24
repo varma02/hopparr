@@ -12,6 +12,8 @@ public class MovieMatcherTests
     [Theory]
     [InlineData("Ocean's Eleven", "Oceans.Eleven.2001.1080p.BluRay", MovieMatch.Same)]
     [InlineData("Ocean's Eleven", "Ocean's Eleven (2001) 1080p", MovieMatch.Same)]
+    [InlineData("Ocean's Eleven", "Ocean.s.Eleven.2001.1080p", MovieMatch.Same)]
+    [InlineData("Ocean's Eleven", "Oceans.Twelve.2001.1080p", MovieMatch.Other)]
     [InlineData("Ocean’s Eleven", "Ocean's.Eleven.2001", MovieMatch.Same)]
     [InlineData("Élősködők", "Eloskodok.2001.720p", MovieMatch.Same)]
     [InlineData("Eloskodok", "ÉLŐSKÖDŐK_2001_720p", MovieMatch.Same)]
