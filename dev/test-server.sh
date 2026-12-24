@@ -51,12 +51,12 @@ post Startup/User '{"Name":"admin","Password":"admin-test"}'
 post Startup/Complete ''
 client+=", Token=\"$(post Users/AuthenticateByName '{"Username":"admin","Pw":"admin-test"}' | jq -r .AccessToken)\""
 post Users/New '{"Name":"anna","Password":"anna-test"}' > /dev/null
-post 'Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=true' \
+post 'Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=false' \
   '{"LibraryOptions":{"PathInfos":[{"Path":"/media"}],"EnableInternetProviders":false,"TypeOptions":[{"Type":"Movie","MetadataFetchers":[],"ImageFetchers":[]}]}}'
-post 'Library/VirtualFolders?name=Shows&collectionType=tvshows&refreshLibrary=true' \
+post 'Library/VirtualFolders?name=Shows&collectionType=tvshows&refreshLibrary=false' \
   '{"LibraryOptions":{"PathInfos":[{"Path":"/shows"}],"EnableInternetProviders":false,"TypeOptions":[{"Type":"Series","MetadataFetchers":[],"ImageFetchers":[]},{"Type":"Season","MetadataFetchers":[],"ImageFetchers":[]},{"Type":"Episode","MetadataFetchers":[],"ImageFetchers":[]}]}}'
 post Plugins/6b1f0c3e52c44a0e9d0b7f5f3c1a8e42/Configuration '{"ContainerUrl":"http://127.0.0.1:8080","Secret":"stub-secret"}'
-# Jellyfin's first scan can start before it knows the new libraries, and then finds nothing.
+# Only now: a scan that starts before both libraries have their options finds nothing, or looks up the invented IDs online.
 until curl -sf -H "Authorization: $client" "$server/Items?recursive=true&includeItemTypes=Movie,Episode&limit=0" | jq -e '.TotalRecordCount >= 10' > /dev/null; do
   curl -sf -X POST -H "Authorization: $client" "$server/Library/Refresh"
   sleep 3
