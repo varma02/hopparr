@@ -98,7 +98,5 @@ public static class ServerApp
     {
         AutomaticDecompression = DecompressionMethods.All,
         PooledConnectionLifetime = TimeSpan.FromMinutes(15),
-        // A movie search needs up to 20 connections to TMDB, and opening them can take longer than the search itself.
-        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(15),
     };
 }
