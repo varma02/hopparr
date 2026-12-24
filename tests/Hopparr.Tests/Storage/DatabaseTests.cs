@@ -278,6 +278,25 @@ public sealed class DatabaseTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Reports_of_users_are_kept_after_an_update()
+    {
+        var file = Path.Combine(folder.FullName, "hopparr.db");
+        var (id, user) = (Guid.NewGuid(), Guid.NewGuid());
+        CreateVersion1(file, connection => connection.Execute(
+            """
+            INSERT INTO reports VALUES ($id, '{"ItemId":"00000000-0000-0000-0000-000000000001","Kind":"Movie","Title":"Vasrét","Year":2020,"Season":null,
+                "Episode":null,"EpisodeTitle":null,"PosterItemId":"00000000-0000-0000-0000-000000000001","TmdbId":100,"ImdbId":null}',
+                'Other', 'Rossz', $user, 'Béla', 1000, 'Open')
+            """,
+            ("$id", id), ("$user", user)));
+
+        var (report, reporter, finding) = new ReportStore(new Database(file), alertText: null!).GetNewest(closed: 0).Reports.Single();
+
+        Assert.Equal((id, "Vasrét", 100, null, "Rossz", ReportProblem.Other), (report.Id, report.Item.Title, report.Item.TmdbId, report.Item.TvdbId, report.Message, report.Problem));
+        Assert.Equal((new Requester(user, "Béla"), null), (reporter, finding));
+    }
+
     /// <summary>A database as Hopparr 1.0 made it. Its scripts are never changed, so they are taken from where they are.</summary>
     private static void CreateVersion1(string file, Action<SqliteConnection> fill)
     {

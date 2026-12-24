@@ -42,16 +42,16 @@ public sealed partial class AlertText(SettingsStore settings)
         "episodesMissing",
         ("season", Name(request)), ("episodes", string.Join(", ", episodes.Select(e => $"S{request.Season:00}E{e:00}"))));
 
-    public string Reported(AdminReportView added)
+    public string Reported(ReportView report, Requester reporter)
     {
-        var item = added.Report.Item;
+        var item = report.Item;
         var number = (item.Season is { } season ? $"S{season:00}" : "") + (item.Episode is { } episode ? $"E{episode:00}" : "");
         return Text(
             "reported",
             ("title", $"{Escape(item.Title)} {number}".TrimEnd()),
-            ("name", Escape(added.Reporter.UserName)),
-            ("problem", Text($"problem{added.Report.Problem}")),
-            ("message", added.Report.Message is { } message ? "\n> " + Escape(message).ReplaceLineEndings("\n> ") : ""));
+            ("name", Escape(reporter.UserName)),
+            ("problem", Text($"problem{report.Problem}")),
+            ("message", report.Message is { } message ? "\n> " + Escape(message).ReplaceLineEndings("\n> ") : ""));
     }
 
     public string LoginRequired(string siteId) => Text("loginRequired", ("site", Escape(siteId)));

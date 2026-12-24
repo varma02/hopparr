@@ -243,10 +243,10 @@ item="$(in_jellyfin 3 | jq -r .Id)"
 report() { curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: $anna" -H 'Content-Type: application/json' -d "$1" "$server/Hopparr/Reports"; }
 expect 'it is sent' "$(report "{\"itemId\":\"$item\",\"problem\":\"Audio\",\"message\":\"Csak *angol*\"}")" 200
 expect 'not for something unknown' "$(report '{"itemId":"7e0d1b34-0b5f-4c3c-9d5f-2f7a4f2b8d11","problem":"Audio"}')" 404
-expect 'the admin sees who reported what' "$(admin GET 'reports?closed=50' | jq -c '.reports[] | select(.report.item.kind == "Movie") | [.report.item.imdbId, .report.problem, .report.message, .report.status, .reporter.userName]')" '["tt0000003","Audio","Csak *angol*","Open","anna"]'
+expect 'the admin sees who reported what' "$(admin GET 'reports?closed=50' | jq -c '.reports[] | select(.report.item.kind == "Movie" and .reporter) | [.report.item.imdbId, .report.problem, .report.message, .report.status, .reporter.userName]')" '["tt0000003","Audio","Csak *angol*","Open","anna"]'
 sleep 7
 expect 'Discord says so' "$(discord | grep -c 'anna hibát jelentett (hang)')" 1
-id="$(admin GET 'reports?closed=50' | jq -r 'first(.reports[] | select(.report.item.kind == "Movie")).report.id')"
+id="$(admin GET 'reports?closed=50' | jq -r 'first(.reports[] | select(.report.item.kind == "Movie" and .reporter)).report.id')"
 expect 'resolved' "$(admin POST "reports/$id/resolve" | jq -r .report.status)" Resolved
 expect 'the user sees that' "$(get "$anna" Hopparr/Reports | jq -c '[.[] | select(.item.kind == "Movie").status]')" '["Resolved"]'
 expect 'and nobody else' "$(get "$bela" Hopparr/Reports | jq -c 'map(select(.item.kind == "Movie"))')" '[]'

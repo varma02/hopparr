@@ -21,7 +21,7 @@ mkdir -p "$data/cache" "$data/media" "$data/shows" "$plugins/FileTransformation_
 curl -sfL -o dev/.run/file-transformation.zip \
   https://github.com/IAmParadox27/jellyfin-plugin-file-transformation/releases/download/3.0.3.0/Release-12.4.0.zip
 unzip -oq dev/.run/file-transformation.zip -d "$plugins/FileTransformation_3.0.3.0"
-cp -r artifacts/Hopparr_1.1.0.0 "$plugins/"
+cp -r artifacts/Hopparr_1.2.0.0 "$plugins/"
 ./dev.sh build dev/stub.cs -o dev/.run/stub
 podman run --rm --security-opt label=disable -v "$PWD/dev/.run/node:/n" -w /n \
   mcr.microsoft.com/playwright:v1.66.1-noble npm install --no-audit --no-fund playwright@1.66.1
@@ -56,4 +56,9 @@ post 'Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=tr
 post 'Library/VirtualFolders?name=Shows&collectionType=tvshows&refreshLibrary=true' \
   '{"LibraryOptions":{"PathInfos":[{"Path":"/shows"}],"EnableInternetProviders":false,"TypeOptions":[{"Type":"Series","MetadataFetchers":[],"ImageFetchers":[]},{"Type":"Season","MetadataFetchers":[],"ImageFetchers":[]},{"Type":"Episode","MetadataFetchers":[],"ImageFetchers":[]}]}}'
 post Plugins/6b1f0c3e52c44a0e9d0b7f5f3c1a8e42/Configuration '{"ContainerUrl":"http://127.0.0.1:8080","Secret":"stub-secret"}'
+# Jellyfin's first scan can start before it knows the new libraries, and then finds nothing.
+until curl -sf -H "Authorization: $client" "$server/Items?recursive=true&includeItemTypes=Movie,Episode&limit=0" | jq -e '.TotalRecordCount >= 10' > /dev/null; do
+  curl -sf -X POST -H "Authorization: $client" "$server/Library/Refresh"
+  sleep 3
+done
 echo "Ready at $server"

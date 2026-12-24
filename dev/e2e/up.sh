@@ -126,7 +126,7 @@ echo "== Jellyfin"
 podman create --name hopparr-e2e-jellyfin --network hopparr-e2e --network hopparr-e2e-local -p 127.0.0.1:18099:8096 \
   -v hopparr-e2e-downloads:/downloads -v hopparr-e2e-media:/media docker.io/jellyfin/jellyfin:12.4
 mkdir -p "$run/plugins"
-cp -r "$run/FileTransformation_3.0.3.0" artifacts/Hopparr_1.1.0.0 "$run/plugins/"
+cp -r "$run/FileTransformation_3.0.3.0" artifacts/Hopparr_1.2.0.0 "$run/plugins/"
 podman cp "$run/plugins" hopparr-e2e-jellyfin:/config/plugins
 podman start hopparr-e2e-jellyfin
 server=http://127.0.0.1:18099

@@ -90,6 +90,15 @@ For this, Jellyfin's options "Throttle Transcodes" and "Delete segments" (Dashbo
 ## Problem reports
 The flag button on the page of a movie, series, season or episode reports a problem with it. The report goes to Discord and to the panel's Problems tab, where an admin resolves or ignores it. The user sees the outcome under "My requests".
 
+"Scan the library" on the same tab looks for problems by itself:
+
+- **Movies** without a playable file, or without a version that fits the qualities, languages and blocked words under Quality. The size doesn't matter.
+- **Missing episodes** of a season that you have, once they have been out for the days set under Settings.
+- **Missing seasons** before one that you have.
+- **Downloads** whose name is clearly that of another movie, series or season.
+
+What has an open request is left out. A later scan doesn't report again what you ignored, and resolves what is gone. Discord gets no message about it.
+
 ## Update and back up
 The container and the plugin belong together, so update both:
 

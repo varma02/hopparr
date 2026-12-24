@@ -4,6 +4,7 @@ using Hopparr.Server.Downloads;
 using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
 using Hopparr.Server.Requests;
+using Hopparr.Server.Scan;
 using Hopparr.Server.Sites;
 using Hopparr.Server.Storage;
 using Microsoft.AspNetCore.Http.Json;
@@ -26,6 +27,10 @@ public static class AdminEndpoints
         admin.MapPost("/reports/{id:guid}/resolve", (Guid id, ReportStore reports) => Close(id, ReportStatus.Resolved, reports));
 
         admin.MapPost("/reports/{id:guid}/ignore", (Guid id, ReportStore reports) => Close(id, ReportStatus.Ignored, reports));
+
+        admin.MapGet("/scan", (LibraryScan scan) => scan.View);
+
+        admin.MapPost("/scan", (LibraryScan scan) => scan.Start());
 
         admin.MapGet("/movies", async (string q, Language lang, RequestService service, CancellationToken ct) =>
             string.IsNullOrWhiteSpace(q)

@@ -382,13 +382,31 @@
     "reconnectsFasterHelp": "Ha egy már kész évadcsomaghoz újabb évad kerül, a qBittorrent néha csak fél óra múlva csatlakozik újra a seedekhez. Ha ez be van kapcsolva, a Hopparr egy elérhetetlen helyi címet is felvesz peernek, és ettől a qBittorrent újra csatlakozik.",
     "openReports": "Nyitott",
     "closedReports": "Lezárt",
-    "noReports": "Senki sem jelentett hibát.",
+    "noReports": "Nincsenek hibák.",
     "reportedBy": "Jelentette:",
+    "foundByScan": "Az ellenőrzés találta",
+    "anotherTitle": "A letöltés valami másnak tűnik:",
+    "scanLibrary": "Könyvtár ellenőrzése",
+    "scanHelp": "Megkeresi a lejátszható fájl nélküli vagy a minőségi profilnak nem megfelelő filmeket, a hiányzó részeket és évadokat, és azokat a letöltéseket, amelyeket valami másról neveztek el. Amit figyelmen kívül hagysz, azt nem jelzi újra.",
+    "scanStarting": "Lekérdezés a Jellyfinből…",
+    "scanning": "{checked} / {total} ellenőrizve…",
+    "scanFinished": "Utolsó ellenőrzés ({time}): {found} új, {resolved} megoldódott.",
+    "scanUnchecked": "{count} nem volt ellenőrizhető, mert egy szolgáltatás nem válaszolt. A naplóban több is van róla.",
+    "scanProblems": {
+      "ServiceUnavailable": "Az utolsó ellenőrzés leállt, mert a Jellyfin, a TMDB vagy a TVDB nem válaszolt. Semmi sem változott.",
+      "LibraryUnavailable": "Az utolsó ellenőrzés leállt, mert egy könyvtár vagy a letöltések mappája nem érhető el. Semmi sem változott.",
+      "Failed": "Az utolsó ellenőrzés váratlan hiba miatt leállt. A Hopparr konténer naplójában lehet róla több."
+    },
     "problems": {
       "Video": "Kép",
       "Audio": "Hang",
       "Subtitles": "Felirat",
-      "Other": "Valami más"
+      "Other": "Valami más",
+      "NoMedia": "Nincs lejátszható fájl",
+      "Quality": "Minőség",
+      "MissingEpisodes": "Hiányzó részek",
+      "MissingSeasons": "Hiányzó évadok",
+      "WrongTitle": "Eltérő cím"
     },
     "reportStatuses": {
       "Resolved": "Megoldva",

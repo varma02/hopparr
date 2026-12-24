@@ -4,6 +4,7 @@
 #:property PublishAot=false
 #:include stub-series.cs
 #:include stub-series-admin.cs
+#:include stub-scan.cs
 
 // A stand-in for the Hopparr container, with invented movies: ./dev.sh run dev/stub.cs. The series are in stub-series.cs and stub-series-admin.cs.
 // Each movie's request walks through the statuses listed for it, one step every few seconds.
@@ -243,7 +244,10 @@ admin.MapPost("/requests/{id:guid}/{action:regex(^(approve|deny|allow|pause|resu
     }
     return Results.Ok(AdminView(request, lang));
 });
-AdminReportView ShowReport((ReportView Report, string User) r) => new(r.Report, new Requester(Guid.Parse(r.User), "anna"));
+AdminReportView ShowReport((ReportView Report, string User) r) => StubScan.Findings.TryGetValue(r.Report.Id, out var finding)
+    ? new(r.Report, null, finding)
+    : new(r.Report, new Requester(Guid.Parse(r.User), "anna"));
+StubScan.Map(admin, app, report => reports.Add((report, "")));
 admin.MapGet("/reports", (int closed) =>
 {
     var others = reports.Where(r => r.Report.Status != ReportStatus.Open).Reverse().ToList();

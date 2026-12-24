@@ -166,6 +166,23 @@ public sealed class Database
             FROM old_alerts LEFT JOIN season_requests ON source LIKE season_requests.id || '/%';
         DROP TABLE old_alerts;
         """,
+        // The scan reports problems, too.
+        """
+        ALTER TABLE reports RENAME TO old_reports;
+        CREATE TABLE reports (
+            id TEXT PRIMARY KEY,
+            item TEXT NOT NULL,
+            problem TEXT NOT NULL,
+            message TEXT,
+            user_id TEXT, -- Null for what the scan found, like the name.
+            user_name TEXT,
+            created_at INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            finding TEXT -- JSON: what exactly the scan found. Null for what a user reported.
+        ) STRICT;
+        INSERT INTO reports SELECT id, item, problem, message, user_id, user_name, created_at, status, NULL FROM old_reports;
+        DROP TABLE old_reports;
+        """,
     ];
 
     private readonly string connectionString;

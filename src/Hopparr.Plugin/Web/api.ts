@@ -103,6 +103,7 @@ export interface EpisodeDownload {
     waitSeconds: number | null;
 }
 
+/** What a user can report. */
 export type ReportProblem = 'Video' | 'Audio' | 'Subtitles' | 'Other';
 export type ReportStatus = 'Open' | 'Resolved' | 'Ignored';
 
@@ -119,6 +120,8 @@ export interface ReportedItem {
     /** Only for a movie, like imdbId. */
     tmdbId: number | null;
     imdbId: string | null;
+    /** Only for what the scan found of a series. */
+    tvdbId: number | null;
 }
 
 export interface ReportView {

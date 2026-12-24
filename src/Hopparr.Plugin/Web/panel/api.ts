@@ -1,4 +1,4 @@
-import type { RefusalReason, ReportView, RequestView, SeasonRequestView } from '../api';
+import type { RefusalReason, ReportProblem, ReportView, RequestView, SeasonRequestView } from '../api';
 import * as http from '../http';
 import { texts } from './texts';
 
@@ -60,8 +60,35 @@ export interface AdminReports {
 }
 
 export interface AdminReportView {
-    report: ReportView;
-    reporter: { userName: string };
+    report: Omit<ReportView, 'problem'> & { problem: ReportProblem | 'NoMedia' | 'Quality' | 'MissingEpisodes' | 'MissingSeasons' | 'WrongTitle' };
+    /** Null for what the scan found. */
+    reporter: { userName: string } | null;
+    /** Only for what the scan found. */
+    finding: ScanFinding | null;
+}
+
+export interface ScanFinding {
+    /** Of the missing episodes or seasons. */
+    numbers: number[];
+    /** The names of the downloads, or the paths of files that do not come from one. */
+    files: string[];
+    /** Why the quality profile does not allow the movie. */
+    rejections: RejectionReason[];
+}
+
+export interface ScanView {
+    isRunning: boolean;
+    /** Of the total, which is 0 until the movies and series are counted. */
+    checked: number;
+    total: number;
+    /** The scan before, since the container was started. */
+    last: {
+        outcome: 'Finished' | 'ServiceUnavailable' | 'LibraryUnavailable' | 'Failed';
+        finishedAt: string;
+        found: number;
+        resolved: number;
+        unchecked: number;
+    } | null;
 }
 
 export type RejectionReason =

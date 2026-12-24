@@ -6,6 +6,7 @@ using Hopparr.Server.Jellyfin;
 using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
 using Hopparr.Server.Requests;
+using Hopparr.Server.Scan;
 using Hopparr.Server.Shows;
 using Hopparr.Server.Sites;
 using Hopparr.Server.Storage;
@@ -66,6 +67,9 @@ public static class ServerApp
             .AddSingleton<SeasonWorkflow>()
             .AddSingleton<SeasonService>()
             .AddSingleton<SeasonViews>()
+            .AddSingleton<MovieCheck>()
+            .AddSingleton<SeriesCheck>()
+            .AddSingleton<LibraryScan>()
             .AddHostedService<Worker>()
             .Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true)
             .ConfigureHttpJsonOptions(o =>

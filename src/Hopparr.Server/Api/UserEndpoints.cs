@@ -48,9 +48,11 @@ public static class UserEndpoints
             CreateReport body, Caller caller, ReportStore reports, JellyfinClient jellyfin, TimeProvider clock, CancellationToken ct) =>
         {
             var message = string.IsNullOrWhiteSpace(body.Message) ? null : body.Message.Trim();
+            // The others are for the scan.
+            if (body.Problem is not (ReportProblem.Video or ReportProblem.Audio or ReportProblem.Subtitles or ReportProblem.Other)) throw new ApiException(ErrorCode.InvalidInput);
             if (message is null ? body.Problem == ReportProblem.Other : message.Length > MaxMessageLength) throw new ApiException(ErrorCode.InvalidInput);
             var report = new ReportView(Guid.NewGuid(), body.Item, body.Problem, message, ReportStatus.Open, clock.GetUtcNow());
-            reports.Add(new AdminReportView(report, new Requester(caller.UserId, await jellyfin.GetUserNameAsync(caller.UserId, ct))));
+            reports.Add(report, new Requester(caller.UserId, await jellyfin.GetUserNameAsync(caller.UserId, ct)));
             return report;
         });
 

@@ -424,6 +424,28 @@ expect 'the admin sees which episode' "$(jq -c '[.report.item.title, .report.ite
 told 'Discord says so' 1 'First Light S01E02.*béla hibát jelentett (kép).*Kockás'
 expect 'resolved' "$(admin POST "reports/$(jq -r .report.id <<< "$report")/resolve" | jq -r .report.status)" Resolved
 
+say '== p. scan the library'
+# Episode 3 of the first season and the whole second one disappear, and an episode of Amber Field is really one of Quiet Marsh.
+on_disk 'cd /media/series; other="$(readlink "$(ls Quiet\ Marsh*/*/*S03E01.mkv)")"; ln -sf "$other" "$(ls Amber\ Field*/*/*S01E02.mkv)"; rm Quiet\ Marsh*/*/*S01E03.mkv Quiet\ Marsh*/*/*S02E01.mkv'
+curl -sSf -X POST -H "Authorization: $administrator" "$server/Library/Refresh"
+wait_for 'Jellyfin noticed' 60 is_listed 'Quiet Marsh' '1x01 3x01'
+scan() {
+  admin POST scan > /dev/null
+  until admin GET scan | jq -e '.isRunning | not' > /dev/null; do sleep 0.5; done
+  admin GET scan | jq -c '.last | [.outcome, .unchecked]'
+}
+found() { admin GET 'reports?closed=0' | jq -c --arg title "$1" '[.reports[] | select(.finding and .report.item.title == $title) | [.report.problem, .report.item.season, .finding.numbers]] | sort'; }
+expect 'it finishes' "$(scan)" '["Finished",0]'
+expect 'what is missing' "$(found 'Quiet Marsh')" '[["MissingEpisodes",1,[3]],["MissingSeasons",null,[2]]]'
+expect 'the wrong download' "$(admin GET 'reports?closed=0' | jq -c '[.reports[] | select(.report.problem == "WrongTitle" and .report.item.title == "Amber Field") | [.report.item.season, .finding.files]]')" \
+  '[[1,["Quiet.Marsh.S03.720p.WEB-DL.x264.HUN.ENG-E2E"]]]'
+expect 'nothing about a complete one' "$(found 'First Light')" '[]'
+id="$(admin GET 'reports?closed=0' | jq -r '.reports[] | select(.report.problem == "MissingSeasons" and .report.item.title == "Quiet Marsh").report.id')"
+expect 'ignored' "$(admin POST "reports/$id/ignore" | jq -r .report.status)" Ignored
+expect 'another scan' "$(scan)" '["Finished",0]'
+expect 'does not bring it back' "$(found 'Quiet Marsh')" '[["MissingEpisodes",1,[3]]]'
+expect 'and finds nothing new' "$(admin GET scan | jq -c '[.last.found, .last.resolved]')" '[0,0]'
+
 say '== Discord got'
 sleep 7
 discord

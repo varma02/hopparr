@@ -1,6 +1,6 @@
 # Hopparr plan
 
-How Hopparr works inside, and why. Version 1.1 has everything that is described here; [What is left](#what-is-left) lists what does not exist or has not been tried yet. The [README](README.md) tells how to install and use it. "You" is the admin.
+How Hopparr works inside, and why. Version 1.2 has everything that is described here; [What is left](#what-is-left) lists what does not exist or has not been tried yet. The [README](README.md) tells how to install and use it. "You" is the admin.
 
 ## How it fits together
 - **Hopparr container** (C#, .NET 10): nCore, matching, qBittorrent, import, limits, Discord, SQLite database. It sits on the same Docker network as Jellyfin and qBittorrent, with no public Traefik route.
@@ -57,6 +57,11 @@ This is about movies; [Series](#series) tells what is different there.
 - Search leaves out what TMDB marks as adult, and obscure films with its keyword "softcore" (fewer than 50 votes). Wider keywords would hide films such as Taxi Driver. An IMDb ID finds every movie.
 - When a movie is already requested, others can join with "Kérem én is". It then appears in their "My requests" too, and they are told when it is ready. Joining doesn't count towards their limit.
 - Users can report a problem (picture, sound, subtitles or something else) from the page of any movie, series, season or episode in the library. The admin resolves or ignores the report in the panel, and the user sees the outcome under "My requests".
+- An admin can scan the library for problems. They are listed like those that users report, but without a Discord message.
+  - It finds movies without a playable file or with no version that the quality profile allows, missing episodes of seasons that are there, missing seasons before them, and downloads that are named after something else. Series are compared with TVDB, so nothing can be missing from one that it doesn't know.
+  - Movies and seasons with an open request are left out. An ignored problem stays ignored: only an episode, season or file that was not part of it is reported again. A problem that is gone is resolved.
+  - The names of downloads are compared loosely, because releases shorten titles. A similar title without a year can slip through. The names of real files in the library are not compared.
+  - Nothing is changed when a folder is not mounted or a service is down. A few movies or series that could not be checked are counted, and keep the problems they had.
 - Existing movies are listed from Jellyfin, so no Radarr import is needed. You can search for other releases of them, remove a version or delete them manually; Hopparr never acts on them by itself.
 
 ## Series

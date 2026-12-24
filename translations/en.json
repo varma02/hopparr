@@ -382,13 +382,31 @@
     "reconnectsFasterHelp": "When a season is added to a pack that is already complete, qBittorrent sometimes takes up to half an hour to connect to the seeds again. With this on, Hopparr also adds an unreachable local address as a peer, which makes it reconnect.",
     "openReports": "Open",
     "closedReports": "Closed",
-    "noReports": "Nobody has reported a problem.",
+    "noReports": "There are no problems.",
     "reportedBy": "Reported by:",
+    "foundByScan": "Found by a scan",
+    "anotherTitle": "The download seems to be of something else:",
+    "scanLibrary": "Scan the library",
+    "scanHelp": "Looks for movies without a playable file or outside the quality profile, missing episodes and seasons, and downloads that are named after something else. What you ignore isn't reported again.",
+    "scanStarting": "Asking Jellyfin what is in the library…",
+    "scanning": "Checked {checked} of {total}…",
+    "scanFinished": "Last scan ({time}): {found} new, {resolved} solved.",
+    "scanUnchecked": "{count} could not be checked, because a service didn't answer. The log has more.",
+    "scanProblems": {
+      "ServiceUnavailable": "The last scan stopped, because Jellyfin, TMDB or TVDB didn't answer. Nothing was changed.",
+      "LibraryUnavailable": "The last scan stopped, because a library or the downloads folder isn't available. Nothing was changed.",
+      "Failed": "The last scan stopped, because something unexpected went wrong. The Hopparr container's log may say more."
+    },
     "problems": {
       "Video": "Picture",
       "Audio": "Sound",
       "Subtitles": "Subtitles",
-      "Other": "Something else"
+      "Other": "Something else",
+      "NoMedia": "No playable file",
+      "Quality": "Quality",
+      "MissingEpisodes": "Missing episodes",
+      "MissingSeasons": "Missing seasons",
+      "WrongTitle": "Wrong title"
     },
     "reportStatuses": {
       "Resolved": "Resolved",

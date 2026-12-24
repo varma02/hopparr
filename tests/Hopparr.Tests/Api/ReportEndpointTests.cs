@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Hopparr.Server.Api;
+using Hopparr.Server.Scan;
 using Xunit;
 using static Hopparr.Tests.TestServer;
 
@@ -42,7 +43,8 @@ public sealed class ReportEndpointTests : IAsyncLifetime
     [InlineData(ReportProblem.Other, null)]
     [InlineData(ReportProblem.Other, "  ")]
     [InlineData(ReportProblem.Audio, 1001)]
-    public async Task A_message_that_is_missing_or_too_long_is_refused(ReportProblem problem, object? message)
+    [InlineData(ReportProblem.NoMedia, "Only for the scan")]
+    public async Task A_problem_with_a_message_that_is_missing_or_too_long_or_that_only_the_scan_reports_is_refused(ReportProblem problem, object? message)
     {
         var text = message is int length ? new string('x', length) : (string?)message;
 
@@ -61,7 +63,7 @@ public sealed class ReportEndpointTests : IAsyncLifetime
 
         var closed = await ReadAsync<AdminReportView>(await admin.PostAsync($"/api/admin/reports/{report.Id}/{action}", null));
 
-        Assert.Equal((report with { Status = expected }, User.UserId), (closed.Report, closed.Reporter.UserId));
+        Assert.Equal((report with { Status = expected }, User.UserId), (closed.Report, closed.Reporter?.UserId));
         Assert.Equal(expected, (await Client(User).GetFromJsonAsync<ReportView[]>("/api/reports"))!.Single().Status);
         await ErrorAsync(HttpStatusCode.Conflict, ErrorCode.WrongStatus, await admin.PostAsync($"/api/admin/reports/{report.Id}/resolve", null));
         await ErrorAsync(HttpStatusCode.NotFound, ErrorCode.ReportNotFound, await admin.PostAsync($"/api/admin/reports/{Guid.NewGuid()}/ignore", null));
@@ -103,6 +105,24 @@ public sealed class ReportEndpointTests : IAsyncLifetime
         Assert.Contains(@"**A \*folyó\* S01E12**", alert);
         Assert.EndsWith("\n> Csak \\*angol\\*\n> \\@everyone", alert);
         Assert.Single(await server.AlertsAsync());
+    }
+
+    [Fact]
+    public async Task An_admin_scans_the_library()
+    {
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client(User).PostAsync("/api/admin/scan", null)).StatusCode);
+        var admin = Client(Admin);
+        Assert.Equal(new ScanView(false, 0, 0, null), await admin.GetFromJsonAsync<ScanView>("/api/admin/scan"));
+        server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Gone", null, null, server.Folders.Library + "/gone.mkv"));
+        server.Folders.AddToLibrary("other.txt");
+
+        await ReadAsync<ScanView>(await admin.PostAsync("/api/admin/scan", null));
+        await server.Get<LibraryScan>().Running;
+
+        Assert.Equal((1, 1), (await admin.GetFromJsonAsync<ScanView>("/api/admin/scan")) is { IsRunning: false, Total: var total, Last: { Outcome: ScanOutcome.Finished, Found: var found } } ? (total, found) : default);
+        var problem = (await admin.GetFromJsonAsync<AdminReports>("/api/admin/reports?closed=0"))!.Reports.Single();
+        Assert.Equal((ReportProblem.NoMedia, null), (problem.Report.Problem, problem.Reporter));
+        await admin.PostAsync($"/api/admin/reports/{problem.Report.Id}/ignore", null);
     }
 
     private async Task<ReportView> ReportAsync(Caller caller, ReportedItem item, ReportProblem problem, string? message = null) =>

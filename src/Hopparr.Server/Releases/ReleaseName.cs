@@ -62,6 +62,9 @@ public sealed partial record ReleaseName(
         Proper().IsMatch(tags),
         Extras().IsMatch(tags));
 
+    /// <param name="word">Or a phrase, as an admin typed it.</param>
+    public bool HasWord(string word) => $" {Tags} ".Contains($" {Normalize(word)} ");
+
     /// <summary>Makes titles, names and words comparable: "Élősködők" and "Eloskodok" become equal.</summary>
     public static string Normalize(string text)
     {

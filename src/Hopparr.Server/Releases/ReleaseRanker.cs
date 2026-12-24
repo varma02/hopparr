@@ -94,7 +94,7 @@ public static class ReleaseRanker
             else if (IsTooLarge(profile.Qualities[qualityIndex])) rejections.Add(RejectionReason.TooLarge);
         }
         if (torrent.Seeders < profile.MinSeeders) rejections.Add(RejectionReason.TooFewSeeders);
-        if (profile.BlockedWords.Any(HasWord)) rejections.Add(RejectionReason.BlockedWord);
+        if (profile.BlockedWords.Any(name.HasWord)) rejections.Add(RejectionReason.BlockedWord);
 
         SortKey? keyAfterFetch = null;
         if (!isFetched && rejections.Count == 0)
@@ -117,22 +117,26 @@ public static class ReleaseRanker
 
         bool IsTooSmall(AllowedQuality allowed) => sizeGiB < allowed.MinGiB;
         bool IsTooLarge(AllowedQuality allowed) => sizeGiB > (allowed.LastResortGiB ?? allowed.MaxGiB);
-        bool HasWord(string word) => $" {name.Tags} ".Contains($" {ReleaseName.Normalize(word)} ");
 
         SortKey KeyFor(int languageTier, int qualityPosition) => (
             sizeGiB > profile.Qualities[qualityPosition].MaxGiB,
             languageTier,
             qualityPosition,
-            profile.PreferredWords.Count(w => !HasWord(w)),
+            profile.PreferredWords.Count(w => !name.HasWord(w)),
             -release.Seasons,
             name.IsProper ? 0 : 1,
             -torrent.Seeders);
 
-        int TierOf(Func<string, bool> hasAudio, Func<string, bool> hasSubtitles) => IndexOf(
-            profile.LanguageTiers,
-            t => t.Audio.All(l => hasAudio(l == Contracts.LanguageTier.Original ? originalLanguage : l))
-                && t.Subtitles.All(hasSubtitles));
+        int TierOf(Func<string, bool> hasAudio, Func<string, bool> hasSubtitles) =>
+            ReleaseRanker.TierOf(profile, originalLanguage, hasAudio, hasSubtitles);
     }
+
+    /// <returns>The index of the best language tier that fits, or -1.</returns>
+    /// <param name="originalLanguage">ISO 639-1 code, or <see cref="Contracts.LanguageTier.Original"/> when it is not known.</param>
+    public static int TierOf(QualityProfile profile, string originalLanguage, Func<string, bool> hasAudio, Func<string, bool> hasSubtitles) => IndexOf(
+        profile.LanguageTiers,
+        t => t.Audio.All(l => hasAudio(l == Contracts.LanguageTier.Original ? originalLanguage : l))
+            && t.Subtitles.All(hasSubtitles));
 
     private static Quality QualityOf(SiteTorrent torrent, ReleaseName name, TechInfo? tech) => QualityResolver.Resolve(
         torrent.Format == TorrentFormat.DvdImage ? ReleaseSource.DvdDisc : name.Source,

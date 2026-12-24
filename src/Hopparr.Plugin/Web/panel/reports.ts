@@ -1,19 +1,25 @@
-import type { ReportStatus } from '../api';
+import type { ReportedItem, ReportStatus } from '../api';
 import { element } from '../dom';
 import { posterOf, reportedTitle } from '../reports';
 import { language } from '../texts';
-import { type AdminReports, type AdminReportView, get, post } from './api';
+import { seasonName } from '../titles';
+import { type AdminReports, type AdminReportView, get, post, type ScanFinding } from './api';
+import { episodeNames } from './episodes';
 import { actionButton, type Section } from './forms';
 import { groupedList } from './groupedList';
 import type { View } from './navigation';
+import { scanCard } from './scan';
 import { texts } from './texts';
 import { badge, button, type Color, fact, poster } from './ui';
 
 const COLORS: Record<ReportStatus, Color> = { Open: 'warning', Resolved: 'success', Ignored: 'neutral' };
 
 export function reportsSection(go: (view: View) => void, showCount: (open: number) => void): Section {
+    const scan = scanCard(() => section.refresh());
     const section = groupedList({
         load: async closed => {
+            // Before the reports, so that these have everything of a scan that is done.
+            await scan.update();
             const { reports, hasMore } = await get<AdminReports>('reports', { closed: `${closed}` });
             return { items: reports, hasMore };
         },
@@ -26,12 +32,12 @@ export function reportsSection(go: (view: View) => void, showCount: (open: numbe
     });
     // For the number on the tab, before it is opened.
     void section.refresh();
-    return section;
+    return { root: element('div', 'hopparrStack', scan.root, section.root), open: section.open };
 }
 
-function reportRow({ report, reporter }: AdminReportView, go: (view: View) => void, refresh: () => Promise<void>) {
+function reportRow({ report, reporter, finding }: AdminReportView, go: (view: View) => void, refresh: () => Promise<void>) {
     const { id, item, problem, message, status, createdAt } = report;
-    const { tmdbId, title, year } = item;
+    const release = placeToSearch(item, finding);
     const link = element('a', '', reportedTitle(item));
     link.href = `#/details?id=${item.itemId}&serverId=${ApiClient.serverId()}`;
     const reportedAt = new Date(createdAt).toLocaleDateString(language(), { dateStyle: 'medium' });
@@ -47,11 +53,32 @@ function reportRow({ report, reporter }: AdminReportView, go: (view: View) => vo
                 badge(texts().problems[problem], 'info'),
                 ...status === 'Open' ? [] : [badge(texts().reportStatuses[status], COLORS[status])]),
             ...message ? [element('div', 'hopparrMessage', message)] : [],
-            element('div', 'hopparrFacts', fact('person', `${texts().reportedBy} ${reporter.userName} · ${reportedAt}`))),
+            ...finding ? findingDetails(problem, finding) : [],
+            element('div', 'hopparrFacts', reporter
+                ? fact('person', `${texts().reportedBy} ${reporter.userName} · ${reportedAt}`)
+                : fact('search', `${texts().foundByScan} · ${reportedAt}`))),
         element('div', 'hopparrButtons', ...status !== 'Open' ? [] : [
             actionButton(texts().resolve, () => close('resolve'), 'hp-btn-primary', 'check'),
-            ...tmdbId === null ? [] : [button(texts().searchManually,
-                () => go({ tab: 'search', movie: { tmdbId, title, year, posterUrl: posterOf(item) } }), '', 'search')],
+            ...release ? [button(texts().searchManually, () => go({ tab: 'search', ...release }), '', 'search')] : [],
             actionButton(texts().ignore, () => close('ignore'), 'hp-btn-ghost', 'close'),
         ]));
+}
+
+/** Null when it isn't known which movie or series it is. */
+function placeToSearch(item: ReportedItem, finding: ScanFinding | null): Omit<View, 'tab'> | null {
+    const { tmdbId, tvdbId, imdbId, title, year } = item;
+    const posterUrl = posterOf(item);
+    if (tmdbId) return { movie: { tmdbId, title, year, posterUrl } };
+    // Of several missing seasons, the first one.
+    const season = item.season ?? finding?.numbers[0];
+    return tvdbId && season ? { series: { tvdbId, imdbId, title, year, posterUrl }, season } : null;
+}
+
+function findingDetails(problem: AdminReportView['report']['problem'], { numbers, files, rejections }: ScanFinding) {
+    const missing = problem === 'MissingSeasons' ? numbers.map(seasonName).join(', ') : episodeNames(numbers);
+    const explanation = problem === 'WrongTitle' ? texts().anotherTitle : rejections.map(reason => texts().rejections[reason]).join(', ');
+    return [
+        ...[missing, explanation].filter(Boolean).map(line => element('div', 'hopparrMessage', line)),
+        ...files.map(file => element('div', 'hopparrPath', file)),
+    ];
 }
