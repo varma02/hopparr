@@ -10,7 +10,7 @@ using Hopparr.Server.Storage;
 namespace Hopparr.Server.Shows;
 
 /// <param name="Request">See <see cref="SeasonView"/>, like <paramref name="State"/>.</param>
-public sealed record SeasonOverview(SeasonProgress Progress, SeasonState State, SeasonRequest? Request);
+public sealed record SeasonOverview(SeasonFacts Facts, SeasonState State, SeasonRequest? Request);
 
 /// <param name="InLibrary">See <see cref="SeriesReleaseView"/>.</param>
 public sealed record FoundSeriesRelease(SeriesCandidate Candidate, int InLibrary, bool IsDownloading);
@@ -78,13 +78,13 @@ public sealed class SeasonService(
         return (details, details.Seasons.Select(season =>
         {
             var request = latest.GetValueOrDefault(season.Key);
-            var progress = new SeasonProgress(details, season.Key, request, episodes, now);
+            var facts = new SeasonFacts(details, season.Key, episodes, request?.Unfinished ?? [], now);
             var state = request is { IsActive: true } ? SeasonState.Requested
-                : progress.Aired.Count == 0 ? SeasonState.NotAired
-                : progress.IsComplete ? SeasonState.InLibrary
+                : facts.Aired.Count == 0 ? SeasonState.NotAired
+                : facts.IsComplete ? SeasonState.InLibrary
                 : request?.BlockAt(now, denialDays) is not null ? SeasonState.Denied
                 : SeasonState.Requestable;
-            return new SeasonOverview(progress, state, request);
+            return new SeasonOverview(facts, state, request);
         }).ToList());
     }
 
@@ -103,7 +103,7 @@ public sealed class SeasonService(
         var limit = LimitFor(caller);
         var (details, overviews) = await GetSeriesAsync(tvdbId, ct);
         var wanted = seasons.Distinct().Order()
-            .Select(number => overviews.SingleOrDefault(o => o.Progress.Season == number) ?? throw new ApiException(ErrorCode.InvalidInput))
+            .Select(number => overviews.SingleOrDefault(o => o.Facts.Season == number) ?? throw new ApiException(ErrorCode.InvalidInput))
             .ToList();
         foreach (var season in wanted)
         {
@@ -111,7 +111,7 @@ public sealed class SeasonService(
         }
 
         var requester = await RequesterAsync(caller, ct);
-        var requests = store.CreateOrJoin(wanted.ConvertAll(s => NewRequest(details, s.Progress.Season, requester)), limit);
+        var requests = store.CreateOrJoin(wanted.ConvertAll(s => NewRequest(details, s.Facts.Season, requester)), limit);
         return await StartAsync(requests, answerTime);
     }
 

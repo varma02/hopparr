@@ -20,15 +20,15 @@ public sealed class SeasonViews(
     {
         var torrents = await GetTorrentsAsync(seasons.Select(s => s.Request).OfType<SeasonRequest>(), ct);
         return new SeriesView(
-            Show(details.ShowIn(language), seasons.Any(s => s.Progress.InLibrary.Count > 0)),
+            Show(details.ShowIn(language), seasons.Any(s => s.Facts.InLibrary.Count > 0)),
             seasons.Select(s => new SeasonView(
-                s.Progress.Season,
-                s.Progress.Episodes.Count,
-                s.Progress.Aired.Count,
-                CountInLibrary(s.Progress),
-                s.Progress.Episodes.Min(e => e.AirsAt),
+                s.Facts.Season,
+                s.Facts.Episodes.Count,
+                s.Facts.Aired.Count,
+                CountInLibrary(s.Facts),
+                s.Facts.Episodes.Min(e => e.AirsAt),
                 s.State,
-                s.Request is null ? null : Show(s.Request, s.Progress, torrents, language, caller))).ToList());
+                s.Request is null ? null : Show(s.Request, s.Facts, torrents, language, caller))).ToList());
     }
 
     public async Task<SeasonRequestView> ShowAsync(SeasonRequest request, Language language, Caller caller, CancellationToken ct) =>
@@ -87,7 +87,7 @@ public sealed class SeasonViews(
     }
 
     private SeasonRequestView Show(
-        SeasonRequest request, SeasonProgress progress, IReadOnlyDictionary<string, TorrentStatus> torrents, Language language, Caller caller)
+        SeasonRequest request, SeasonFacts facts, IReadOnlyDictionary<string, TorrentStatus> torrents, Language language, Caller caller)
     {
         // A pack that replaces what is there already is not a user's business.
         var downloading = request.Status == RequestStatus.Downloading
@@ -105,10 +105,10 @@ public sealed class SeasonViews(
             request.Series.PosterUrl,
             request.Season,
             request.Status,
-            progress.Episodes.Count,
-            progress.Aired.Count,
-            CountInLibrary(progress),
-            progress.NextAirsAt,
+            facts.Episodes.Count,
+            facts.Aired.Count,
+            CountInLibrary(facts),
+            facts.NextAirsAt,
             downloading.Count == 0 ? null : size == 0 ? downloading.Average(t => t.Progress) : downloading.Sum(t => t.Progress * t.SizeBytes) / size,
             hasEta ? (long)downloading.Max(t => t.Eta ?? TimeSpan.Zero).TotalSeconds : null,
             request.CreatedAt,
@@ -119,7 +119,7 @@ public sealed class SeasonViews(
     }
 
     /// <summary>Jellyfin can have more episodes than TVDB, for example of a double one that TVDB counts once.</summary>
-    private static int CountInLibrary(SeasonProgress progress) => progress.Episodes.Count(e => progress.InLibrary.Contains(e.Number));
+    private static int CountInLibrary(SeasonFacts facts) => facts.Episodes.Count(e => facts.InLibrary.Contains(e.Number));
 
     private static IEnumerable<SeasonTorrent> Downloading(SeasonRequest request) => request.IsHalted ? [] : request.Downloads.Where(d => d.IsDownloading);
 

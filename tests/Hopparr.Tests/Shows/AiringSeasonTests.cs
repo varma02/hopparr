@@ -142,7 +142,7 @@ public sealed class AiringSeasonTests : SeasonScenario
         AddBySonarr(3, 1, isLink: true);
         Assert.Contains(await Server.Seasons.SearchAsync("show", Hopparr.Server.Movies.Language.English, default), f => f.Hit.TvdbId == Id);
         var season = (await Server.Seasons.GetSeriesAsync(Id, default)).Seasons[2];
-        Assert.Equal((SeasonState.Requestable, 1), (season.State, season.Progress.InLibrary.Count));
+        Assert.Equal((SeasonState.Requestable, 1), (season.State, season.Facts.InLibrary.Count));
 
         var request = await RequestAsync(3);
         Assert.Equal((RequestStatus.Airing, 0), (request.Status, Server.Site.Searches));
