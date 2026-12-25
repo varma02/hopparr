@@ -68,6 +68,8 @@ public abstract class LibraryFiles(
     /// <summary>Takes back what an import linked. Does nothing when the video is no longer a link to that download.</summary>
     public async Task UnlinkAsync(string videoPath, string target)
     {
+        // Another request can have renamed the folder a moment ago.
+        videoPath = library.Current(videoPath);
         if (library.KindOf(videoPath) is not (LibraryFileKind.Link or LibraryFileKind.BrokenLink) || LibraryFolder.TargetOf(videoPath) != target) return;
         try
         {
@@ -106,14 +108,18 @@ public abstract class LibraryFiles(
         }
     }
 
-    protected IReadOnlyList<LibraryVersion> Show(IEnumerable<JellyfinMediaSource> versions) => versions.Select(source => new LibraryVersion(
-        Guid.Parse(source.Id),
-        source.Path,
-        library.KindOf(source.Path),
-        source.Size,
-        source.MediaStreams.FirstOrDefault(s => s.Type == "Video") is { } video ? QualityResolver.ResolutionOf(video.Width, video.Height) : null,
-        Languages(source, "Audio"),
-        Languages(source, "Subtitle"))).ToList();
+    protected IReadOnlyList<LibraryVersion> Show(IEnumerable<JellyfinMediaSource> versions) => versions.Select(source =>
+    {
+        var path = library.Current(source.Path);
+        return new LibraryVersion(
+            Guid.Parse(source.Id),
+            path,
+            library.KindOf(path),
+            source.Size,
+            source.MediaStreams.FirstOrDefault(s => s.Type == "Video") is { } video ? QualityResolver.ResolutionOf(video.Width, video.Height) : null,
+            Languages(source, "Audio"),
+            Languages(source, "Subtitle"));
+    }).ToList();
 
     private static IReadOnlyList<string> Languages(JellyfinMediaSource source, string type) => source.MediaStreams
         .Where(s => s.Type == type && !s.IsForced && s.Language is not (null or "" or "und"))

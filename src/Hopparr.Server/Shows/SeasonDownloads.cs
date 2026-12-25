@@ -21,6 +21,7 @@ public sealed class SeasonDownloads(
     QBittorrentClient qBittorrent,
     SeriesImporter importer,
     SeriesLibrary library,
+    LibraryRenamer renamer,
     LibraryMonitor libraryMonitor,
     JellyfinClient jellyfin,
     SettingsStore settings,
@@ -169,7 +170,10 @@ public sealed class SeasonDownloads(
         ImportedEpisode imported;
         try
         {
-            imported = importer.Import(video, request.Series, await library.GetFoldersAsync(request.Series, ct));
+            var plan = await renamer.PlanAsync(request.Series, ct);
+            renamer.Apply(plan, own: request.Id);
+            request = request.MoveLinks(plan.Moves);
+            imported = importer.Import(video, request.Series, plan.Folder, plan.Blocked.Select(b => b.Path).ToList());
         }
         catch (ImportException e) when (!isComplete)
         {

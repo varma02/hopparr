@@ -27,7 +27,9 @@ This is about movies; [Series](#series) tells what is different there.
 6. When the download finishes, Hopparr symlinks it into the library, asks Jellyfin to scan that folder and tells the user inside Jellyfin.
    - `/downloads` and `/media` are mounted at the same paths in qBittorrent, Jellyfin and Hopparr, so the links work in all of them. Movies go to `/media/movies`.
    - Torrents download in order, first and last parts first. From 30% of the video (adjustable, or off) the movie is linked early and can be watched while the rest downloads. From the start, users see how long it takes until the movie can be watched without catching up with the download. Jellyfin's options "Throttle Transcodes" and "Delete segments" have to be on for this, because otherwise it converts far ahead of the viewer.
-   - Folder and file names use the English title, or the original title when there is no English one: `Dune Part Two (2024) [imdbid-tt15239678].mkv`. Single files are linked, not folders.
+   - Folder and file names use the English title, or the original title when there is no English one: `Dune Part Two (2024) [imdbid-tt15239678]`. The file name of a movie also has its quality, which Jellyfin shows as the name of the version: `Dune Part Two (2024) [imdbid-tt15239678] - WebDl-1080p.mkv`. Single files are linked, not folders.
+   - Every movie and series has only one folder. Before something is linked, a folder with another name is renamed, and several are merged. A movie's videos and what is named after them get the new name too; episodes keep theirs. Nothing is overwritten or deleted by that. Folders that are links, that hold several movies or whose movie has no ID stay as they are.
+   - Jellyfin keeps what was watched, the favourites and the date added of a renamed movie or series, but drops it from playlists and collections.
    - The library entry only points at the download. Deleting a torrent's files would break the movie, so Hopparr checks for that first.
    - The ETA comes from qBittorrent, so it shows "calculating" until the download has a stable speed.
 
@@ -89,7 +91,7 @@ This is about movies; [Series](#series) tells what is different there.
 
 ### Library and admin panel
 - Files go to `/media/series/Title (2021) [imdbid-tt...]/Season 01/Title S01E02.mkv`, as links to single files. Episodes of a pack appear one by one as they finish; a single episode can be watched from 30%, like a movie.
-- The panel's Series tab lists existing series with their seasons, episodes and size, with manual search, download, remove, and assigning files by hand. Series from Sonarr are listed but never touched automatically.
+- The panel's Series tab lists existing series with their seasons, episodes and size, with manual search, download, remove, and assigning files by hand. Of series from Sonarr, only the folder is renamed, and only when something new comes into it.
 - Daily shows and anime with absolute numbering are left to the admin's manual search.
 
 ## Coding standards
@@ -111,7 +113,7 @@ The rules for the code:
 - **Not tried yet:** the phone and desktop apps, Firefox and Safari, Docker with Traefik, a large existing library, and "Reconnect to seeds faster" with real nCore torrents.
 - **Trial beside Radarr and Sonarr**, and then switch them off, together with Prowlarr, Seerr and the search of Jellyfin Enhanced.
 - **Not there:** specials, automatic downloads of daily shows and anime, automatic upgrades, sites other than nCore, and an image for ARM machines.
-- **Known limits:** after a movie is deleted, its old request still says "Ready". When an old movie's file is not named like its folder, Jellyfin may show a second version as a movie of its own.
+- **Known limits:** after a movie is deleted, its old request still says "Ready".
 
 ## Risks
 - nCore has no official API, so a site redesign can break the module; Hopparr then alerts you instead of reporting "not found". nCore's general rules don't mention automated access; they do forbid sharing the passkey or `.torrent` files, so Hopparr never sends either anywhere except your own qBittorrent.

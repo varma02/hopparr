@@ -63,7 +63,7 @@ public sealed class RequestWorkflowTests : IAsyncLifetime
         FinishDownload();
         await server.PassAsync(Soon);
 
-        Assert.Equal([$"{expectedName}/{expectedName}.mkv"], server.Folders.LibraryFiles());
+        Assert.Equal([$"{expectedName}/{expectedName} - BluRay-720p.mkv"], server.Folders.LibraryFiles());
     }
 
     [Fact]

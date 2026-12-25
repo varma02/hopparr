@@ -33,8 +33,8 @@ follow "$bela" 1 Importing
 follow "$anna" 1 Ready
 item="$(in_jellyfin 1)"
 name='Iron Meadow (2020) [imdbid-tt0000001]'
-expect 'Jellyfin has it with the IMDb ID and an English name' "$(jq -r .Path <<< "$item")" "/media/movies/$name/$name.mkv"
-expect 'it is a link into the downloads' "$(podman exec hopparr-e2e-jellyfin readlink "/media/movies/$name/$name.mkv")" /downloads/Iron.Meadow.2020.mkv
+expect 'Jellyfin has it with the IMDb ID and an English name' "$(jq -r .Path <<< "$item")" "/media/movies/$name/$name - BluRay-720p.mkv"
+expect 'it is a link into the downloads' "$(podman exec hopparr-e2e-jellyfin readlink "/media/movies/$name/$name - BluRay-720p.mkv")" /downloads/Iron.Meadow.2020.mkv
 expect 'it streams the right bytes' "$(get "$anna" "Videos/$(jq -r .Id <<< "$item")/stream?static=true" | sha256sum | cut -d' ' -f1)" \
   "$(podman exec hopparr-e2e-seeder sha256sum /downloads/Iron.Meadow.2020.mkv | cut -d' ' -f1)"
 
@@ -116,23 +116,25 @@ download() {
 # versions <title>: resolution and path of each
 versions() { admin GET library/movies | jq -c --arg title "$1" '[.movies[] | select(.title | startswith($title)).versions[] | [.resolution, .path]] | sort'; }
 
-say '== h. another version of a movie of the old library, in the folder that it has'
+say '== h. another version of a movie of the old library, whose folder gets the right name'
 old_item="$(version 'Fifth Road')"; old_item="${old_item#library/movies/}"; old_item="${old_item%%/*}"
 curl -sSf -X POST -H "Authorization: $anna" "$server/UserPlayedItems/$old_item" > /dev/null
 id="$(download 5 5-0)"
 expect 'it is an extra' "$(as_admin "$id" | jq .isExtra)" true
 reach "$id" '.request.status == "Ready"'
-fifth='/media/movies/Fifth Road (2020) [old] [imdbid-tt0000005]/Fifth Road (2020) [old] [imdbid-tt0000005]'
+fifth='/media/movies/Fifth Road (2020) [imdbid-tt0000005]/Fifth Road (2020) [imdbid-tt0000005]'
+for _ in $(seq 60); do [[ "$(versions 'Fifth Road' | jq length)" == 2 ]] && break; sleep 0.5; done
 expect 'Jellyfin has one movie with both versions' "$(versions 'Fifth Road')" "[[480,\"$fifth - 360p.mkv\"],[720,\"$fifth - BluRay-720p.mkv\"]]"
 expect 'and lists it once' "$(get "$anna" 'Items?recursive=true&includeItemTypes=Movie&searchTerm=fifth&fields=MediaSources' | jq -c '[.TotalRecordCount, (.Items[0].MediaSources | length)]')" '[1,2]'
 copy="$(admin GET movies/5/releases | jq -c '.[0] | [.copy.versionId, .release.isDownloading]')"
 plays "$(jq -r '.[0]' <<< "$copy")" Fifth.Road.2020.mkv
-say "anna had seen it; seen now: $(get "$anna" 'Items?recursive=true&includeItemTypes=Movie&searchTerm=fifth' | jq -c '.Items[0].UserData.Played')"
+expect 'the old folder is gone' "$(on_disk 'ls /media/movies | grep -c Fifth')" 1
+expect 'anna has still seen it' "$(get "$anna" 'Items?recursive=true&includeItemTypes=Movie&searchTerm=fifth' | jq -c '.Items[0].UserData.Played')" true
 
 say '== i. another version of a movie that Hopparr imported, and only that is deleted again'
 reach "$(download 1 1-1)" '.request.status == "Ready"'
 iron="/media/movies/$name/$name"
-expect 'Jellyfin has one movie with both versions' "$(versions 'Iron Meadow')" "[[720,\"$iron.mkv\"],[1080,\"$iron - BluRay-1080p.mkv\"]]"
+expect 'Jellyfin has one movie with both versions' "$(versions 'Iron Meadow')" "[[720,\"$iron - BluRay-720p.mkv\"],[1080,\"$iron - BluRay-1080p.mkv\"]]"
 copies="$(admin GET movies/1/releases | jq -c 'map({(.release.torrentId): .copy}) | add')"
 plays "$(jq -r '."1-0".versionId' <<< "$copies")" Iron.Meadow.2020.mkv
 plays "$(jq -r '."1-1".versionId' <<< "$copies")" Iron.Meadow.2020.1080p.mkv
@@ -140,7 +142,7 @@ path="library/movies/$(jq -r '."1-1" | "\(.itemId)/versions/\(.versionId)"' <<< 
 preview="$(admin GET "$path/deletion")"
 admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.deletion.torrents[].hash], otherLinks: .deletion.otherLinks}' <<< "$preview")" > /dev/null
 for _ in $(seq 40); do [[ "$(versions 'Iron Meadow' | jq length)" == 1 ]] && break; sleep 0.5; done
-expect 'the first version is left' "$(versions 'Iron Meadow')" "[[720,\"$iron.mkv\"]]"
+expect 'the first version is left' "$(versions 'Iron Meadow')" "[[720,\"$iron - BluRay-720p.mkv\"]]"
 
 say '== j. watch a movie that is still downloading'
 id="$(request "$anna" 8 | jq -r .id)"
@@ -187,7 +189,7 @@ qbt delete -d "hashes=$(as_admin "$id" | jq -r .torrentHash)&deleteFiles=true"
 removed=$(date +%s)
 reach "$id" '.failure == "TorrentMissing"'
 (( $(date +%s) - removed <= 30 )) || fail 'that took too long'
-expect 'its link is gone' "$(on_disk 'ls /media/movies/Eighth*')" 'Eighth Hill (2020) [imdbid-tt0000008].mkv'
+expect 'its link is gone' "$(on_disk 'ls /media/movies/Eighth*')" 'Eighth Hill (2020) [imdbid-tt0000008] - BluRay-720p.mkv'
 
 say '== m. import a file of a torrent from before Hopparr'
 pack="$(admin GET downloads | jq -r '.[] | select(.name == "Old.Pack").hash')"
@@ -231,7 +233,7 @@ if admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.deletion.torre
 say 'ok: refused without accepting the other movies'
 expect 'nothing was deleted by that' "$(on_disk 'ls /downloads/Old.Pack | wc -l; ls /media/movies/S*/*.mkv | wc -l')" $'3\n2'
 result="$(admin POST "$path/deletion" "$(jq -c '{linkTarget, torrents: [.deletion.torrents[].hash], otherLinks: .deletion.otherLinks}' <<< "$preview")")"; say "$result"
-expect 'the links are gone, the unknown file is not' "$(jq -c '[(.deleted | length), (.leftBehind | sort)]' <<< "$result")" '[3,["/media/movies/Fifth Road (2020) [old] [imdbid-tt0000005]/Fifth Road (2020) [old] [imdbid-tt0000005] - BluRay-720p.mkv","/media/movies/Sixth Moon (2020) [imdbid-tt0000006]/notes.txt"]]'
+expect 'the links are gone, the unknown file is not' "$(jq -c '[(.deleted | length), (.leftBehind | sort)]' <<< "$result")" '[3,["/media/movies/Fifth Road (2020) [imdbid-tt0000005]/Fifth Road (2020) [imdbid-tt0000005] - BluRay-720p.mkv","/media/movies/Sixth Moon (2020) [imdbid-tt0000006]/notes.txt"]]'
 gone 6
 gone 7
 expect 'the other version is still there' "$(versions 'Fifth Road')" "[[720,\"$fifth - BluRay-720p.mkv\"]]"

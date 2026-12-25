@@ -81,28 +81,28 @@ public sealed class SeriesImporterTests : IDisposable
     [InlineData("The Show/Season 1", "The Show - S01E01 - Pilot HDTV-720p.mkv")]
     [InlineData("The Show (2021)/S01", "the.show.s01e01.mkv")]
     [InlineData("Drama/The Show/1. évad", "1x01.mkv")]
-    public void A_folder_from_Sonarr_is_used_and_its_link_replaced(string season, string file)
+    public void The_names_of_Sonarr_are_understood_and_its_link_replaced(string season, string file)
     {
         LinkInLibrary($"{season}/{file}", folders.AddDownload("old.mkv"));
         LinkInLibrary($"{season}/{Path.ChangeExtension(file, ".hu.srt")}", folders.AddDownload("old.srt"));
         LinkInLibrary($"{season}/The Show - S01E02.mkv", folders.AddDownload("old2.mkv"));
         folders.AddDownload("show.s01e01.mkv");
 
-        var imported = Import("show.s01e01.mkv", knownFolder: Path.GetDirectoryName(season)!);
+        var imported = Import("show.s01e01.mkv", folder: Path.GetDirectoryName(season)!);
 
         Assert.Equal(InLibrary($"{season}/The Show S01E01.mkv"), imported.VideoPath);
         Assert.Equal([$"{season}/The Show - S01E02.mkv", $"{season}/The Show S01E01.mkv"], LibraryFiles());
     }
 
     [Fact]
-    public void Episodes_go_where_Hopparr_put_the_first_ones_and_links_elsewhere_are_replaced()
+    public void Links_in_another_folder_that_could_not_be_merged_are_replaced()
     {
         folders.AddDownload("show.s01e01.mkv");
         Import("show.s01e01.mkv");
         LinkInLibrary("The Show/Season 01/x.s01e02.mkv", folders.AddDownload("old.mkv"));
         folders.AddDownload("show.s01e02.mkv");
 
-        Import("show.s01e02.mkv", knownFolder: "The Show");
+        Import("show.s01e02.mkv", otherFolder: "The Show");
 
         Assert.Equal([$"{First}.mkv", $"{Folder}/Season 01/The Show S01E02.mkv"], LibraryFiles());
         Assert.False(Directory.Exists(InLibrary("The Show")));
@@ -115,11 +115,11 @@ public sealed class SeriesImporterTests : IDisposable
         folders.AddDownload("show.s01e01.mkv");
         folders.AddDownload("Double/show.s01e01-e02.mkv");
 
-        Assert.Equal(new ImportedEpisode(real, IsSkipped: true), Import("show.s01e01.mkv", knownFolder: "The Show"));
+        Assert.Equal(new ImportedEpisode(real, IsSkipped: true), Import("show.s01e01.mkv", folder: "The Show"));
         Assert.Equal(["The Show/Season 01/The Show - S01E01.avi"], LibraryFiles());
 
         // It brings an episode that is missing.
-        Assert.False(Import("Double", knownFolder: "The Show").IsSkipped);
+        Assert.False(Import("Double", folder: "The Show").IsSkipped);
         Assert.Equal(["The Show/Season 01/The Show - S01E01.avi", "The Show/Season 01/The Show S01E01-E02.mkv"], LibraryFiles());
     }
 
@@ -157,7 +157,7 @@ public sealed class SeriesImporterTests : IDisposable
         var old = folders.AddDownload("Old/show.s01e01.mkv");
         LinkInLibrary("The Show/Season 01", Path.GetDirectoryName(old)!);
 
-        Assert.Equal(ImportFailure.LinkedFolder, Assert.Throws<ImportException>(() => Import("show.s01e01.mkv", knownFolder: "The Show")).Reason);
+        Assert.Equal(ImportFailure.LinkedFolder, Assert.Throws<ImportException>(() => Import("show.s01e01.mkv", folder: "The Show")).Reason);
         Assert.Equal([old], Directory.EnumerateFiles(Path.GetDirectoryName(old)!));
     }
 
@@ -175,12 +175,13 @@ public sealed class SeriesImporterTests : IDisposable
 
         var episode = Assert.Single(EpisodeContent.Read(folders.FilesOf("Pack"), "Pack"));
         File.Delete(episode.Video.Path);
-        Assert.Equal(ImportFailure.ContentMissing, Assert.Throws<ImportException>(() => importer.Import(episode, Show, [])).Reason);
+        Assert.Equal(ImportFailure.ContentMissing, Assert.Throws<ImportException>(() => importer.Import(episode, Show, InLibrary(Folder), [])).Reason);
         Assert.Equal([InLibrary("Short")], Directory.EnumerateFileSystemEntries(folders.Series, "*", SearchOption.AllDirectories));
     }
 
-    private ImportedEpisode Import(string download, Series? series = null, string? knownFolder = null) => importer.Import(
-        Assert.Single(EpisodeContent.Read(folders.FilesOf(download), "x")), series ?? Show, knownFolder is null ? [] : [InLibrary(knownFolder)]);
+    private ImportedEpisode Import(string download, Series? series = null, string? folder = null, string? otherFolder = null) => importer.Import(
+        Assert.Single(EpisodeContent.Read(folders.FilesOf(download), "x")), series ?? Show,
+        InLibrary(folder ?? SeriesImporter.FolderName(series ?? Show)), otherFolder is null ? [] : [InLibrary(otherFolder)]);
 
     private string Add(string relativePath)
     {

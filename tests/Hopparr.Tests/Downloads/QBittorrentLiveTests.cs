@@ -164,7 +164,7 @@ public sealed class QBittorrentLiveTests(ITestOutputHelper output)
             foreach (var episode in ready)
             {
                 var data = pack.Single(f => episode.Video.Name.EndsWith(f.Name)).Data;
-                Assert.Equal(data, await File.ReadAllBytesAsync(importer.Import(episode, show, []).VideoPath));
+                Assert.Equal(data, await File.ReadAllBytesAsync(importer.Import(episode, show, Path.Combine(library.FullName, SeriesImporter.FolderName(show)), []).VideoPath));
             }
         }
     }

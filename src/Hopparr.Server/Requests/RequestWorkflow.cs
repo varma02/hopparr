@@ -24,6 +24,7 @@ public sealed class RequestWorkflow(
     MovieImporter importer,
     LibraryMonitor libraryMonitor,
     LibraryService library,
+    LibraryRenamer renamer,
     AlertText alertText,
     AppConfig config,
     TimeProvider clock,
@@ -39,6 +40,9 @@ public sealed class RequestWorkflow(
 
     /// <summary>By request ID. Its holder is the only one that works on the request.</summary>
     private readonly KeyedLock<Guid> gates = new();
+
+    /// <summary>By TMDB ID. Its holder is the only one that changes the movie's folder, which all its requests share.</summary>
+    private readonly KeyedLock<int> folders = new();
 
     /// <summary>Continues every due request with one of these statuses, one after the other.</summary>
     public async Task RunDueAsync(RequestStatus[] statuses, CancellationToken ct)
@@ -235,12 +239,13 @@ public sealed class RequestWorkflow(
 
     private async Task<MovieRequest> LinkAsync(MovieRequest request, TorrentContent content, CancellationToken ct)
     {
-        var movie = request.Movie;
-        var imported = importer.Import(
-            content,
-            new LibraryMovie(movie.EnglishTitle, movie.Year, movie.ImdbId, movie.TmdbId),
-            QualityResolver.LabelOf(request.TorrentName!),
-            (await library.GetVersionsAsync(movie, ct)).Select(v => v.Version.Path).ToList());
+        using var folder = await HoldFolderAsync(request.Movie.TmdbId, ct);
+        var plan = await renamer.PlanAsync(request.Movie, ct);
+        renamer.Apply(plan, own: request.Id);
+        var known = (await library.GetVersionsAsync(request.Movie, ct)).Select(v => v.Version.Path).ToList();
+        // The torrent of someone else can have any name.
+        var label = QualityResolver.LabelOf(ReleaseName.Parse(request.TorrentName!)) ?? QualityResolver.LabelOf(new DownloadName(content.Video.Path, config.DownloadsPath).Release);
+        var imported = importer.Import(content, plan.Folder, label, known);
         return request with { VideoPath = imported.VideoPath, ContentPath = content.Video.Path };
     }
 
@@ -268,8 +273,12 @@ public sealed class RequestWorkflow(
         return (false, request with { FullScanAt = now });
     }
 
+    /// <summary>No request changes this movie's folder until the result is disposed.</summary>
+    public Task<IDisposable> HoldFolderAsync(int tmdbId, CancellationToken ct) => folders.EnterAsync(tmdbId, ct);
+
     private async Task UnlinkAsync(MovieRequest request)
     {
+        using var folder = await HoldFolderAsync(request.Movie.TmdbId, CancellationToken.None);
         if (request is { VideoPath: { } video, ContentPath: { } target }) await library.UnlinkAsync(video, target);
     }
 

@@ -62,7 +62,6 @@ public sealed class SeriesLibraryTests : IAsyncLifetime
         Assert.Empty(await Library.GetEpisodesAsync(Show, default)); // Jellyfin was asked a moment ago.
         server.Clock.Advance(TimeSpan.FromSeconds(6));
         Assert.Equal([(1, "1"), (1, "2,3")], (await Library.GetEpisodesAsync(Show, default)).Select(e => (e.Season, string.Join(',', e.Numbers))));
-        Assert.Equal([InLibrary("")], await Library.GetFoldersAsync(Show, default));
 
         // By its TVDB ID, too, but not because both have no IMDb ID.
         server.Services.Series[0] = server.Services.Series[0] with { Imdb = null, Tvdb = "42" };

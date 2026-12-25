@@ -50,6 +50,9 @@ public sealed class MovieStore(Database database, AlertText alertText)
     protected override MovieRequest? FindActive(SqliteConnection connection, MovieRequest request) =>
         Read(connection, $"WHERE tmdb_id = $tmdb AND {Active} AND is_extra = 0", ("$tmdb", request.Movie.TmdbId)).SingleOrDefault();
 
+    protected override MovieRequest WithPaths(MovieRequest request, IReadOnlyDictionary<string, string> moves) =>
+        request.VideoPath is { } path && moves.TryGetValue(path, out var now) ? request with { VideoPath = now } : request;
+
     protected override (string, object?)[] FixedColumns(MovieRequest request) =>
         [("tmdb_id", request.Movie.TmdbId), ("movie", JsonSerializer.Serialize(request.Movie)), ("is_extra", request.IsExtra)];
 

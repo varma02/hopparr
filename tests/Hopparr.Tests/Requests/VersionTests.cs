@@ -40,10 +40,10 @@ public sealed class VersionTests : IAsyncLifetime
 
         foreach (var torrent in server.Services.Torrents) server.Finish(torrent);
         await server.PassAsync(CheckInterval);
-        Assert.Equal([$"{Name}/{Name} - WebDl-1080p.mkv", $"{Name}/{Name}.mkv"], server.Folders.LibraryFiles());
+        Assert.Equal([$"{Name}/{Name} - BluRay-720p.mkv", $"{Name}/{Name} - WebDl-1080p.mkv"], server.Folders.LibraryFiles());
 
         // Jellyfin lists one path per movie, and the others only as its versions.
-        var first = Path.Combine(server.Folders.Library, Name, $"{Name}.mkv");
+        var first = Path.Combine(server.Folders.Library, Name, $"{Name} - BluRay-720p.mkv");
         server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Vasrét", ImdbId, null, first));
         await server.PassAsync(CheckInterval);
         Assert.Equal((RequestStatus.Ready, RequestStatus.Importing), (Find(main).Status, Find(extra).Status));
@@ -69,17 +69,59 @@ public sealed class VersionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_release_for_a_movie_of_the_library_joins_the_folder_that_it_has()
+    public async Task A_release_for_a_movie_of_the_library_gives_its_folder_the_right_name()
     {
-        var old = server.Folders.AddToLibrary("Vasrét (2020)/Vasrét (2020).mkv", 90);
+        var old = server.Folders.AddToLibrary("Vasrét (2020)/Vasrét.2020.1080p.WEB-DL.mkv", 90);
         server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Vasrét", null, $"{MovieId}", old));
 
         var request = await DownloadAsync(Good);
+        Assert.Equal(["Vasrét (2020)/Vasrét.2020.1080p.WEB-DL.mkv"], server.Folders.LibraryFiles()); // Not before there is something to link.
         server.Finish(server.Services.Torrents.Single());
         await server.PassAsync(CheckInterval);
 
         Assert.True(request.IsExtra);
-        Assert.Equal(["Vasrét (2020)/Vasrét (2020) - BluRay-720p.mkv", "Vasrét (2020)/Vasrét (2020).mkv"], server.Folders.LibraryFiles());
+        Assert.Equal([$"{Name}/{Name} - BluRay-720p.mkv", $"{Name}/{Name} - WebDl-1080p.mkv"], server.Folders.LibraryFiles());
+        Assert.Equal(Path.Combine(server.Folders.Library, Name, $"{Name} - BluRay-720p.mkv"), Find(request).VideoPath);
+        Assert.False(Directory.Exists(Path.Combine(server.Folders.Library, "Vasrét (2020)")));
+    }
+
+    [Fact]
+    public async Task A_folder_that_cannot_be_renamed_stays_and_the_release_gets_its_own()
+    {
+        var old = server.Folders.AddToLibrary("Dráma/Vasrét.mkv", 90);
+        server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Vasrét", null, $"{MovieId}", old));
+        server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Más", null, "101", server.Folders.AddToLibrary("Dráma/Más.mkv", 90)));
+
+        await DownloadAsync(Good);
+        server.Finish(server.Services.Torrents.Single());
+        await server.PassAsync(CheckInterval);
+
+        Assert.Equal(["Dráma/Más.mkv", "Dráma/Vasrét.mkv", $"{Name}/{Name} - BluRay-720p.mkv"], server.Folders.LibraryFiles());
+    }
+
+    [Fact]
+    public async Task Other_requests_for_the_movie_know_where_their_videos_went()
+    {
+        // One can be watched while it downloads. Then someone gives its folder another name, and Jellyfin notices.
+        server.Site.AddGoodRelease(ImdbId);
+        var main = await server.Requests.CreateAsync(MovieId, User, default);
+        server.AddFile(server.Services.Torrents.Single(), "movie.mkv", progress: 0.5);
+        await server.PassAsync(CheckInterval);
+        var linked = Find(main).VideoPath!;
+        var elsewhere = linked.Replace($"/{Name}/", "/Vasrét/");
+        Directory.Move(Path.GetDirectoryName(linked)!, Path.GetDirectoryName(elsewhere)!);
+        server.Store.MovePaths(new Dictionary<string, string> { [linked] = elsewhere }, except: null);
+        server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Vasrét", ImdbId, null, elsewhere));
+        server.Clock.Advance(CheckInterval);
+
+        await DownloadAsync(Other);
+        server.Finish(server.Services.Torrents[1]);
+        await server.PassAsync(CheckInterval);
+        Assert.Equal(linked, Find(main).VideoPath);
+
+        // Half a movie does not stay.
+        await server.Requests.StopAsync(main.Id, deleteFiles: true);
+        Assert.Equal([$"{Name}/{Name} - WebDl-1080p.mkv"], server.Folders.LibraryFiles());
     }
 
     [Theory]
@@ -194,7 +236,7 @@ public sealed class VersionTests : IAsyncLifetime
         var chosen = await ImportAsync(torrent, "right.mkv");
 
         Assert.Equal((request.Id, "good", RequestStatus.Downloading), (chosen.Id, chosen.TorrentId, chosen.Status));
-        Assert.Equal([$"{Name}/{Name}.mkv"], server.Folders.LibraryFiles());
+        Assert.Equal($"{Name}/{Name}.mkv", string.Join(";", server.Folders.LibraryFiles()));
         Assert.Equal(right, new FileInfo(chosen.VideoPath!).LinkTarget);
     }
 

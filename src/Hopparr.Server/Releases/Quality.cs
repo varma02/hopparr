@@ -38,12 +38,15 @@ public static class QualityResolver
         _ => Quality.Hdtv2160,
     };
 
-    /// <summary>Tells the versions of a movie apart in their file names: "BluRay-1080p", from the torrent's name.</summary>
-    public static string LabelOf(string torrentName)
+    /// <summary>The quality of a movie in its file name, which Jellyfin shows as the name of the version: "BluRay-1080p", or only "1080p".</summary>
+    /// <param name="resolution">For when the name does not tell it.</param>
+    /// <returns>Null when nothing is known.</returns>
+    public static string? LabelOf(ReleaseName name, int? resolution = null)
     {
-        var name = ReleaseName.Parse(torrentName);
-        var quality = Resolve(name.Source, name.Resolution);
-        return quality == Quality.Unknown ? "Version" : Regex.Replace($"{quality}", @"\d+$", "-$0p");
+        resolution = name.Resolution ?? resolution;
+        if (name.Source == ReleaseSource.Unknown) return resolution is null ? null : $"{resolution}p";
+        var quality = Resolve(name.Source, resolution);
+        return quality == Quality.Unknown ? $"{name.Source}" : Regex.Replace($"{quality}", @"\d+$", "-$0p");
     }
 
     /// <summary>Either side is enough, so cropped encodes such as 1920x804 or 1440x1080 are still 1080p. Some 720p ones are wider than 1280, such as 1482x620.</summary>

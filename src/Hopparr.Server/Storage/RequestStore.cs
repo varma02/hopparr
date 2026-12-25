@@ -117,6 +117,19 @@ public abstract class RequestStore<TRequest>(Database database, AlertText alertT
         return saved;
     });
 
+    /// <summary>For files of the library that were moved. A step that is being taken for one of the requests is dropped and taken again.</summary>
+    /// <param name="moves">New paths by the old ones.</param>
+    /// <param name="except">The request that is left as it is.</param>
+    public void MovePaths(IReadOnlyDictionary<string, string> moves, Guid? except) => Database.InTransaction(connection =>
+    {
+        var changed = Read(connection, "").Where(r => r.Id != except).Select(r => (Old: r, New: WithPaths(r, moves))).Where(r => !ReferenceEquals(r.Old, r.New));
+        foreach (var (_, request) in changed) Save(connection, request);
+        return true;
+    });
+
+    /// <returns>The same object when none of its paths has changed.</returns>
+    protected abstract TRequest WithPaths(TRequest request, IReadOnlyDictionary<string, string> moves);
+
     protected bool Save(SqliteConnection connection, TRequest request)
     {
         var columns = AllChanging(request);

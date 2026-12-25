@@ -1,4 +1,5 @@
 using System.Net;
+using Hopparr.Server.Library;
 using Hopparr.Server.Shows;
 using Hopparr.Server.Sites;
 using Xunit;
@@ -496,5 +497,55 @@ public sealed class SeasonWorkflowTests : SeasonScenario
     {
         for (var i = 0; i < 100 && !condition(); i++) await Task.Delay(20);
         Assert.True(condition());
+    }
+    [Fact]
+    public async Task A_folder_from_Sonarr_gets_the_right_name_and_nothing_is_downloaded_again()
+    {
+        // The third season airs. Its first episode and the older seasons are from Sonarr.
+        AddBySonarr(1, 1, isLink: true);
+        foreach (var (season, episode) in new[] { (1, 2), (1, 3), (3, 1) }) AddBySonarr(season, episode, isLink: season == 1);
+        var (right, sonarr) = (Path.Combine(Server.Folders.Series, Folder), Path.Combine(Server.Folders.Series, "The Show [tvdbid-42]"));
+        Directory.Move(right, sonarr);
+        Server.Services.ScanSeries();
+        Server.Services.FindsSeries = false; // Jellyfin takes its time.
+        AddEpisode("e1", 1, 1);
+        AddEpisode("late", 3, 2);
+        AddEpisode("again", 3, 1);
+        var request = await RequestAsync(3);
+        await PassUntilAsync(SecondAirsAt.AddHours(1), TimeSpan.FromMinutes(15));
+
+        Complete("late");
+        await PassAsync(4);
+
+        Assert.False(Directory.Exists(sonarr));
+        Assert.Equal(5, Directory.GetFiles(right, "*.mkv", SearchOption.AllDirectories).Length);
+        Assert.Equal(["late"], Server.Services.Torrents.Select(t => t.Files[0].Name.Split('/')[0]));
+        Assert.Equal(RequestStatus.Downloading, Find(request).Status); // Until Jellyfin has the new one.
+
+        Server.Services.ScanSeries();
+        await PassAsync();
+        Assert.Equal((RequestStatus.Airing, 1), (Find(request).Status, Server.Services.Torrents.Count));
+    }
+
+    [Fact]
+    public async Task Other_seasons_know_where_their_episodes_went()
+    {
+        AddPack("pack", 1, 2);
+        await RequestAsync([1, 2]);
+        await PassAsync();
+        Complete("pack", FileOf("pack", 1, 1), FileOf("pack", 2, 1));
+        await PassAsync();
+        var (right, wrong) = (Path.Combine(Server.Folders.Series, Folder), Path.Combine(Server.Folders.Series, "The Show [tvdbid-42]"));
+        Directory.Move(right, wrong);
+        var moves = Store.GetBySeries(Id).SelectMany(r => r.Links).ToDictionary(l => l.VideoPath, l => l.VideoPath.Replace(right, wrong));
+        Store.MovePaths(moves, except: null);
+        Server.Services.ScanSeries();
+
+        Complete("pack", FileOf("pack", 1, 2));
+        await PassAsync();
+
+        Assert.False(Directory.Exists(wrong));
+        Assert.All(Store.GetBySeries(Id).SelectMany(r => r.Links), l => Assert.Equal(l.Target, LibraryFolder.TargetOf(l.VideoPath)));
+        Assert.Equal(3, Links().Length);
     }
 }

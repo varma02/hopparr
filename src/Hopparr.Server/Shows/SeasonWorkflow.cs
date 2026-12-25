@@ -58,6 +58,9 @@ public sealed class SeasonWorkflow(
         await RunAsync(request.Id, searches: true, ct);
     }
 
+    /// <summary>No request for this series takes a step until the result is disposed.</summary>
+    public Task<IDisposable> HoldAsync(int tvdbId, CancellationToken ct) => gates.EnterAsync(tvdbId, ct);
+
     private async Task RunAsync(Guid id, bool searches, CancellationToken ct)
     {
         try

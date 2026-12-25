@@ -17,16 +17,16 @@ public sealed class SeriesImporter(LibraryFolder library)
     /// Links an episode, in place of any other link to it. Importing the same download again only adds the subtitles that were
     /// missing. Real files are never touched.
     /// </summary>
-    /// <param name="knownFolders">Where Jellyfin has the series.</param>
+    /// <param name="folder">Of the series. It may not exist yet.</param>
+    /// <param name="otherFolders">Where Jellyfin has the series as well.</param>
     /// <exception cref="ImportException"/>
-    public ImportedEpisode Import(EpisodeVideo episode, Series series, IReadOnlyCollection<string> knownFolders)
+    public ImportedEpisode Import(EpisodeVideo episode, Series series, string folder, IReadOnlyCollection<string> otherFolders)
     {
         try
         {
             LibraryLink.RequireOnDisk(episode.Video.Path);
 
-            var folders = SeriesFolders(series, knownFolders);
-            var present = folders.SelectMany(VideosIn).Where(v => v.Season == episode.Season).ToList();
+            var present = otherFolders.Where(library.Contains).Prepend(folder).Distinct().SelectMany(VideosIn).Where(v => v.Season == episode.Season).ToList();
             var realFiles = present.Where(v => LibraryFolder.TargetOf(v.Path) is null).ToList();
             if (realFiles.Find(v => v.Episodes.Intersect(episode.Episodes).Any()) is { } real
                 && episode.Episodes.All(e => realFiles.Any(v => v.Episodes.Contains(e))))
@@ -34,7 +34,7 @@ public sealed class SeriesImporter(LibraryFolder library)
                 return new ImportedEpisode(real.Path, IsSkipped: true);
             }
 
-            var folder = SeasonFolder(folders[0], episode.Season);
+            folder = SeasonFolder(folder, episode.Season);
             library.RefuseLinkedFolder(folder);
             var name = Path.Combine(folder, FileName(series, episode));
             var video = new LibraryLink(name + Path.GetExtension(episode.Video.Path).ToLowerInvariant(), episode.Video.Path);
@@ -73,23 +73,6 @@ public sealed class SeriesImporter(LibraryFolder library)
         var last = episode.Episodes.Count > 1 ? $"-E{episode.Episodes[^1]:00}" : "";
         return LibraryLink.LegalName(string.Create(
             CultureInfo.InvariantCulture, $"{series.EnglishTitle} S{episode.Season:00}E{episode.Episodes[0]:00}{last}"));
-    }
-
-    /// <summary>
-    /// The folders of the series that exist, or else only the one to create. New episodes go into the first: Hopparr's own if it
-    /// is there, so that a season is not spread over two, and else the one that Sonarr or someone else has made.
-    /// </summary>
-    private List<string> SeriesFolders(Series series, IEnumerable<string> knownFolders)
-    {
-        var own = Path.Combine(library.Root, FolderName(series));
-        var existing = knownFolders
-            .Select(f => Path.GetFullPath(f).TrimEnd('/'))
-            .Where(library.Contains)
-            .Prepend(own)
-            .Where(Directory.Exists)
-            .Distinct()
-            .ToList();
-        return existing.Count > 0 ? existing : [own];
     }
 
     private static string SeasonFolder(string seriesFolder, int season) =>

@@ -55,6 +55,7 @@ public static class ServerApp
             .AddSingleton<LibraryMonitor>()
             .AddSingleton<LibraryService>()
             .AddSingleton<SeriesLibrary>()
+            .AddSingleton<LibraryRenamer>()
             .AddSingleton<SiteMonitor>()
             .AddSingleton<TechInfoReader>()
             .AddSingleton<ReleaseSearch>()

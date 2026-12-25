@@ -66,6 +66,15 @@ public sealed record SeasonRequest(
         return this with { Downloads = [.. Downloads.Where(d => d.Key != added.Key), added] };
     }
 
+    /// <param name="moves">New paths in the library by the old ones.</param>
+    public SeasonRequest MoveLinks(IReadOnlyDictionary<string, string> moves) => !Links.Any(l => moves.ContainsKey(l.VideoPath)) ? this : this with
+    {
+        Downloads = Downloads.Select(d => d with
+        {
+            Links = d.Links.Select(l => l with { VideoPath = moves.GetValueOrDefault(l.VideoPath, l.VideoPath) }).ToList(),
+        }).ToList(),
+    };
+
     public SeasonTorrent? Find(string key) => Downloads.SingleOrDefault(d => d.Key == key);
 
     /// <param name="change">Null removes the download.</param>

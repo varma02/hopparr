@@ -283,10 +283,13 @@ sleep 5 # Hopparr remembers the library for that long.
 expect 'the season can be requested' "$(get "$anna" 'Hopparr/Series/104?lang=hu' | jq -c '.seasons[0] | [.episodes, .inLibrary, .state]')" '[4,2,"Requestable"]'
 request "$anna" 104 '[1]' > /dev/null
 ready 104 1
+river='Old River (2021) [imdbid-tt0000104]'
+expect 'the folder has the right name' "$(on_disk 'ls -d /media/series/Old*')" "/media/series/$river"
 expect 'the other episodes are in the same folder' "$(on_disk "cd '/media/series/$river' && find . -mindepth 1 | sort")" \
   $'./Season 1\n./Season 1/'"${name}1 - Pilot WEBDL-480p.mkv"$'\n./Season 1/'"${name}2 - Flood WEBDL-480p.mkv"$'\n./Season 1/Old River S01E03.mkv\n./Season 1/Old River S01E04.mkv'
 expect 'and what was there is as it was' "$(state)" "$before"
-expect 'Jellyfin has all in one series' "$(listed 'Old River')" '1x01 1x02 1x03 1x04'
+wait_for 'Jellyfin has all in one series' 60 is_listed 'Old River' '1x01 1x02 1x03 1x04'
+expect 'anna has still seen the first' "$(episodes 'Old River' | jq -c '.[0][5]')" true
 plays 'Old River' 1 1 Old.Series/Old.River.S01E01.mkv
 plays 'Old River' 1 2 Old.Series/rip_a.mkv
 for n in 3 4; do plays 'Old River' 1 "$n" "Old.River.S01.$tags/Old.River.S01E0$n.$tags.mkv"; done

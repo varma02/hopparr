@@ -69,14 +69,16 @@ The panel's Quality tab has a profile for movies and one for series. At first bo
 
 If nothing fits, Hopparr searches again every 6 hours, which you can change. It never replaces a movie by a better version by itself.
 
-**By hand:** Manual search shows every release and why Hopparr would not pick it. You can download any of them, also as a second version of what you have, or search nCore with other words. A video that is in qBittorrent already can be assigned to a movie or an episode. The Movies and Series tabs list the whole library, also what was there before Hopparr. Nothing in it is changed unless you do it there.
+**By hand:** Manual search shows every release and why Hopparr would not pick it. You can download any of them, also as a second version of what you have, or search nCore with other words. A video that is in qBittorrent already can be assigned to a movie or an episode. The Movies and Series tabs list the whole library, also what was there before Hopparr.
+
+**Folders:** every movie and series has one folder, named like `Title (2020) [imdbid-tt1234567]`. When Hopparr adds something to a movie or series whose folder has another name, for example from Radarr or Sonarr, it renames the folder first, and merges several folders into one. A movie's files get the same name and their quality; episodes keep their names. Nothing is overwritten or deleted. Jellyfin remembers what was watched, but takes a renamed movie or series out of playlists and collections.
 
 ## Series
 Users request seasons. Hopparr prefers season packs, also those with several seasons, of which it downloads only the requested ones. In a pack, the first episode is downloaded first and then the second.
 
 - **While a season airs,** each episode is looked for every 15 minutes on its first day, hourly for a week, and then at the interval for retries. After a day, which you can change, a missing episode is reported to Discord.
 - **When it is over,** Hopparr looks for the season pack for 90 days and puts it in place of the single episodes. What you have watched stays marked. The old torrents are deleted with their files once they have seeded for as long as nCore requires, or when nCore has dropped them.
-- **Series from before Hopparr** are only changed by hand, in the panel.
+- **Series from before Hopparr** are only changed by hand, in the panel, or when a requested season is added to them.
 - **A new season** is not downloaded until somebody requests it, in the search or with "Request more" at the seasons on the page of the show.
 - **Not automatic:** specials, daily shows, and anime with absolute episode numbers.
 

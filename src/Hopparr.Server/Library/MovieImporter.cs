@@ -15,17 +15,16 @@ public sealed class MovieImporter(LibraryFolder library)
     /// Adds a movie, beside the videos that the library has of it already. Importing the same download again only adds the
     /// subtitles that were missing. Broken video and subtitle links in the movie's folder hold no movie, so they are replaced.
     /// </summary>
-    /// <param name="label">Tells the video apart from others of the movie, such as "BluRay-1080p".</param>
+    /// <param name="folder">Of the movie. It may not exist yet.</param>
+    /// <param name="label">Its quality, such as "BluRay-1080p"; null when that is not known.</param>
     /// <param name="knownVideos">Where Jellyfin has the movie.</param>
-    public ImportedMovie Import(TorrentContent content, LibraryMovie movie, string label, IReadOnlyCollection<string> knownVideos)
+    public ImportedMovie Import(TorrentContent content, string folder, string? label, IReadOnlyCollection<string> knownVideos)
     {
         try
         {
             LibraryLink.RequireOnDisk(content.Video.Path);
 
-            var ownFolder = Path.Combine(library.Root, BaseName(movie));
-            var folder = SharedFolder(knownVideos) ?? ownFolder;
-            var existing = knownVideos.Concat(LibraryFolder.FilesIn(ownFolder)).Concat(LibraryFolder.FilesIn(folder)).FirstOrDefault(file =>
+            var existing = knownVideos.Concat(LibraryFolder.FilesIn(folder)).FirstOrDefault(file =>
                 TorrentContent.IsVideo(file) && library.KindOf(file) == LibraryFileKind.Link && LibraryFolder.TargetOf(file) == content.Video.Path);
             if (existing is not null) folder = Path.GetDirectoryName(existing)!;
             library.RefuseLinkedFolder(folder);
@@ -54,39 +53,21 @@ public sealed class MovieImporter(LibraryFolder library)
         }
     }
 
-    /// <summary>"Title (Year) [imdbid-tt1234567]", the name Jellyfin documents for both the folder and the video.</summary>
-    public static string BaseName(LibraryMovie movie)
+    /// <summary>"Title (Year) [imdbid-tt1234567]", the name Jellyfin documents for the folder. Its videos start with the same.</summary>
+    public static string FolderName(LibraryMovie movie)
     {
         var id = movie.ImdbId is null ? $"tmdbid-{movie.TmdbId}" : $"imdbid-{movie.ImdbId}";
         return LibraryLink.LegalName($"{movie.Title} ({movie.Year}) [{id}]");
     }
 
-    /// <summary>
-    /// The folder where Jellyfin shows a new video as another version of these: it is for this movie alone, and every video in
-    /// it is named after it. Otherwise Jellyfin would take it for a folder of several movies.
-    /// </summary>
-    private string? SharedFolder(IEnumerable<string> videos) => videos
-        .Where(v => library.KindOf(v) is LibraryFileKind.Link or LibraryFileKind.BrokenLink or LibraryFileKind.RealFile)
-        .Select(v => Path.GetDirectoryName(Path.GetFullPath(v))!)
-        .FirstOrDefault(folder => folder != library.Root && MoviesIn(folder).All(v => IsVersionOf(Path.GetFileName(folder), v)));
-
-    private static bool IsVersionOf(string folderName, string video)
+    /// <summary>Named after the folder, as Jellyfin wants it for versions.</summary>
+    private static string FreeName(string folder, string? label, List<string> broken)
     {
-        var name = Path.GetFileNameWithoutExtension(video);
-        return name.StartsWith(folderName, StringComparison.OrdinalIgnoreCase)
-            && name[folderName.Length..].TrimStart() is "" or ['-' or '_' or '.' or '[', ..];
-    }
-
-    /// <summary>The folder's name for its first video, and Jellyfin's naming for versions for all others.</summary>
-    private static string FreeName(string folder, string label, List<string> broken)
-    {
-        var name = Path.GetFileName(folder);
         var taken = MoviesIn(folder).Except(broken).Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (taken.Count == 0) return name;
-        var version = $"{name} - {label}";
-        var free = version;
+        var name = Path.GetFileName(folder) + FolderPlanner.LabelSuffix(label);
+        var free = name;
         for (var n = 2; taken.Contains(free); n++)
-            free = $"{version} {n}";
+            free = label is null ? $"{name} - {n}" : $"{name} {n}";
         return free;
     }
 

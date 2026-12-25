@@ -51,6 +51,8 @@ public sealed class SeasonStore(Database database, AlertText alertText)
         connection, $"WHERE tvdb_id = $tvdb AND season = $season AND {Active}",
         ("$tvdb", request.Series.TvdbId), ("$season", request.Season)).SingleOrDefault();
 
+    protected override SeasonRequest WithPaths(SeasonRequest request, IReadOnlyDictionary<string, string> moves) => request.MoveLinks(moves);
+
     protected override (string, object?)[] FixedColumns(SeasonRequest request) =>
         [("tvdb_id", request.Series.TvdbId), ("season", request.Season), ("series", JsonSerializer.Serialize(request.Series))];
 

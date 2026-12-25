@@ -57,7 +57,7 @@ public sealed class JellyfinLiveTests(ITestOutputHelper output)
     {
         var path = Path.Combine("/downloads", download);
         var file = new TorrentFile(download, path, new FileInfo(path).Length, 1, FilePriority.Normal);
-        output.WriteLine($"{importer.Import(Assert.Single(EpisodeContent.Read([file], "Show")), Show, [])} -> {path}");
+        output.WriteLine($"{importer.Import(Assert.Single(EpisodeContent.Read([file], "Show")), Show, Path.Combine(LibraryPath, SeriesImporter.FolderName(Show)), [])} -> {path}");
     }
 
     private static bool IsFrom(JellyfinEpisode episode, int height, string language) =>

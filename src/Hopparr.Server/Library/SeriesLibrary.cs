@@ -42,10 +42,6 @@ public sealed class SeriesLibrary(
         return episodes.Where(e => e.File.Kind is not (LibraryFileKind.BrokenLink or LibraryFileKind.Missing)).ToList();
     }
 
-    /// <summary>Where Jellyfin has the series, for the <see cref="SeriesImporter"/>.</summary>
-    public async Task<IReadOnlyList<string>> GetFoldersAsync(Series series, CancellationToken ct) =>
-        (await Jellyfin.GetSeriesAsync(ct)).ItemsOf(series).Select(s => s.Path).OfType<string>().ToList();
-
     public async Task<IReadOnlyList<LibrarySeasonView>> GetSeasonsAsync(Guid itemId, CancellationToken ct)
     {
         if ((await Jellyfin.GetSeriesAsync(ct)).All.All(s => Guid.Parse(s.Id) != itemId)) throw new ApiException(ErrorCode.SeriesNotFound);

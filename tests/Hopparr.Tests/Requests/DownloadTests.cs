@@ -39,7 +39,7 @@ public sealed class DownloadTests : IAsyncLifetime
 
         server.AddFile(torrent, "Movie/movie.mkv", progress: 0.3);
         await server.PassAsync(CheckInterval);
-        Assert.Equal([$"{Name}/{Name}.hu.srt", $"{Name}/{Name}.mkv"], server.Folders.LibraryFiles());
+        Assert.Equal([$"{Name}/{Name} - BluRay-720p.hu.srt", $"{Name}/{Name} - BluRay-720p.mkv"], server.Folders.LibraryFiles());
         Assert.Equal(["/Items/movies/Refresh"], server.Services.Scans);
         await server.PassAsync(CheckInterval);
         Assert.False((await ViewAsync(request)).IsWatchable);
@@ -57,8 +57,8 @@ public sealed class DownloadTests : IAsyncLifetime
         Assert.Equal(2, server.Services.Scans.Count);
         await server.PassAsync(CheckInterval);
         Assert.Equal(RequestStatus.Ready, Find(request).Status);
-        Assert.Equal([$"{Name}/{Name}.en.srt", $"{Name}/{Name}.hu.srt", $"{Name}/{Name}.mkv"], server.Folders.LibraryFiles());
-        Assert.Equal(video, new FileInfo(Path.Combine(server.Folders.Library, Name, $"{Name}.mkv")).LinkTarget);
+        Assert.Equal([$"{Name}/{Name} - BluRay-720p.en.srt", $"{Name}/{Name} - BluRay-720p.hu.srt", $"{Name}/{Name} - BluRay-720p.mkv"], server.Folders.LibraryFiles());
+        Assert.Equal(video, new FileInfo(Path.Combine(server.Folders.Library, Name, $"{Name} - BluRay-720p.mkv")).LinkTarget);
         Assert.Empty(await server.AlertsAsync());
     }
 
@@ -108,7 +108,7 @@ public sealed class DownloadTests : IAsyncLifetime
 
         server.Finish(Torrent);
         await server.PassAsync(CheckInterval);
-        Assert.Equal([$"{Name}/{Name}.mkv"], server.Folders.LibraryFiles());
+        Assert.Equal([$"{Name}/{Name} - BluRay-720p.mkv"], server.Folders.LibraryFiles());
     }
 
     [Theory]

@@ -1,14 +1,18 @@
+using System.Collections.Concurrent;
 using System.IO.Enumeration;
 
 namespace Hopparr.Server.Library;
 
 /// <summary>
 /// A library on disk: the movies or the series. Everything that Hopparr deletes there is deleted here: single files and
-/// links, never what a link points to, and never outside the library.
+/// links, never what a link points to, and never outside the library. Everything that it renames there is renamed here, too.
 /// </summary>
 /// <param name="foldersPerItem">How many folders deep a video usually is. That many are deleted with the last file in them.</param>
 public sealed class LibraryFolder(string path, int foldersPerItem = 1)
 {
+    /// <summary>Where files and folders went that <see cref="Apply"/> has moved, by their old paths.</summary>
+    private readonly ConcurrentDictionary<string, string> moved = [];
+
     public string Root { get; } = Path.GetFullPath(path).TrimEnd('/');
 
     /// <summary>False while the disk is not mounted. No links are found then, which does not mean that there are none.</summary>
@@ -87,13 +91,74 @@ public sealed class LibraryFolder(string path, int foldersPerItem = 1)
     {
         // The folder of the other library may not exist as long as that one is not used.
         if (!Directory.Exists(Root)) return [];
-        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false };
-        var links = new FileSystemEnumerable<string>(Root, (ref FileSystemEntry entry) => entry.ToFullPath(), options)
+        var links = Entries(Root, (ref FileSystemEntry entry) => entry.Attributes.HasFlag(FileAttributes.ReparsePoint));
+        return links.Where(link => targets.Contains(TargetOf(link)!)).ToList();
+    }
+
+    /// <summary>Also in the folders below, but not through links.</summary>
+    private static IEnumerable<string> Entries(string folder, FileSystemEnumerable<string>.FindPredicate include) =>
+        new FileSystemEnumerable<string>(
+            folder, (ref FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
         {
-            ShouldIncludePredicate = (ref FileSystemEntry entry) => entry.Attributes.HasFlag(FileAttributes.ReparsePoint),
+            ShouldIncludePredicate = include,
             ShouldRecursePredicate = (ref FileSystemEntry entry) => !entry.Attributes.HasFlag(FileAttributes.ReparsePoint),
         };
-        return links.Where(link => targets.Contains(TargetOf(link)!)).ToList();
+
+    /// <summary>Every file and link in a folder and in those below. A symlink to a folder is one of them, and what it leads to is not.</summary>
+    public IEnumerable<string> AllIn(string folder) => Entries(folder, (ref FileSystemEntry entry) => entry.Attributes.HasFlag(FileAttributes.ReparsePoint) || !entry.IsDirectory);
+
+    /// <summary>
+    /// Makes one folder of all. Nothing is overwritten or deleted, and when it was interrupted, a new plan goes on from there.
+    /// </summary>
+    /// <exception cref="IOException">Or an <see cref="UnauthorizedAccessException"/>. What was moved until then stays there.</exception>
+    public void Apply(FolderPlan plan)
+    {
+        var moves = plan.Moves.ToList();
+        if (plan.Wrong is [var first, ..] && !Directory.Exists(plan.Folder))
+        {
+            // The folder itself becomes the right one, so that it keeps its date. The files come first: until all have their names,
+            // the folder still looks wrong and is found again.
+            foreach (var (from, to) in moves.Where(m => IsIn(first, m.Key))) Move(from, first + to[plan.Folder.Length..]);
+            Directory.Move(first, plan.Folder);
+            moves.RemoveAll(m => IsIn(first, m.Key));
+        }
+        foreach (var (from, to) in moves) Move(from, to);
+        foreach (var folder in plan.Wrong.Where(Directory.Exists)) DeleteEmpty(folder);
+
+        foreach (var (from, to) in plan.Moves) moved[from] = to;
+        foreach (var folder in plan.Wrong) moved[folder] = plan.Folder;
+
+        static bool IsIn(string folder, string file) => file.StartsWith(folder + "/", StringComparison.Ordinal);
+    }
+
+    /// <summary>Where something is now. Jellyfin goes on reporting the old path until it has scanned the library.</summary>
+    public string Current(string path)
+    {
+        // A path can be used again after its file was moved.
+        while (!File.Exists(path) && !Directory.Exists(path) && moved.TryGetValue(path, out var now) && now != path) path = now;
+        return path;
+    }
+
+    private static void Move(string from, string to)
+    {
+        if (from == to) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        if (File.Exists(to) || Directory.Exists(to)) throw new IOException($"'{to}' exists already");
+        if (new FileInfo(from).LinkTarget is { } target && !Path.IsPathRooted(target) && Path.GetDirectoryName(from) != Path.GetDirectoryName(to))
+        {
+            // A relative link would lead somewhere else from there.
+            File.CreateSymbolicLink(to, TargetOf(from)!);
+            File.Delete(from);
+        }
+        else if (Directory.Exists(from)) Directory.Move(from, to);
+        else File.Move(from, to);
+    }
+
+    private static void DeleteEmpty(string folder)
+    {
+        foreach (var below in Directory.GetDirectories(folder).Where(f => new DirectoryInfo(f).LinkTarget is null)) DeleteEmpty(below);
+        if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
     }
 
     /// <summary>
