@@ -24,6 +24,12 @@ public sealed record SeasonRequest(
     /// <summary>The missing episodes that Discord was told about.</summary>
     public IReadOnlyList<int> AlertedEpisodes { get; init; } = [];
 
+    /// <summary>
+    /// It only brings what was found for it when it was made: a fix for what the library lacks. It never searches, and does not wait for
+    /// episodes that have not aired.
+    /// </summary>
+    public bool IsOneTime { get; init; }
+
     /// <summary>Nothing happens before an admin does something.</summary>
     public bool IsHalted => Status is RequestStatus.WaitingForApproval or RequestStatus.Failed or RequestStatus.Stopped or RequestStatus.Denied;
 

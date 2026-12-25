@@ -8,6 +8,8 @@ namespace Hopparr.Server.Storage;
 /// <summary>What users reported about the library, and what the scan found in it.</summary>
 public sealed class ReportStore(Database database, AlertText alertText)
 {
+    private const string Columns = "id, item, problem, message, user_id, user_name, created_at, status, finding, fix";
+
     public void Add(ReportView report, Requester reporter) => database.InTransaction(connection =>
     {
         AlertStore.Add(connection, report.Id, [report.Status], alertText.Reported(report, reporter));
@@ -38,54 +40,87 @@ public sealed class ReportStore(Database database, AlertText alertText)
     /// Brings the reports of earlier scans up to date: adds what is new, and resolves what is gone. Discord is not told, because the
     /// admin who started the scan sees it. What users reported is left alone.
     /// </summary>
-    /// <param name="found">Everything that a scan found.</param>
-    /// <param name="uncheckedItems">The movies and series that it knows nothing about.</param>
+    /// <param name="found">Everything that was found.</param>
+    /// <param name="wasChecked">Whether a movie or series was looked at. Nothing is resolved for the others.</param>
     /// <returns>How many are new, and how many are gone.</returns>
-    public (int Added, int Resolved) Save(IReadOnlyList<FoundProblem> found, IReadOnlySet<Guid> uncheckedItems, DateTimeOffset now) =>
+    public (int Added, int Resolved) Save(IReadOnlyList<FoundProblem> found, Predicate<ReportedItem> wasChecked, DateTimeOffset now) =>
         database.InTransaction(connection =>
         {
-            var earlier = Read(connection, "WHERE finding IS NOT NULL AND status IN ('Open', 'Ignored')");
-            var ignored = earlier.Where(r => r.Report.Status == ReportStatus.Ignored).ToLookup(KeyOf, r => r.Finding!);
-            var open = earlier.Where(r => r.Report.Status == ReportStatus.Open).ToDictionary(KeyOf);
+            var earlier = Read(connection, "WHERE finding IS NOT NULL AND status IN ('Open', 'Ignored')").ToLookup(r => r.Report.Status);
+            var open = earlier[ReportStatus.Open].ToList();
 
             var added = 0;
             foreach (var problem in found)
             {
-                var key = (problem.Problem, problem.Item.PosterItemId, problem.Item.Season);
-                if (WithoutIgnored(problem.Finding, ignored[key].ToList()) is not { } finding) continue;
-                if (open.Remove(key, out var known))
+                var ignored = earlier[ReportStatus.Ignored].Where(r => problem.IsSameAs(r.Report)).Select(r => r.Finding!).ToList();
+                if (WithoutIgnored(problem.Finding, ignored) is not { } finding) continue;
+                if (open.Find(r => problem.IsSameAs(r.Report)) is { } known)
                 {
-                    connection.Execute("UPDATE reports SET finding = $finding WHERE id = $id", ("$id", known.Report.Id), ("$finding", JsonSerializer.Serialize(finding)));
+                    open.Remove(known);
+                    // Jellyfin gives a movie a new ID when its folder gets another name.
+                    connection.Execute(
+                        "UPDATE reports SET item = $item, finding = $finding WHERE id = $id",
+                        ("$id", known.Report.Id), ("$item", JsonSerializer.Serialize(problem.Item)), ("$finding", JsonSerializer.Serialize(finding)));
                     continue;
                 }
                 var report = new ReportView(Guid.NewGuid(), problem.Item, problem.Problem, Message: null, ReportStatus.Open, now);
                 added += Insert(connection, new AdminReportView(report, Reporter: null, finding));
             }
 
-            var gone = open.Values.Where(r => !uncheckedItems.Contains(r.Report.Item.PosterItemId)).ToList();
+            // What is being fixed is requested, and the scan does not look at that.
+            var gone = open.Where(r => wasChecked(r.Report.Item) && r.Fix is not (FixStatus.Waiting or FixStatus.Running)).ToList();
             gone.ForEach(r => Close(connection, r.Report.Id, ReportStatus.Resolved));
             return (added, gone.Count);
-
-            static (ReportProblem, Guid, int?) KeyOf(AdminReportView view) => (view.Report.Problem, view.Report.Item.PosterItemId, view.Report.Item.Season);
         });
 
     /// <summary>Null when an admin has ignored all of it.</summary>
     private static ScanFinding? WithoutIgnored(ScanFinding finding, IReadOnlyList<ScanFinding> ignored)
     {
         if (ignored.Count == 0) return finding;
+        var files = finding.Files.Except(ignored.SelectMany(i => i.Files)).ToList();
         var left = finding with
         {
             Numbers = finding.Numbers.Except(ignored.SelectMany(i => i.Numbers)).ToList(),
-            Files = finding.Files.Except(ignored.SelectMany(i => i.Files)).ToList(),
+            Files = files,
+            Folder = files.Count > 0 ? finding.Folder : null,
+            Blocked = finding.Blocked.Except(ignored.SelectMany(i => i.Blocked)).ToList(),
         };
-        return left.Numbers.Count + left.Files.Count > 0 ? left : null;
+        return left.Numbers.Count + left.Files.Count + left.Blocked.Count > 0 ? left : null;
+    }
+
+    /// <summary>For files of the library that were moved, so that what an admin has ignored about them stays ignored.</summary>
+    /// <param name="moves">New paths by the old ones.</param>
+    public void MovePaths(IReadOnlyDictionary<string, string> moves) => database.InTransaction(connection =>
+    {
+        foreach (var report in Read(connection, "WHERE finding IS NOT NULL AND status <> 'Resolved'").Where(r => r.Finding!.Files.Any(moves.ContainsKey)))
+        {
+            var finding = report.Finding! with { Files = report.Finding.Files.Select(f => moves.GetValueOrDefault(f, f)).ToList() };
+            connection.Execute("UPDATE reports SET finding = $finding WHERE id = $id", ("$id", report.Report.Id), ("$finding", JsonSerializer.Serialize(finding)));
+        }
+        return true;
+    });
+
+    /// <summary>The fixes that are not done yet, in the order of the reports.</summary>
+    public IReadOnlyList<(AdminReportView Report, ProblemFix Fix)> GetFixes()
+    {
+        using var connection = database.Open();
+        return connection.Query(
+            $"SELECT {Columns} FROM reports WHERE status = 'Open' AND fix ->> 'Status' IN ('Waiting', 'Running') ORDER BY rowid",
+            row => (ReadRow(row), row.Json<ProblemFix>("fix")));
+    }
+
+    /// <summary>Does nothing when the report is closed.</summary>
+    public void SaveFix(Guid id, ProblemFix fix)
+    {
+        using var connection = database.Open();
+        connection.Execute("UPDATE reports SET fix = $fix WHERE id = $id AND status = 'Open'", ("$id", id), ("$fix", JsonSerializer.Serialize(fix)));
     }
 
     private static int Insert(SqliteConnection connection, AdminReportView added)
     {
         var report = added.Report;
         return connection.Execute(
-            "INSERT INTO reports VALUES ($id, $item, $problem, $message, $user, $userName, $created, $status, $finding)",
+            "INSERT INTO reports VALUES ($id, $item, $problem, $message, $user, $userName, $created, $status, $finding, NULL)",
             ("$id", report.Id), ("$item", JsonSerializer.Serialize(report.Item)), ("$problem", report.Problem), ("$message", report.Message),
             ("$user", added.Reporter?.UserId), ("$userName", added.Reporter?.UserName), ("$created", report.CreatedAt), ("$status", report.Status),
             ("$finding", added.Finding is null ? null : JsonSerializer.Serialize(added.Finding)));
@@ -101,7 +136,7 @@ public sealed class ReportStore(Database database, AlertText alertText)
     }
 
     private static List<AdminReportView> Read(SqliteConnection connection, string filter, params (string, object?)[] parameters) => connection.Query(
-        $"SELECT id, item, problem, message, user_id, user_name, created_at, status, finding FROM reports {filter}", ReadRow, parameters);
+        $"SELECT {Columns} FROM reports {filter}", ReadRow, parameters);
 
     private static AdminReportView ReadRow(SqliteDataReader row) => new(
         new ReportView(
@@ -112,5 +147,8 @@ public sealed class ReportStore(Database database, AlertText alertText)
             row.Name<ReportStatus>("status")!.Value,
             row.Time("created_at")!.Value),
         row.Text("user_name") is { } name ? new Requester(row.GetGuid(4), name) : null,
-        row.Text("finding") is null ? null : row.Json<ScanFinding>("finding"));
+        row.Text("finding") is null ? null : row.Json<ScanFinding>("finding"))
+    {
+        Fix = row.Text("fix") is null ? null : row.Json<ProblemFix>("fix").Status,
+    };
 }

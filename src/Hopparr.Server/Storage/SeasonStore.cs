@@ -18,7 +18,21 @@ public sealed class SeasonStore(Database database, AlertText alertText)
     /// <returns>For each of them the request that the user has now.</returns>
     /// <inheritdoc cref="RequestStore{TRequest}.CreateOrJoin"/>
     public IReadOnlyList<SeasonRequest> CreateOrJoin(IReadOnlyList<SeasonRequest> wanted, RequestLimit? limit) =>
-        Database.InTransaction(connection => wanted.Select(request => CreateOrJoin(connection, request, limit)).ToList());
+        Database.InTransaction(connection => wanted.Select(request =>
+        {
+            // From now on someone waits for the whole season.
+            if (FindActive(connection, request) is { IsOneTime: true } fix) Save(connection, fix with { IsOneTime = false, NextStepAt = request.CreatedAt });
+            return CreateOrJoin(connection, request, limit);
+        }).ToList());
+
+    /// <summary>For a request that was made only because there is something to download for it.</summary>
+    /// <returns>False when the season has got an active request in the meantime. Nothing is saved then.</returns>
+    public bool TryAdd(SeasonRequest request) => Database.InTransaction(connection =>
+    {
+        if (FindActive(connection, request) is not null) return false;
+        Insert(connection, request, isCounted: false);
+        return true;
+    });
 
     /// <summary>Gives a download that an admin chose to the season's active request, or else saves a new one with it.</summary>
     /// <param name="request">A new request of the admin.</param>
@@ -60,7 +74,7 @@ public sealed class SeasonStore(Database database, AlertText alertText)
     [
         ("next_search_at", request.NextSearchAt), ("searched_at", request.SearchedAt),
         ("downloads", JsonSerializer.Serialize(request.Downloads, Json)), ("rejected_torrents", JsonSerializer.Serialize(request.RejectedTorrents)),
-        ("alerted_episodes", JsonSerializer.Serialize(request.AlertedEpisodes)),
+        ("alerted_episodes", JsonSerializer.Serialize(request.AlertedEpisodes)), ("is_one_time", request.IsOneTime),
     ];
 
     protected override SeasonRequest ReadRow(SqliteDataReader row) => new(
@@ -72,5 +86,6 @@ public sealed class SeasonStore(Database database, AlertText alertText)
         Downloads = row.Json<SeasonTorrent[]>("downloads"),
         RejectedTorrents = row.Json<string[]>("rejected_torrents"),
         AlertedEpisodes = row.Json<int[]>("alerted_episodes"),
+        IsOneTime = row.GetBoolean("is_one_time"),
     };
 }

@@ -380,14 +380,14 @@
     "turnedOnInJellyfin": "Both options are on in Jellyfin.",
     "reconnectsFaster": "Reconnect to seeds faster",
     "reconnectsFasterHelp": "When a season is added to a pack that is already complete, qBittorrent sometimes takes up to half an hour to connect to the seeds again. With this on, Hopparr also adds an unreachable local address as a peer, which makes it reconnect.",
-    "openReports": "Open",
+    "openReports": "Reported by users",
     "closedReports": "Closed",
     "noReports": "There are no problems.",
     "reportedBy": "Reported by:",
     "foundByScan": "Found by a scan",
     "anotherTitle": "The download seems to be of something else:",
     "scanLibrary": "Scan the library",
-    "scanHelp": "Looks for movies without a playable file or outside the quality profile, missing episodes and seasons, and downloads that are named after something else. What you ignore isn't reported again.",
+    "scanHelp": "Looks for movies without a playable file or outside the quality profile, missing episodes and seasons, downloads that are named after something else, and folders with the wrong name. What you ignore isn't reported again.",
     "scanStarting": "Asking Jellyfin what is in the library…",
     "scanning": "Checked {checked} of {total}…",
     "scanFinished": "Last scan ({time}): {found} new, {resolved} solved.",
@@ -406,14 +406,43 @@
       "Quality": "Quality",
       "MissingEpisodes": "Missing episodes",
       "MissingSeasons": "Missing seasons",
-      "WrongTitle": "Wrong title"
+      "WrongTitle": "Wrong title",
+      "Folder": "Folder"
     },
     "reportStatuses": {
       "Resolved": "Resolved",
       "Ignored": "Ignored"
     },
     "resolve": "Resolve",
-    "ignore": "Ignore"
+    "ignore": "Ignore",
+    "fix": "Fix",
+    "fixAll": "Fix all",
+    "rename": "Rename",
+    "beingFixed": "Being fixed",
+    "fixesRunning": "Being fixed: {count}",
+    "fixProblems": {
+      "NothingFound": "nCore has nothing that fits. You can try again later, or search manually.",
+      "Failed": "The last try failed. Its request or the Hopparr container's log says why.",
+      "NotSolved": "The last try went well, but it didn't solve this."
+    },
+    "fixAllFolders": "Movies and series whose folders get the right name: {count}.",
+    "fixAllDownloads": "Movies and series that Hopparr will search on nCore, one after the other: {count}. What it finds is downloaded at once.",
+    "renameHelp": "Nothing is overwritten or deleted. Jellyfin remembers what was watched if it already shows an IMDb ID for the movie or series. It takes renamed ones out of playlists and collections.",
+    "renamedFiles": "Files that get another name:",
+    "oldVersionsQuestion": "When the better version is in the library, what happens to the old one?",
+    "oldVersions": {
+      "DeleteTorrents": "Remove it, and delete its torrent once it has seeded for long enough",
+      "KeepTorrents": "Remove it, but keep its torrent seeding",
+      "Keep": "Keep both"
+    },
+    "realFilesLost": "An old version that is a real file, not a link to a download, is lost for good when it is removed.",
+    "versionsStay": "Hopparr can't remove these, so they stay:",
+    "folderObstacles": {
+      "LinkedFolder": "This folder is a link, so Hopparr doesn't rename it:",
+      "SeveralMedia": "There are several movies or series in this folder, so Hopparr doesn't rename it:",
+      "NoOwnFolder": "This has no folder of its own:",
+      "UnknownMedia": "Jellyfin has no ID for this that TMDB or TVDB knows, so the right name isn't known:"
+    }
   },
   "discord": {
     "test": "✅ Hopparr's messages work.",

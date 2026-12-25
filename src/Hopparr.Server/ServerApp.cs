@@ -56,6 +56,7 @@ public static class ServerApp
             .AddSingleton<LibraryService>()
             .AddSingleton<SeriesLibrary>()
             .AddSingleton<LibraryRenamer>()
+            .AddSingleton<ReplacedTorrents>()
             .AddSingleton<SiteMonitor>()
             .AddSingleton<TechInfoReader>()
             .AddSingleton<ReleaseSearch>()
@@ -71,6 +72,7 @@ public static class ServerApp
             .AddSingleton<MovieCheck>()
             .AddSingleton<SeriesCheck>()
             .AddSingleton<LibraryScan>()
+            .AddSingleton<ProblemFixer>()
             .AddHostedService<Worker>()
             .Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true)
             .ConfigureHttpJsonOptions(o =>

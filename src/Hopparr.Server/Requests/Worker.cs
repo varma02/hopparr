@@ -1,4 +1,5 @@
 using Hopparr.Server.Alerts;
+using Hopparr.Server.Scan;
 using Hopparr.Server.Shows;
 
 namespace Hopparr.Server.Requests;
@@ -8,7 +9,7 @@ namespace Hopparr.Server.Requests;
 /// due. Searches and downloads run apart, so that a slow site does not hold up a finished download, and so do movies and series.
 /// </summary>
 public sealed class Worker(
-    RequestWorkflow workflow, SeasonWorkflow seasons, DiscordClient discord, TimeProvider clock, ILogger<Worker> logger)
+    RequestWorkflow workflow, SeasonWorkflow seasons, ProblemFixer fixer, DiscordClient discord, TimeProvider clock, ILogger<Worker> logger)
     : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
@@ -16,9 +17,10 @@ public sealed class Worker(
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
         RepeatAsync(ct => workflow.RunDueAsync([RequestStatus.Searching, RequestStatus.NotFound], ct), stoppingToken),
-        RepeatAsync(ct => workflow.RunDueAsync([RequestStatus.Downloading, RequestStatus.Importing], ct), stoppingToken),
+        RepeatAsync(ct => workflow.RunDueAsync([RequestStatus.Downloading, RequestStatus.Importing, RequestStatus.Ready], ct), stoppingToken),
         RepeatAsync(ct => seasons.RunDueAsync(searches: true, ct), stoppingToken),
         RepeatAsync(ct => seasons.RunDueAsync(searches: false, ct), stoppingToken),
+        RepeatAsync(fixer.RunDueAsync, stoppingToken),
         RepeatAsync(discord.SendAlertsAsync, stoppingToken));
 
     private async Task RepeatAsync(Func<CancellationToken, Task> work, CancellationToken ct)

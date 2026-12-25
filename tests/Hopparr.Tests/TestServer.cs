@@ -3,11 +3,13 @@ using Hopparr.Server;
 using Hopparr.Server.Alerts;
 using Hopparr.Server.Api;
 using Hopparr.Server.Requests;
+using Hopparr.Server.Scan;
 using Hopparr.Server.Shows;
 using Hopparr.Server.Storage;
 using Hopparr.Tests.Library;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Xunit;
 
 namespace Hopparr.Tests;
 
@@ -64,8 +66,25 @@ public sealed class TestServer : IAsyncDisposable
         await Get<RequestWorkflow>().RunDueAsync(Enum.GetValues<RequestStatus>(), default);
         await Get<SeasonWorkflow>().RunDueAsync(searches: false, default);
         await Get<SeasonWorkflow>().RunDueAsync(searches: true, default);
+        await Get<ProblemFixer>().RunDueAsync(default);
         await Get<DiscordClient>().SendAlertsAsync(default);
     }
+
+    /// <summary>Scans the library, and returns every open report about what was found.</summary>
+    public async Task<IReadOnlyList<AdminReportView>> ScanAsync()
+    {
+        Clock.Advance(TimeSpan.FromSeconds(6)); // Jellyfin may have been asked a moment ago.
+        Get<LibraryScan>().Start();
+        await Get<LibraryScan>().Running;
+        Assert.Equal(ScanOutcome.Finished, Get<LibraryScan>().View.Last!.Outcome);
+        return Get<ReportStore>().GetNewest(closed: 0).Reports.Where(r => r.Finding is not null).ToList();
+    }
+
+    public Task<IReadOnlyList<AdminReportView>> FixAsync(OldVersions old, params AdminReportView[] reports) =>
+        Get<ProblemFixer>().StartAsync(new FixProblems(reports.Select(r => r.Report.Id).ToList(), old), Admin, default);
+
+    /// <summary>The report as it is now.</summary>
+    public AdminReportView Find(AdminReportView report) => Get<ReportStore>().Find(report.Report.Id)!;
 
     /// <summary>Puts a file into a torrent and on disk. An incomplete one has its full size there too.</summary>
     /// <returns>The file on disk.</returns>

@@ -10,8 +10,15 @@ const STEP = 50;
 interface Content<T, G extends string> {
     /** Newest first: all that are not finished, and this many of the finished ones. */
     load(finished: number): Promise<{ items: T[]; hasMore: boolean }>;
-    /** In this order. The first one's items wait for the admin. */
-    groups: { name: G; heading: string }[];
+    /** In this order. */
+    groups: {
+        name: G;
+        heading: string;
+        /** Its items wait for the admin, so they are counted. */
+        isWaiting?: boolean;
+        /** What goes beside the heading. */
+        actions?: (items: T[], refresh: () => Promise<void>) => Node[];
+    }[];
     groupOf(item: T): G;
     idOf(item: T): string;
     /** @param refresh Loads again what is shown. */
@@ -26,7 +33,7 @@ export function groupedList<T, G extends string>({ load, groups, groupOf, idOf, 
     const problems = element('div', 'hopparrAlerts');
     const content = element('div', 'hopparrStack');
     const root = element('div', 'hopparrStack', problems, content);
-    const parts = groups.map(({ name, heading }) => ({ name, heading: element('h2', 'hopparrHeading', heading), rows: list() }));
+    const parts = groups.map(({ name }) => ({ name, rows: list() }));
     let finished = STEP;
     let latest = 0;
 
@@ -42,16 +49,20 @@ export function groupedList<T, G extends string>({ load, groups, groupOf, idOf, 
         return update();
     });
     const keptRowOf = keptRows(idOf, item => rowOf(item, refresh));
+    const headingOf = keptRows(({ name }: { name: G; items: T[] }) => name, ({ name, items }) => {
+        const { heading, actions } = groups.find(group => group.name === name)!;
+        return element('div', 'hopparrGroupHeading', element('h2', 'hopparrHeading', heading), ...actions?.(items, refresh) ?? []);
+    });
 
     const draw = ({ items, hasMore }: { items: T[]; hasMore: boolean }) => {
         const filled = parts.filter(({ name, rows }) => {
             place(rows, items.filter(item => groupOf(item) === name).map(keptRowOf));
             return rows.hasChildNodes();
-        });
+        }).map(({ name, rows }) => [headingOf({ name, items: items.filter(item => groupOf(item) === name) }), rows]);
         problems.replaceChildren();
-        place(content, filled.length > 0 ? [...filled.flatMap(({ heading, rows }) => [heading, rows]), end.root] : [emptyState(empty.message, empty.icon)]);
+        place(content, filled.length > 0 ? [...filled.flat(), end.root] : [emptyState(empty.message, empty.icon)]);
         end.update(hasMore);
-        showCount(items.filter(item => groupOf(item) === groups[0]!.name).length);
+        showCount(items.filter(item => groups.some(({ name, isWaiting }) => isWaiting && name === groupOf(item))).length);
     };
 
     return { root, open: whileShown(root, refresh), refresh };

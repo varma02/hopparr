@@ -17,10 +17,11 @@ public abstract class LibraryFiles(
 
     protected JellyfinClient Jellyfin { get; } = jellyfin;
 
+    public static bool IsChangeable(LibraryFileKind kind) => kind is LibraryFileKind.Link or LibraryFileKind.BrokenLink or LibraryFileKind.RealFile;
+
     protected static void RequireChangeable(LibraryVersion version)
     {
-        if (version.Kind is not (LibraryFileKind.Link or LibraryFileKind.BrokenLink or LibraryFileKind.RealFile))
-            throw new ApiException(ErrorCode.LibraryFileUntouchable);
+        if (!IsChangeable(version.Kind)) throw new ApiException(ErrorCode.LibraryFileUntouchable);
     }
 
     /// <summary>What deleting these videos together would do, as things are now.</summary>
@@ -63,6 +64,17 @@ public abstract class LibraryFiles(
         foreach (var path in folders.All.Select(f => deleted.FirstOrDefault(f.Contains)).OfType<string>())
             await TellJellyfinAsync(path);
         return new DeletionResult(deleted, left);
+    }
+
+    /// <summary>The torrents that have these videos.</summary>
+    public async Task<IReadOnlyList<string>> FindTorrentsAsync(IReadOnlyList<string> videos, CancellationToken ct) =>
+        (await PreviewDeletionAsync(videos, ct)).Torrents.Select(t => t.Hash).ToList();
+
+    /// <summary>Removes old versions for a better one. Their torrents stay, and so does what Hopparr cannot delete.</summary>
+    public async Task ReplaceAsync(IReadOnlyList<string> videos, CancellationToken ct)
+    {
+        var old = videos.Select(library.Current).Where(path => IsChangeable(library.KindOf(path))).ToList();
+        if (old.Count > 0) await DeleteAsync(await PreviewDeletionAsync(old, ct), torrents: [], otherLinks: []);
     }
 
     /// <summary>Takes back what an import linked. Does nothing when the video is no longer a link to that download.</summary>

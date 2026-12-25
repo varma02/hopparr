@@ -28,6 +28,10 @@ public static class AdminEndpoints
 
         admin.MapPost("/reports/{id:guid}/ignore", (Guid id, ReportStore reports) => Close(id, ReportStatus.Ignored, reports));
 
+        admin.MapGet("/reports/{id:guid}/fix", (Guid id, ProblemFixer fixer, CancellationToken ct) => fixer.PreviewAsync(id, ct));
+
+        admin.MapPost("/reports/fix", (FixProblems body, Caller caller, ProblemFixer fixer, CancellationToken ct) => fixer.StartAsync(body, caller, ct));
+
         admin.MapGet("/scan", (LibraryScan scan) => scan.View);
 
         admin.MapPost("/scan", (LibraryScan scan) => scan.Start());

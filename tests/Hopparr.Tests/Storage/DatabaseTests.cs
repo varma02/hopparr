@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Hopparr.Server.Movies;
+using Hopparr.Server.Scan;
 using Hopparr.Server.Shows;
 using Hopparr.Server.Storage;
 using Microsoft.Data.Sqlite;
@@ -79,6 +80,8 @@ public sealed class DatabaseTests : IDisposable
                 CREATE TABLE alerts (id INTEGER PRIMARY KEY, source TEXT NOT NULL UNIQUE, status TEXT NOT NULL, text TEXT NOT NULL) STRICT;
                 CREATE TABLE user_limits (user_id TEXT PRIMARY KEY, mode TEXT NOT NULL, movies INTEGER, days INTEGER) STRICT;
                 INSERT INTO user_limits VALUES ($user, 'Custom', 2, 7);
+                ALTER TABLE requests DROP COLUMN replaces;
+                ALTER TABLE reports DROP COLUMN fix;
                 PRAGMA user_version = 6;
                 """,
                 ("$user", user.UserId));
@@ -297,10 +300,44 @@ public sealed class DatabaseTests : IDisposable
         Assert.Equal((new Requester(user, "Béla"), null), (reporter, finding));
     }
 
-    /// <summary>A database as Hopparr 1.0 made it. Its scripts are never changed, so they are taken from where they are.</summary>
-    private static void CreateVersion1(string file, Action<SqliteConnection> fill)
+    [Fact]
+    public void Everything_is_kept_after_an_update_from_1_2()
     {
-        const int schema = 7;
+        var file = Path.Combine(folder.FullName, "hopparr.db");
+        var (movie, season, report, user) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        Create(file, schema: 11, connection => connection.Execute(
+            """
+            INSERT INTO requests (id, version, tmdb_id, movie, created_at, status, problems)
+                VALUES ($movie, 0, 100, '{"TmdbId":100,"ImdbId":"tt0000100","HungarianTitle":"Vasrét","EnglishTitle":"Iron Meadow","OriginalTitle":"Eredeti cím","OriginalLanguage":"en","Year":2020,"Runtime":100,"PosterUrl":null}', 1000, 'Ready', 0);
+            INSERT INTO season_requests VALUES ($season, 0, 42, 1,
+                '{"TvdbId":42,"ImdbId":null,"HungarianTitle":"A sorozat","EnglishTitle":"The Show","OriginalTitle":"The Show","OriginalLanguage":"en","Year":null,"PosterUrl":null}',
+                1000, 'Airing', 2000, NULL, NULL, 0, '[]', '[]', '[]', NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+            INSERT INTO reports VALUES ($report, '{"ItemId":"00000000-0000-0000-0000-000000000001","Kind":"Movie","Title":"Vasrét","Year":2020,"Season":null,
+                "Episode":null,"EpisodeTitle":null,"PosterItemId":"00000000-0000-0000-0000-000000000001","TmdbId":100,"ImdbId":null}',
+                'Quality', NULL, NULL, NULL, 1000, 'Open', '{"Numbers":[],"Files":["Iron.Meadow"],"Rejections":["BlockedWord"]}')
+            """,
+            ("$movie", movie), ("$season", season), ("$report", report), ("$user", user)));
+
+        var database = new Database(file);
+
+        Assert.Null(new MovieStore(database, alertText: null!).Find(movie)!.Replaces);
+        var seasons = new SeasonStore(database, alertText: null!);
+        var request = seasons.Find(season)!;
+        Assert.Equal((RequestStatus.Airing, false), (request.Status, request.IsOneTime));
+        Assert.True(seasons.TrySave(request with { IsOneTime = true }));
+        Assert.True(seasons.Find(season)!.IsOneTime);
+        var reports = new ReportStore(database, alertText: null!);
+        var found = reports.GetNewest(closed: 0).Reports.Single();
+        Assert.Equal((report, null, null, "Iron.Meadow", 0), (found.Report.Id, found.Fix, found.Finding!.Folder, found.Finding.Files.Single(), found.Finding.Blocked.Count));
+        reports.SaveFix(report, new ProblemFix(FixStatus.Waiting, new Requester(user, "Béla"), OldVersions.Keep));
+        Assert.Equal((FixStatus.Waiting, user), (reports.GetFixes().Single().Report.Fix, reports.GetFixes().Single().Fix.Admin.UserId));
+    }
+
+    /// <summary>A database as Hopparr 1.0 made it. Its scripts are never changed, so they are taken from where they are.</summary>
+    private static void CreateVersion1(string file, Action<SqliteConnection> fill) => Create(file, schema: 7, fill);
+
+    private static void Create(string file, int schema, Action<SqliteConnection> fill)
+    {
         var scripts = (string[])typeof(Database).GetField("Migrations", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         using var connection = new SqliteConnection($"Data Source={file}");
         connection.Open();

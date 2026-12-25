@@ -302,6 +302,8 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 
 .hopparrSwitch { align-self: flex-start; }
 .hopparrMessage { white-space: pre-line; }
+.hopparrGroupHeading { display: flex; flex-flow: row wrap; align-items: center; gap: 0.5rem 1rem; }
+.hopparrGroupHeading > .hopparrHeading { margin-right: auto; }
 .hopparrScan { display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 1rem; }
 .hopparrScan > .hopparrRowBody { flex: 1 1 18rem; }
 .hopparrUi .hopparrRowTitle > a { color: inherit; }

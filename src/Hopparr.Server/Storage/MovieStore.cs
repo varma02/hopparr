@@ -33,6 +33,7 @@ public sealed class MovieStore(Database database, AlertText alertText)
             return picked;
         }
         if (!taker.IsRunning) Save(connection, taker.TakeOver(picked));
+        else if (picked.Replaces is not null) Save(connection, taker with { Replaces = picked.Replaces });
         return Get(connection, taker.Id);
     });
 
@@ -51,7 +52,7 @@ public sealed class MovieStore(Database database, AlertText alertText)
         Read(connection, $"WHERE tmdb_id = $tmdb AND {Active} AND is_extra = 0", ("$tmdb", request.Movie.TmdbId)).SingleOrDefault();
 
     protected override MovieRequest WithPaths(MovieRequest request, IReadOnlyDictionary<string, string> moves) =>
-        request.VideoPath is { } path && moves.TryGetValue(path, out var now) ? request with { VideoPath = now } : request;
+        request.Move(moves);
 
     protected override (string, object?)[] FixedColumns(MovieRequest request) =>
         [("tmdb_id", request.Movie.TmdbId), ("movie", JsonSerializer.Serialize(request.Movie)), ("is_extra", request.IsExtra)];
@@ -60,7 +61,7 @@ public sealed class MovieStore(Database database, AlertText alertText)
     [
         ("torrent_id", request.TorrentId), ("torrent_name", request.TorrentName), ("torrent_hash", request.TorrentHash),
         ("content_path", request.ContentPath), ("video_path", request.VideoPath), ("video_file", request.VideoFile),
-        ("is_watchable", request.IsWatchable),
+        ("is_watchable", request.IsWatchable), ("replaces", request.Replaces is null ? null : JsonSerializer.Serialize(request.Replaces)),
     ];
 
     protected override MovieRequest ReadRow(SqliteDataReader row) => new(
@@ -75,5 +76,6 @@ public sealed class MovieStore(Database database, AlertText alertText)
         VideoPath = row.Text("video_path"),
         VideoFile = row.Text("video_file"),
         IsWatchable = row.GetBoolean("is_watchable"),
+        Replaces = row.Text("replaces") is null ? null : row.Json<ReplacedVersions>("replaces"),
     };
 }

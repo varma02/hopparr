@@ -141,7 +141,7 @@ public sealed class SeasonWorkflow(
     {
         var (details, episodes) = await LoadAsync(request, ct);
         var progress = Look();
-        var found = request.IsActive && progress.Wanted.Count > 0 ? await FindMissingAsync(request, details, progress, ct)
+        var found = request.IsActive && progress.Wanted.Count > 0 ? await FindMissingAsync(request, details, progress, progress.Wanted.Select(e => e.Number).ToHashSet(), ct)
             : progress.Replaceable.Count > 0 ? await FindPackAsync(request, details, progress, ct)
             : [];
 
@@ -160,14 +160,44 @@ public sealed class SeasonWorkflow(
     }
 
     private async Task<IReadOnlyList<SeasonTorrent>> FindMissingAsync(
-        SeasonRequest request, SeriesDetails details, SeasonProgress progress, CancellationToken ct)
+        SeasonRequest request, SeriesDetails details, SeasonProgress progress, IReadOnlySet<int> wanted, CancellationToken ct, bool prefersEpisodes = false)
     {
-        var wanted = progress.Wanted.Select(e => e.Number).ToHashSet();
         if (await torrents.FindOwnAsync(request, wanted, worstTier: null, ct) is { } own) return [own];
 
-        var pick = await search.FindBestAsync(request.Series, NeedOf(request, details, progress, wanted, worstTier: null), ct);
-        if (pick.Pack is { } pack) return [Use(pack, wanted.Concat(ReplaceableBy(pack, progress)))];
+        var need = NeedOf(request, details, progress, wanted, worstTier: null);
+        // Packs are only looked for when a season is over.
+        var pick = await search.FindBestAsync(request.Series, prefersEpisodes ? need with { IsOver = false } : need, ct);
+        var pack = pick.Pack;
+        if (prefersEpisodes && !wanted.IsSubsetOf(pick.Episodes.SelectMany(e => e.Coverage.Episodes)))
+            pack = await search.FindPackAsync(request.Series, need, ct);
+        if (pack is not null) return [Use(pack, wanted.Concat(ReplaceableBy(pack, progress)))];
         return pick.Episodes.Select(e => Use(e, e.Coverage.Episodes.Intersect(wanted))).ToList();
+    }
+
+    /// <summary>
+    /// Searches once for what the library lacks of a season, and downloads what there is. When some of the season is there, single
+    /// episodes come before a pack.
+    /// </summary>
+    /// <param name="request">A new one. It is only saved when there is something to download.</param>
+    /// <param name="only">The episodes that are wanted; null for all that have aired.</param>
+    /// <returns>The season's request, which can be one that it has already, and whether nothing is left to find.</returns>
+    public async Task<(SeasonRequest? Request, bool IsAll)> DownloadMissingAsync(SeasonRequest request, IReadOnlySet<int>? only, CancellationToken ct)
+    {
+        using var gate = await gates.EnterAsync(request.Series.TvdbId, ct);
+        if (store.GetBySeries(request.Series.TvdbId).FirstOrDefault(r => r.IsActive && r.Season == request.Season) is { } active) return (active, true);
+
+        var (details, episodes) = await LoadAsync(request, ct);
+        var progress = new SeasonProgress(details, request.Season, request, episodes, clock.GetUtcNow());
+        var wanted = progress.Wanted.Select(e => e.Number).Where(number => only?.Contains(number) != false).ToHashSet();
+        if (wanted.Count == 0) return (null, true);
+        var found = await FindMissingAsync(request, details, progress, wanted, ct, prefersEpisodes: only is not null);
+        if (found.Count == 0) return (null, false);
+
+        var now = clock.GetUtcNow();
+        request = found.Aggregate(request, (r, download) => r.With(download)) with { Status = RequestStatus.Downloading, IsOneTime = true, SearchedAt = now, NextStepAt = now };
+        if (!store.TryAdd(request)) return (null, false);
+        await RunAsync(request.Id, searches: false, ct);
+        return (request, wanted.IsSubsetOf(found.SelectMany(d => d.Episodes)));
     }
 
     private async Task<IReadOnlyList<SeasonTorrent>> FindPackAsync(

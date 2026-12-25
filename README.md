@@ -71,7 +71,7 @@ If nothing fits, Hopparr searches again every 6 hours, which you can change. It 
 
 **By hand:** Manual search shows every release and why Hopparr would not pick it. You can download any of them, also as a second version of what you have, or search nCore with other words. A video that is in qBittorrent already can be assigned to a movie or an episode. The Movies and Series tabs list the whole library, also what was there before Hopparr.
 
-**Folders:** every movie and series has one folder, named like `Title (2020) [imdbid-tt1234567]`. When Hopparr adds something to a movie or series whose folder has another name, for example from Radarr or Sonarr, it renames the folder first, and merges several folders into one. A movie's files get the same name and their quality; episodes keep their names. Nothing is overwritten or deleted. Jellyfin remembers what was watched, but takes a renamed movie or series out of playlists and collections.
+**Folders:** every movie and series has one folder, named like `Title (2020) [imdbid-tt1234567]`. When Hopparr adds something to a movie or series whose folder has another name, for example from Radarr or Sonarr, it renames the folder first, and merges several folders into one. A movie's files get the same name and their quality; episodes keep their names. Nothing is overwritten or deleted. Jellyfin remembers what was watched, as long as it knew the IMDb ID before, which it loads with its metadata. It takes a renamed movie or series out of playlists and collections.
 
 ## Series
 Users request seasons. Hopparr prefers season packs, also those with several seasons, of which it downloads only the requested ones. In a pack, the first episode is downloaded first and then the second.
@@ -98,8 +98,11 @@ The flag button on the page of a movie, series, season or episode reports a prob
 - **Missing episodes** of a season that you have, once they have been out for the days set under Settings.
 - **Missing seasons** before one that you have.
 - **Downloads** whose name is clearly that of another movie, series or season.
+- **Folders** with the wrong name, or several of one movie or series. If one can't be renamed safely, it says why.
 
 What has an open request is left out. A later scan doesn't report again what you ignored, and resolves what is gone. Discord gets no message about it.
+
+**Fix** has Hopparr solve a problem, and **Fix all** every one of a kind. Folders are renamed and merged, after you have seen what changes. For the others, except a wrong title, Hopparr searches nCore once and downloads the best release that fits. If there is none, the problem says so. When a movie gets a better version, you choose what happens to the old one: remove it and delete its torrent once nCore's seeding requirement is met, remove it and keep the torrent, or keep both. The old version stays until Jellyfin has the new one.
 
 ## Update and back up
 The image has three kinds of tags: `1.2` is that version and never changes, `1` is the newest version 1.x, and `latest` is the newest of all. After 1.2, breaking changes only come with a new major version, such as 2.0.

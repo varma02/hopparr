@@ -136,11 +136,11 @@ public sealed class LibraryFolder(string path, int foldersPerItem = 1)
     public string Current(string path)
     {
         // A path can be used again after its file was moved.
-        while (!File.Exists(path) && !Directory.Exists(path) && moved.TryGetValue(path, out var now) && now != path) path = now;
+        while (moved.TryGetValue(path, out var now) && now != path && !File.Exists(path) && !Directory.Exists(path)) path = now;
         return path;
     }
 
-    private static void Move(string from, string to)
+    private void Move(string from, string to)
     {
         if (from == to) return;
         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
@@ -153,6 +153,8 @@ public sealed class LibraryFolder(string path, int foldersPerItem = 1)
         }
         else if (Directory.Exists(from)) Directory.Move(from, to);
         else File.Move(from, to);
+        // At once: if a later one fails, this one is there all the same.
+        moved[from] = to;
     }
 
     private static void DeleteEmpty(string folder)

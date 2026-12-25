@@ -14,8 +14,8 @@ public sealed class SeasonTorrents(
     SeasonStore store,
     SettingsStore settings,
     SiteMonitor site,
-    ITorrentSite rules,
     QBittorrentClient qBittorrent,
+    ReplacedTorrents replaced,
     LibraryFolders folders,
     AppConfig config,
     ILogger<SeasonTorrents> logger)
@@ -160,7 +160,7 @@ public sealed class SeasonTorrents(
     {
         if (download.Hash is not { } hash || await GetAsync(hash, ct) is not { } torrent) return;
         var holders = HoldersOf(request, hash);
-        var linked = (await GetLinkedFilesAsync(torrent, ct)).Except(download.Links.Where(l => !l.IsComplete).Select(l => l.Target)).ToHashSet();
+        var linked = (await replaced.GetLinkedFilesAsync(torrent, ct)).Except(download.Links.Where(l => !l.IsComplete).Select(l => l.Target)).ToHashSet();
         if (holders.Count == 0 && linked.Count == 0)
         {
             await qBittorrent.RemoveAsync(hash, deleteFiles, ct);
@@ -176,18 +176,8 @@ public sealed class SeasonTorrents(
 
     /// <summary>Whether a replaced download is settled: its torrent is deleted, or something else needs it.</summary>
     /// <param name="torrent">Null when qBittorrent does not have it.</param>
-    public async Task<bool> TryCleanUpAsync(SeasonRequest request, SeasonTorrent download, TorrentStatus? torrent, CancellationToken ct)
-    {
-        if (torrent is null || HoldersOf(request, torrent.Hash).Count > 0) return true;
-        if (torrent.SeedingTime < rules.RequiredSeedTime(torrent.DownloadedBytes, torrent.Ratio) && !await qBittorrent.IsUnregisteredAsync(torrent.Hash, ct))
-            return false;
-        if (!folders.Series.HasContent) return false;
-        if ((await GetLinkedFilesAsync(torrent, ct)).Count > 0) return true;
-
-        logger.LogInformation("'{Name}' has been replaced and is deleted", download.Name);
-        await qBittorrent.RemoveAsync(torrent.Hash, deleteFiles: true, ct);
-        return true;
-    }
+    public async Task<bool> TryCleanUpAsync(SeasonRequest request, TorrentStatus? torrent, CancellationToken ct) =>
+        torrent is null || HoldersOf(request, torrent.Hash).Count > 0 || await replaced.TryDeleteAsync(torrent, folders.Series, ct);
 
     private async Task<TorrentStatus?> GetAsync(string hash, CancellationToken ct) => (await qBittorrent.GetAsync([hash], ct)).SingleOrDefault();
 
@@ -200,13 +190,6 @@ public sealed class SeasonTorrents(
         .SelectMany(r => r.Downloads, (r, download) => new Holder(r, download))
         .Where(h => h.Download.Hash == hash && h.Download.Stage != DownloadStage.Replaced)
         .ToList();
-
-    /// <summary>The videos of a torrent that either library links to.</summary>
-    private async Task<IReadOnlySet<string>> GetLinkedFilesAsync(TorrentStatus torrent, CancellationToken ct)
-    {
-        var paths = await qBittorrent.GetPathsAsync(torrent, ct);
-        return folders.All.SelectMany(f => f.LinksTo(paths)).Select(link => LibraryFolder.TargetOf(link)!).Where(t => !Subtitle.IsSubtitle(t)).ToHashSet();
-    }
 
     private static IEnumerable<string> WantedNow(IEnumerable<TorrentFile> files) => files.Where(f => f.IsWanted).Select(f => f.Name);
 

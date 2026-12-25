@@ -183,6 +183,12 @@ public sealed class Database
         INSERT INTO reports SELECT id, item, problem, message, user_id, user_name, created_at, status, NULL FROM old_reports;
         DROP TABLE old_reports;
         """,
+        // An admin can have Hopparr fix what the scan found.
+        """
+        ALTER TABLE reports ADD COLUMN fix TEXT; -- JSON: how the latest one is going. Null when there was none.
+        ALTER TABLE requests ADD COLUMN replaces TEXT; -- JSON: the old versions that go when this one is in the library. Null for none.
+        ALTER TABLE season_requests ADD COLUMN is_one_time INTEGER NOT NULL DEFAULT 0;
+        """,
     ];
 
     private readonly string connectionString;

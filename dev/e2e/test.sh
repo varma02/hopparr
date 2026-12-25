@@ -253,6 +253,51 @@ expect 'resolved' "$(admin POST "reports/$id/resolve" | jq -r .report.status)" R
 expect 'the user sees that' "$(get "$anna" Hopparr/Reports | jq -c '[.[] | select(.item.kind == "Movie").status]')" '["Resolved"]'
 expect 'and nobody else' "$(get "$bela" Hopparr/Reports | jq -c 'map(select(.item.kind == "Movie"))')" '[]'
 
+say '== r. the scan finds a folder with a wrong name, and it is fixed'
+scan() {
+  admin POST scan > /dev/null
+  until admin GET scan | jq -e '.isRunning | not' > /dev/null; do sleep 0.5; done
+  admin GET scan | jq -c '.last | [.outcome, .unchecked]'
+}
+# problem <kind> <IMDb ID>: the open report
+problem() { admin GET 'reports?closed=0' | jq -c ".reports[] | select(.finding and .report.problem == \"$1\" and .report.item.imdbId == \"$2\")"; }
+status() { admin GET 'reports?closed=50' | jq -r ".reports[] | select(.report.id == \"$1\") | \"\(.report.status) \(.fix)\""; }
+# fix <report ID> [what happens to the old versions]
+fix() { admin POST reports/fix "{\"reports\":[\"$1\"],\"oldVersions\":\"${2:-Keep}\"}" | jq -r '.[0].fix'; }
+solved() { for _ in $(seq 240); do [[ "$(status "$1")" == Resolved* ]] && { say "ok: $2"; return; }; sleep 0.5; done; fail "$2: $(status "$1")"; }
+third='Third Shore (2020) [imdbid-tt0000003]'
+curl -sSf -X POST -H "Authorization: $anna" "$server/UserPlayedItems/$(in_jellyfin 3 | jq -r .Id)" > /dev/null
+on_disk "cd /media/movies && mv '$third' 'Third Shore [imdbid-tt0000003]' && echo x > 'Third Shore [imdbid-tt0000003]/poster.jpg'"
+curl -sSf -X POST -H "Authorization: $administrator" "$server/Library/Refresh"
+until [[ "$(in_jellyfin 3 | jq -r .Path)" == '/media/movies/Third Shore [imdbid-tt0000003]/'* ]]; do sleep 0.5; done
+sleep 5 # Hopparr remembers the library for that long.
+expect 'it finishes' "$(scan)" '["Finished",0]'
+found="$(problem Folder tt0000003)"
+expect 'the folder' "$(jq -c '.finding | [.files, .folder]' <<< "$found")" "[[\"/media/movies/Third Shore [imdbid-tt0000003]\"],\"/media/movies/$third\"]"
+id="$(jq -r .report.id <<< "$found")"
+expect 'what would change' "$(admin GET "reports/$id/fix" | jq '.moves | length')" 2
+expect 'it is fixed' "$(fix "$id")" Running
+expect 'at once' "$(on_disk "ls '/media/movies/$third'")" "$third - BluRay-720p.mkv"$'\n'poster.jpg
+solved "$id" 'and solved when Jellyfin knows'
+expect 'Jellyfin has it there' "$(in_jellyfin 3 | jq -r .Path)" "/media/movies/$third/$third - BluRay-720p.mkv"
+expect 'and still knows that anna saw it' "$(get "$anna" 'Items?recursive=true&includeItemTypes=Movie&searchTerm=third' | jq -c '.Items[0].UserData.Played')" true
+streams 'Third Shore' Third.Shore.2020.mkv
+
+say '== s. a movie outside the profile gets a better version'
+speed 8000000
+before="$(admin GET settings | jq -c .profile)"
+admin PATCH settings "$(jq -c '{profile: (.qualities = [{quality: "BluRay1080", minGiB: null, maxGiB: 20, lastResortGiB: null}])}' <<< "$before")" > /dev/null
+expect 'it finishes' "$(scan)" '["Finished",0]'
+nothing="$(problem Quality tt0000002 | jq -r .report.id)"
+expect 'nothing fits for one of them' "$(fix "$nothing" DeleteTorrents)" NothingFound
+id="$(problem Quality tt0000001 | jq -r .report.id)"
+expect 'the other one is downloading' "$(fix "$id" DeleteTorrents)" Running
+solved "$id" 'and solved'
+expect 'the old version is gone' "$(versions 'Iron Meadow')" "[[1080,\"$iron - BluRay-1080p.mkv\"]]"
+streams 'Iron Meadow' Iron.Meadow.2020.1080p.mkv
+expect 'its torrent still has to seed' "$(qbt info | jq '[.[] | select(.name == "Iron.Meadow.2020.mkv")] | length')" 1
+admin PATCH settings "{\"profile\":$before}" > /dev/null
+
 say '== Discord got'
 discord
 expect 'only the four messages that needed the admin' "$(discord | grep -c .)" 4

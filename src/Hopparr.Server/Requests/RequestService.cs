@@ -100,21 +100,55 @@ public sealed class RequestService(
         var versions = library.GetVersionsAsync(movie, ct);
         var ranking = await search.FindAllAsync(movie, text, ct);
 
-        // A broken link does not count: downloading the same release again repairs it.
-        var copies = (await versions)
+        var all = requests.GetAll();
+        var copyOf = CopyFinder(await versions, all);
+        var downloading = all.Where(r => r.Movie.TmdbId == tmdbId && r.IsRunning).Select(r => r.TorrentId).ToHashSet();
+        return ranking.Accepted.Concat(ranking.Rejected).Select(candidate =>
+        {
+            var isDownloading = downloading.Contains(candidate.Torrent.Id);
+            return new FoundRelease(candidate, isDownloading ? null : copyOf(candidate.Torrent), isDownloading);
+        }).ToList();
+    }
+
+    /// <summary>Tells which version of the library is from a release. A broken link does not count: downloading the same release again repairs it.</summary>
+    private static Func<SiteTorrent, LibraryCopy?> CopyFinder(IReadOnlyList<(Guid ItemId, LibraryVersion Version)> versions, IReadOnlyList<MovieRequest> requests)
+    {
+        var copies = versions
             .Where(v => v.Version.Kind is LibraryFileKind.Link or LibraryFileKind.RealFile)
             .Select(v => (File: LibraryFolder.TargetOf(v.Version.Path) ?? v.Version.Path, Copy: new LibraryCopy(v.ItemId, v.Version.VersionId)))
             .ToList();
-        var all = requests.GetAll();
-        var downloading = all.Where(r => r.Movie.TmdbId == tmdbId && r.IsRunning).Select(r => r.TorrentId).ToHashSet();
-        var downloaded = all.Where(r => r is { VideoPath: not null, ContentPath: not null }).ToLookup(r => r.TorrentId, r => r.ContentPath!);
-        return ranking.Accepted.Concat(ranking.Rejected).Select(candidate =>
+        var downloaded = requests.Where(r => r is { VideoPath: not null, ContentPath: not null }).ToLookup(r => r.TorrentId, r => r.ContentPath!);
+        return torrent => copies.Find(c =>
+            downloaded[torrent.Id].Any(path => c.File == path || c.File.StartsWith(path + "/")) || LibraryFolder.IsNamedAfter(c.File, torrent.Name)).Copy;
+    }
+
+    /// <summary>Downloads the best release that the profile allows for a movie that is in the library already.</summary>
+    /// <param name="old">For the versions that it has now. Broken links go in any case.</param>
+    /// <returns>Null when there is no such release, besides those that the library has. No request is left behind then.</returns>
+    public async Task<MovieRequest?> DownloadBetterAsync(int tmdbId, OldVersions old, Requester admin, CancellationToken ct)
+    {
+        // Something is coming already, which an admin picked in the meantime.
+        if (requests.GetActive().FirstOrDefault(r => r.Movie.TmdbId == tmdbId && r.IsRunning) is { } running) return running;
+
+        var movie = (await GetMovieAsync(tmdbId, ct)).Movie;
+        var versions = await library.GetVersionsAsync(movie, ct);
+        var copyOf = CopyFinder(versions, requests.GetAll());
+        var ranking = await search.FindBestAsync(movie, ct, isLeftOut: torrent => copyOf(torrent) is not null);
+        if (ranking.Accepted.FirstOrDefault()?.Torrent is not { } best) return null;
+
+        var replaced = versions.Select(v => v.Version)
+            .Where(v => LibraryFiles.IsChangeable(v.Kind) && (old != OldVersions.Keep || v.Kind == LibraryFileKind.BrokenLink))
+            .Select(v => v.Path)
+            .ToList();
+        var torrents = old == OldVersions.DeleteTorrents ? await library.FindTorrentsAsync(replaced, ct) : [];
+        var now = Now;
+        var request = new MovieRequest(Guid.NewGuid(), movie, [admin], now, RequestStatus.Searching, now).Download(best.Id, best.Name, now) with
         {
-            var torrent = candidate.Torrent;
-            var isDownloading = downloading.Contains(torrent.Id);
-            var copy = copies.Find(c => downloaded[torrent.Id].Any(path => c.File == path || c.File.StartsWith(path + "/")) || LibraryFolder.IsNamedAfter(c.File, torrent.Name));
-            return new FoundRelease(candidate, isDownloading ? null : copy.Copy, isDownloading);
-        }).ToList();
+            Replaces = replaced.Count > 0 ? new ReplacedVersions(replaced, torrents) : null,
+        };
+        request = requests.Assign(request, isInLibrary: true);
+        await workflow.RunAsync(request.Id, ct);
+        return request;
     }
 
     /// <summary>Downloads a release that the admin picked, whether or not the profile accepts it.</summary>

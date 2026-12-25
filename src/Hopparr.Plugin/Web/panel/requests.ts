@@ -24,7 +24,7 @@ function groupOf({ request: { status, block } }: AnyRequest): typeof GROUPS[numb
 /** The requests of movies and of seasons in one list. */
 export const requestsSection = (go: (view: View) => void, showCount: (needAdmin: number) => void): Section => groupedList({
     load: async finished => merged(await Promise.all(['requests', 'series/requests'].map(path => get<AdminRequests>(path, { finished: `${finished}` })))),
-    groups: GROUPS.map(name => ({ name, heading: texts()[name] })),
+    groups: GROUPS.map(name => ({ name, heading: texts()[name], isWaiting: name === 'needsYou' })),
     groupOf,
     idOf: view => view.request.id,
     rowOf: (view, refresh) => isSeason(view) ? seasonRow(view, go, refresh) : movieRow(view, go, refresh),

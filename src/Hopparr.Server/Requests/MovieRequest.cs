@@ -34,12 +34,15 @@ public sealed record MovieRequest(
     /// <summary>Jellyfin has the video, although it is still downloading.</summary>
     public bool IsWatchable { get; init; }
 
+    /// <summary>The versions that go once this one is in the library.</summary>
+    public ReplacedVersions? Replaces { get; init; }
+
     public bool IsRunning => Status is RequestStatus.Downloading or RequestStatus.Importing;
 
     public override IReadOnlyList<string> RunningTorrents => this is { Status: RequestStatus.Downloading, TorrentHash: { } hash } ? [hash] : [];
 
     public override MovieRequest Start(DateTimeOffset now) =>
-        new(Id, Movie, Requesters, CreatedAt, RequestStatus.Searching, now) { Version = Version, IsExtra = IsExtra };
+        new(Id, Movie, Requesters, CreatedAt, RequestStatus.Searching, now) { Version = Version, IsExtra = IsExtra, Replaces = Replaces };
 
     /// <summary>For an extra, the movie itself was not denied.</summary>
     public override MovieRequest Deny(string? reason, DateTimeOffset now) =>
@@ -70,4 +73,20 @@ public sealed record MovieRequest(
     public bool HasDownloadOf(MovieRequest picked) => picked.TorrentId is not null
         ? TorrentId == picked.TorrentId
         : TorrentHash == picked.TorrentHash && (!IsRunning || VideoFile == picked.VideoFile);
+
+    /// <param name="moves">New paths in the library by the old ones.</param>
+    public MovieRequest Move(IReadOnlyDictionary<string, string> moves)
+    {
+        var replaced = Replaces?.Videos ?? [];
+        if (!moves.ContainsKey(VideoPath ?? "") && !replaced.Any(moves.ContainsKey)) return this;
+        return this with
+        {
+            VideoPath = VideoPath is null ? null : moves.GetValueOrDefault(VideoPath, VideoPath),
+            Replaces = Replaces is null ? null : Replaces with { Videos = replaced.Select(v => moves.GetValueOrDefault(v, v)).ToList() },
+        };
+    }
 }
+
+/// <param name="Videos">Their paths in the library. They stay until the new version is there, and are not looked at again after that.</param>
+/// <param name="Torrents">The hashes of those that are deleted with their data, each when it has seeded for long enough.</param>
+public sealed record ReplacedVersions(IReadOnlyList<string> Videos, IReadOnlyList<string> Torrents);

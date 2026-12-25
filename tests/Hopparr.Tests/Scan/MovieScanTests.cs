@@ -86,7 +86,7 @@ public sealed class MovieScanTests : IAsyncLifetime
     [Fact]
     public async Task A_file_without_a_known_source_only_needs_an_allowed_resolution()
     {
-        var file = server.Folders.AddToLibrary("Iron Meadow (2020)/Iron Meadow (2020).mkv");
+        var file = server.Folders.AddToLibrary("Iron Meadow (2020) [imdbid-tt0000100]/Iron Meadow.mkv");
         server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Iron Meadow", FakeServices.ImdbId(Id), null, file));
         Assert.Equal(0, (await ScanAsync()).Found);
 
@@ -125,7 +125,9 @@ public sealed class MovieScanTests : IAsyncLifetime
 
         await ScanAsync();
 
-        Assert.Equal(ReportProblem.WrongTitle, Open().Single().Report.Problem);
+        Assert.Equal([ReportProblem.Folder, ReportProblem.WrongTitle], Open().Select(r => r.Report.Problem).Order(Comparer<ReportProblem>.Create((a, b) => $"{a}".CompareTo($"{b}"))));
+        var folder = Open().Single(r => r.Report.Problem == ReportProblem.Folder).Finding!;
+        Assert.Equal((null, FolderObstacle.UnknownMedia), (folder.Folder, folder.Blocked.Single().Reason));
     }
 
     [Fact]
@@ -224,7 +226,7 @@ public sealed class MovieScanTests : IAsyncLifetime
 
     private string Link(string movie, string release)
     {
-        var path = $"{movie} (2020)/{movie} - {release.Length}{release[^1]}{Guid.NewGuid():N}.mkv";
+        var path = $"{movie} (2020) [imdbid-tt0000100]/{movie} - {release.Length}{release[^1]}{Guid.NewGuid():N}.mkv";
         server.Folders.LinkInLibrary(path, server.Folders.AddDownload($"{release}.mkv"));
         return Path.Combine(server.Folders.Library, path);
     }

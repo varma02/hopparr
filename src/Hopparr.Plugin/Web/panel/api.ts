@@ -60,11 +60,26 @@ export interface AdminReports {
 }
 
 export interface AdminReportView {
-    report: Omit<ReportView, 'problem'> & { problem: ReportProblem | 'NoMedia' | 'Quality' | 'MissingEpisodes' | 'MissingSeasons' | 'WrongTitle' };
+    report: Omit<ReportView, 'problem'> & { problem: ReportProblem | 'NoMedia' | 'Quality' | 'MissingEpisodes' | 'MissingSeasons' | 'WrongTitle' | 'Folder' };
     /** Null for what the scan found. */
     reporter: { userName: string } | null;
     /** Only for what the scan found. */
     finding: ScanFinding | null;
+    /** How the latest fix is going; null when there was none. */
+    fix: 'Waiting' | 'Running' | 'NothingFound' | 'Failed' | 'NotSolved' | null;
+}
+
+/** What happens to the versions that a movie has, once a better one is in the library. */
+export type OldVersions = 'DeleteTorrents' | 'KeepTorrents' | 'Keep';
+
+/** What a fix would change. */
+export interface FixPreview {
+    /** For folders: every file that gets another path. */
+    moves: { from: string; to: string }[];
+    /** Old versions that are no links to a download, so removing them loses them. */
+    realFiles: string[];
+    /** Old versions that Hopparr cannot remove. */
+    staying: string[];
 }
 
 export interface ScanFinding {
@@ -74,6 +89,9 @@ export interface ScanFinding {
     files: string[];
     /** Why the quality profile does not allow the movie. */
     rejections: RejectionReason[];
+    /** What the folders in the files should become; null when none can be renamed. */
+    folder: string | null;
+    blocked: { path: string; reason: 'LinkedFolder' | 'SeveralMedia' | 'NoOwnFolder' | 'UnknownMedia' }[];
 }
 
 export interface ScanView {

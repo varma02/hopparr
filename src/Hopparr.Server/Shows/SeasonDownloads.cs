@@ -64,7 +64,7 @@ public sealed class SeasonDownloads(
         try
         {
             if (download.Stage == DownloadStage.Replaced)
-                return Done(await torrents.TryCleanUpAsync(request, download, torrent, ct) ? request.Change(key, _ => null) : request);
+                return Done(await torrents.TryCleanUpAsync(request, torrent, ct) ? request.Change(key, _ => null) : request);
             if (!download.IsDownloading) return Done(request);
             if (download.Stage == DownloadStage.Queued)
             {

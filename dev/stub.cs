@@ -245,13 +245,22 @@ admin.MapPost("/requests/{id:guid}/{action:regex(^(approve|deny|allow|pause|resu
     return Results.Ok(AdminView(request, lang));
 });
 AdminReportView ShowReport((ReportView Report, string User) r) => StubScan.Findings.TryGetValue(r.Report.Id, out var finding)
-    ? new(r.Report, null, finding)
+    ? new(r.Report, null, finding) { Fix = StubScan.FixOf(r.Report).Status }
     : new(r.Report, new Requester(Guid.Parse(r.User), "anna"));
 StubScan.Map(admin, app, report => reports.Add((report, "")));
 admin.MapGet("/reports", (int closed) =>
 {
+    foreach (var (report, user) in reports.Where(r => r.Report.Status == ReportStatus.Open && StubScan.FixOf(r.Report).IsSolved).ToList())
+        reports[reports.IndexOf((report, user))] = (report with { Status = ReportStatus.Resolved }, user);
     var others = reports.Where(r => r.Report.Status != ReportStatus.Open).Reverse().ToList();
     return new AdminReports([.. reports.Where(r => r.Report.Status == ReportStatus.Open).Concat(others.Take(closed)).OrderByDescending(r => r.Report.CreatedAt).Select(ShowReport)], others.Count > closed);
+});
+admin.MapGet("/reports/{id:guid}/fix", (Guid id) => StubScan.Preview(reports.Single(r => r.Report.Id == id).Report));
+admin.MapPost("/reports/fix", (FixProblems body) =>
+{
+    var chosen = reports.Where(r => body.Reports.Contains(r.Report.Id)).ToList();
+    StubScan.Fix(body, chosen.Select(r => r.Report));
+    return chosen.Select(ShowReport);
 });
 admin.MapPost("/reports/{id:guid}/{action:regex(^(resolve|ignore)$)}", (Guid id, string action) =>
 {

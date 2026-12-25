@@ -71,27 +71,27 @@ public sealed class LibraryScan(
         view = view with { Total = allMovies.Count + allSeries.Count };
 
         var found = new ConcurrentBag<FoundProblem>();
-        var uncheckedItems = new ConcurrentDictionary<Guid, bool>();
-        var checks = allMovies.Select(m => new Check(m.ItemId, m.Title, token => movieCheck.FindProblemsAsync(m, token)))
-            .Concat(allSeries.Select(s => new Check(Guid.Parse(s.Id), s.Name, token => seriesCheck.FindProblemsAsync(s, token))));
-        await Parallel.ForEachAsync(checks, new ParallelOptions { MaxDegreeOfParallelism = ParallelChecks, CancellationToken = ct }, async (item, token) =>
+        var uncheckedItems = new ConcurrentBag<ReportedItem>();
+        var checks = allMovies.Select(m => new Check(MovieCheck.ItemOf(m, m.TmdbId), token => movieCheck.FindProblemsAsync(m, token)))
+            .Concat(allSeries.Select(s => new Check(SeriesCheck.ItemOf(s), token => seriesCheck.FindProblemsAsync(s, token))));
+        await Parallel.ForEachAsync(checks, new ParallelOptions { MaxDegreeOfParallelism = ParallelChecks, CancellationToken = ct }, async (check, token) =>
         {
             try
             {
-                foreach (var problem in await item.FindProblemsAsync(token)) found.Add(problem);
+                foreach (var problem in await check.FindProblemsAsync(token)) found.Add(problem);
                 Volatile.Write(ref failuresInARow, 0);
             }
             catch (Exception e) when (IsServiceFailure(e, token))
             {
                 if (Interlocked.Increment(ref failuresInARow) >= MaxFailuresInARow) throw;
-                logger.LogWarning("'{Title}' could not be checked: {Reason}", item.Title, e.Message);
-                uncheckedItems[item.ItemId] = true;
+                logger.LogWarning("'{Title}' could not be checked: {Reason}", check.Item.Title, e.Message);
+                uncheckedItems.Add(check.Item);
             }
             Interlocked.Increment(ref done);
         });
 
         var (added, resolved) = reports.Save(
-            found.OrderBy(p => p.Item.Title, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Item.Season).ToList(), uncheckedItems.Keys.ToHashSet(), clock.GetUtcNow());
+            found.OrderBy(p => p.Item.Title, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Item.Season).ToList(), item => !uncheckedItems.Any(u => FoundProblem.IsSameMedia(u, item)), clock.GetUtcNow());
         return new ScanResult(ScanOutcome.Finished, clock.GetUtcNow(), added, resolved, uncheckedItems.Count);
     }
 
@@ -118,7 +118,7 @@ public sealed class LibraryScan(
     private static bool IsServiceFailure(Exception e, CancellationToken ct) => ServiceFailure.Is(e, ct) || e is JsonException;
 
     /// <summary>Of one movie or series.</summary>
-    private sealed record Check(Guid ItemId, string Title, Func<CancellationToken, Task<IReadOnlyList<FoundProblem>>> FindProblemsAsync);
+    private sealed record Check(ReportedItem Item, Func<CancellationToken, Task<IReadOnlyList<FoundProblem>>> FindProblemsAsync);
 
     private sealed class LibraryUnavailableException(string message) : Exception(message);
 }

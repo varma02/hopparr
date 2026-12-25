@@ -156,6 +156,11 @@ public sealed class SeasonService(
         return AssignAsync(tvdbId, release.Season, new SeasonRelease(release.TorrentId, release.Name, isPack, []) { IsChosen = true }, admin, ct);
     }
 
+    /// <inheritdoc cref="SeasonWorkflow.DownloadMissingAsync"/>
+    /// <param name="admin">Who the request is for.</param>
+    public async Task<(SeasonRequest? Request, bool IsAll)> DownloadMissingAsync(int tvdbId, int season, IReadOnlySet<int>? only, Requester admin, CancellationToken ct) =>
+        await workflow.DownloadMissingAsync(NewRequest(await GetDetailsAsync(tvdbId, ct), season, admin), only, ct);
+
     /// <summary>The videos of any torrent in qBittorrent with what their names tell.</summary>
     public async Task<IReadOnlyList<DownloadedEpisode>> GetVideosAsync(string hash, CancellationToken ct)
     {

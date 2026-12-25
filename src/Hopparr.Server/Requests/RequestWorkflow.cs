@@ -25,6 +25,9 @@ public sealed class RequestWorkflow(
     LibraryMonitor libraryMonitor,
     LibraryService library,
     LibraryRenamer renamer,
+    ReplacedTorrents replacedTorrents,
+    LibraryFolders libraries,
+    SeasonStore seasons,
     AlertText alertText,
     AppConfig config,
     TimeProvider clock,
@@ -34,6 +37,7 @@ public sealed class RequestWorkflow(
     private static readonly TimeSpan DownloadCheckInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan LibraryCheckInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ProblemInterval = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan SeedingCheckInterval = TimeSpan.FromHours(1);
 
     /// <summary>For each of the two scans: first of the movie library, then of everything.</summary>
     private static readonly TimeSpan ScanTimeout = TimeSpan.FromMinutes(2);
@@ -117,6 +121,7 @@ public sealed class RequestWorkflow(
                 { Status: RequestStatus.Downloading } => await CheckDownloadAsync(request, request.TorrentHash, ct),
                 { Status: RequestStatus.Importing, LibraryScanAt: null } => await ImportAsync(request, ct),
                 { Status: RequestStatus.Importing } => await CheckLibraryAsync(request, ct),
+                { Status: RequestStatus.Ready, Replaces.Torrents: { } old } => new Step(await CleanUpAsync(request, old, ct)),
                 _ => throw new UnreachableException($"a request that is {request.Status} has no next step"),
             };
         }
@@ -242,6 +247,7 @@ public sealed class RequestWorkflow(
         using var folder = await HoldFolderAsync(request.Movie.TmdbId, ct);
         var plan = await renamer.PlanAsync(request.Movie, ct);
         renamer.Apply(plan, own: request.Id);
+        request = request.Move(plan.Moves);
         var known = (await library.GetVersionsAsync(request.Movie, ct)).Select(v => v.Version.Path).ToList();
         // The torrent of someone else can have any name.
         var label = QualityResolver.LabelOf(ReleaseName.Parse(request.TorrentName!)) ?? QualityResolver.LabelOf(new DownloadName(content.Video.Path, config.DownloadsPath).Release);
@@ -254,7 +260,34 @@ public sealed class RequestWorkflow(
         var (isListed, looked) = await LookInLibraryAsync(request, ct);
         var now = clock.GetUtcNow();
         // After both scans the movie is in its folder all the same, so Jellyfin will find it one day.
-        return isListed || looked.FullScanAt + ScanTimeout <= now ? Ready(looked) : new Step(Next(looked, now + LibraryCheckInterval));
+        if (!isListed) return looked.FullScanAt + ScanTimeout <= now ? Ready(looked with { Replaces = null }) : new Step(Next(looked, now + LibraryCheckInterval));
+        if (looked.Replaces is not { } old) return Ready(looked);
+
+        using var folder = await HoldFolderAsync(looked.Movie.TmdbId, ct);
+        await library.ReplaceAsync(old.Videos.Where(v => v != looked.VideoPath).ToList(), ct);
+        return new Step(looked with { Status = RequestStatus.Ready, NextStepAt = old.Torrents.Count > 0 ? now : null });
+    }
+
+    /// <summary>Deletes the torrents of the replaced versions, each when it has seeded for long enough.</summary>
+    private async Task<MovieRequest> CleanUpAsync(MovieRequest request, IReadOnlyList<string> hashes, CancellationToken ct)
+    {
+        List<string> left = [];
+        try
+        {
+            foreach (var torrent in await qBittorrent.GetAsync(hashes, ct))
+            {
+                var isNeeded = requests.GetActive().Any(r => r.TorrentHash == torrent.Hash)
+                    || seasons.GetActive().Any(r => r.Downloads.Any(d => d.Hash == torrent.Hash));
+                if (isNeeded || !await replacedTorrents.TryDeleteAsync(torrent, libraries.Movies, ct)) left.Add(torrent.Hash);
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // The movie is there all the same.
+            logger.LogWarning("Request {Id}: the old torrents could not be looked at: {Reason}", request.Id, e.Message);
+            left = [.. hashes];
+        }
+        return request with { Replaces = request.Replaces! with { Torrents = left }, NextStepAt = left.Count > 0 ? clock.GetUtcNow() + SeedingCheckInterval : null };
     }
 
     /// <summary>Whether Jellyfin lists the video that was linked. Has it scan everything when the first scan did not find it.</summary>

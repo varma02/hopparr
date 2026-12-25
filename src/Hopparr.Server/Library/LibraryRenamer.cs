@@ -13,6 +13,7 @@ public sealed class LibraryRenamer(
     LibraryFolders folders,
     MovieStore movieRequests,
     SeasonStore seasonRequests,
+    ReportStore reports,
     AppConfig config,
     ILogger<LibraryRenamer> logger)
 {
@@ -35,6 +36,16 @@ public sealed class LibraryRenamer(
             items.Select(s => s.Path).OfType<string>().Select(p => folders.Series.Current(Path.GetFullPath(p).TrimEnd('/'))).Distinct().ToList();
     }
 
+    /// <summary>Whether Jellyfin has the movie at its present paths, and not where it was before something was moved.</summary>
+    public async Task<bool> IsKnownToJellyfinAsync(Movie movie, CancellationToken ct) =>
+        (await jellyfin.GetMoviesAsync((await jellyfin.GetLibraryAsync(ct)).ItemsOf(movie), ct))
+            .SelectMany(item => item.MediaSources)
+            .All(source => folders.Movies.Current(source.Path) == source.Path);
+
+    /// <inheritdoc cref="IsKnownToJellyfinAsync(Movie, CancellationToken)"/>
+    public async Task<bool> IsKnownToJellyfinAsync(Series series, CancellationToken ct) =>
+        (await jellyfin.GetSeriesAsync(ct)).ItemsOf(series).All(s => s.Path is null || folders.Series.Current(s.Path) == s.Path);
+
     /// <summary>Moves the files, and tells the requests where theirs are now.</summary>
     /// <param name="own">The request that this is done for. Its paths are not saved here, because whoever works on it saves it.</param>
     /// <exception cref="ImportException"/>
@@ -51,6 +62,7 @@ public sealed class LibraryRenamer(
         }
         movieRequests.MovePaths(plan.Moves, own);
         seasonRequests.MovePaths(plan.Moves, own);
+        reports.MovePaths(plan.Moves);
         logger.LogInformation("'{Folder}' is the only folder now, instead of {Wrong}", plan.Folder, plan.Wrong);
     }
 }

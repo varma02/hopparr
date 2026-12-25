@@ -5,6 +5,7 @@ import { language } from '../texts';
 import { seasonName } from '../titles';
 import { type AdminReports, type AdminReportView, get, post, type ScanFinding } from './api';
 import { episodeNames } from './episodes';
+import { fixAll, fixButton, fixState, folderNames, isBeingFixed } from './fixes';
 import { actionButton, type Section } from './forms';
 import { groupedList } from './groupedList';
 import type { View } from './navigation';
@@ -13,6 +14,14 @@ import { texts } from './texts';
 import { badge, button, type Color, fact, poster } from './ui';
 
 const COLORS: Record<ReportStatus, Color> = { Open: 'warning', Resolved: 'success', Ignored: 'neutral' };
+
+/** What only the scan finds, in the order of the list. */
+const SCANNED = ['NoMedia', 'Quality', 'WrongTitle', 'MissingEpisodes', 'MissingSeasons', 'Folder'] as const;
+
+type Group = 'reported' | typeof SCANNED[number] | 'closed';
+
+const groupOf = ({ report: { status, problem }, finding }: AdminReportView): Group =>
+    status !== 'Open' ? 'closed' : finding ? problem as typeof SCANNED[number] : 'reported';
 
 export function reportsSection(go: (view: View) => void, showCount: (open: number) => void): Section {
     const scan = scanCard(() => section.refresh());
@@ -23,8 +32,17 @@ export function reportsSection(go: (view: View) => void, showCount: (open: numbe
             const { reports, hasMore } = await get<AdminReports>('reports', { closed: `${closed}` });
             return { items: reports, hasMore };
         },
-        groups: (['openReports', 'closedReports'] as const).map(name => ({ name, heading: texts()[name] })),
-        groupOf: ({ report }) => report.status === 'Open' ? 'openReports' : 'closedReports',
+        groups: [
+            { name: 'reported', heading: texts().openReports, isWaiting: true },
+            ...SCANNED.map(problem => ({
+                name: problem,
+                heading: texts().problems[problem],
+                isWaiting: true,
+                actions: (reports: AdminReportView[], refresh: () => Promise<void>) => fixAll(problem, reports, refresh),
+            })),
+            { name: 'closed', heading: texts().closedReports },
+        ],
+        groupOf,
         idOf: ({ report }) => report.id,
         rowOf: (view, refresh) => reportRow(view, go, refresh),
         empty: { message: texts().noReports, icon: 'flag' },
@@ -35,7 +53,8 @@ export function reportsSection(go: (view: View) => void, showCount: (open: numbe
     return { root: element('div', 'hopparrStack', scan.root, section.root), open: section.open };
 }
 
-function reportRow({ report, reporter, finding }: AdminReportView, go: (view: View) => void, refresh: () => Promise<void>) {
+function reportRow(view: AdminReportView, go: (view: View) => void, refresh: () => Promise<void>) {
+    const { report, reporter, finding } = view;
     const { id, item, problem, message, status, createdAt } = report;
     const release = placeToSearch(item, finding);
     const link = element('a', '', reportedTitle(item));
@@ -54,13 +73,15 @@ function reportRow({ report, reporter, finding }: AdminReportView, go: (view: Vi
                 ...status === 'Open' ? [] : [badge(texts().reportStatuses[status], COLORS[status])]),
             ...message ? [element('div', 'hopparrMessage', message)] : [],
             ...finding ? findingDetails(problem, finding) : [],
+            ...status === 'Open' ? fixState(view) : [],
             element('div', 'hopparrFacts', reporter
                 ? fact('person', `${texts().reportedBy} ${reporter.userName} · ${reportedAt}`)
                 : fact('search', `${texts().foundByScan} · ${reportedAt}`))),
         element('div', 'hopparrButtons', ...status !== 'Open' ? [] : [
-            actionButton(texts().resolve, () => close('resolve'), 'hp-btn-primary', 'check'),
+            // A scan resolves what it has found by itself.
+            ...finding ? fixButton(view, refresh) : [actionButton(texts().resolve, () => close('resolve'), 'hp-btn-primary', 'check')],
             ...release ? [button(texts().searchManually, () => go({ tab: 'search', ...release }), '', 'search')] : [],
-            actionButton(texts().ignore, () => close('ignore'), 'hp-btn-ghost', 'close'),
+            ...isBeingFixed(view) ? [] : [actionButton(texts().ignore, () => close('ignore'), 'hp-btn-ghost', 'close')],
         ]));
 }
 
@@ -74,11 +95,12 @@ function placeToSearch(item: ReportedItem, finding: ScanFinding | null): Omit<Vi
     return tvdbId && season ? { series: { tvdbId, imdbId, title, year, posterUrl }, season } : null;
 }
 
-function findingDetails(problem: AdminReportView['report']['problem'], { numbers, files, rejections }: ScanFinding) {
+function findingDetails(problem: AdminReportView['report']['problem'], { numbers, files, rejections, folder, blocked }: ScanFinding) {
     const missing = problem === 'MissingSeasons' ? numbers.map(seasonName).join(', ') : episodeNames(numbers);
     const explanation = problem === 'WrongTitle' ? texts().anotherTitle : rejections.map(reason => texts().rejections[reason]).join(', ');
     return [
         ...[missing, explanation].filter(Boolean).map(line => element('div', 'hopparrMessage', line)),
-        ...files.map(file => element('div', 'hopparrPath', file)),
+        ...folder ? folderNames(files, folder) : files.map(file => element('div', 'hopparrPath', file)),
+        ...blocked.flatMap(({ path, reason }) => [element('div', 'hopparrMessage', texts().folderObstacles[reason]), element('div', 'hopparrPath', path)]),
     ];
 }

@@ -5,8 +5,9 @@ using Hopparr.Server.Storage;
 
 namespace Hopparr.Server.Scan;
 
-/// <summary>Looks for problems with a movie of the library: no file, a quality that the profile does not allow, or the wrong movie.</summary>
-public sealed class MovieCheck(TmdbClient tmdb, MovieStore requests, SettingsStore settings, AppConfig config)
+/// <summary>Looks for problems with a movie of the library: no file, a quality that the profile does not allow, the wrong movie, or wrong folders.</summary>
+public sealed class MovieCheck(
+    TmdbClient tmdb, MovieStore requests, SettingsStore settings, LibraryService library, LibraryRenamer renamer, LibraryFolders folders, AppConfig config)
 {
     /// <summary>Nothing for a movie that is requested: Hopparr is working on it.</summary>
     public async Task<IReadOnlyList<FoundProblem>> FindProblemsAsync(LibraryMovieView movie, CancellationToken ct)
@@ -14,13 +15,23 @@ public sealed class MovieCheck(TmdbClient tmdb, MovieStore requests, SettingsSto
         var tmdbId = movie.TmdbId ?? (movie.ImdbId is null ? null : await tmdb.FindAsync(movie.ImdbId, ct));
         if (tmdbId is not null && requests.GetActive().Any(r => r.Movie.TmdbId == tmdbId)) return [];
 
-        var item = new ReportedItem(
-            movie.ItemId, ReportedKind.Movie, movie.Title, movie.Year, Season: null, Episode: null, EpisodeTitle: null, movie.ItemId, tmdbId, movie.ImdbId);
+        var known = tmdbId is null ? null : (await tmdb.GetMovieAsync(tmdbId.Value, ct))?.Movie;
+        var all = known is null ? [] : await library.GetVersionsAsync(known, ct);
+        // Jellyfin has a movie several times when it is in several folders. All of them are checked together, once.
+        if (all.Any(v => v.ItemId == movie.ItemId))
+        {
+            if (all.Min(v => v.ItemId) != movie.ItemId) return [];
+            movie = movie with { Versions = all.Select(v => v.Version).ToList() };
+        }
+
+        var item = ItemOf(movie, tmdbId);
+        var folder = known is null ? FolderFinding.OfUnknown(movie.Versions.Select(v => v.Path), folders.Movies) : FolderFinding.Of(await renamer.PlanAsync(known, ct));
+        List<FoundProblem> problems = folder is null ? [] : [new FoundProblem(item, ReportProblem.Folder, folder)];
+
         var playable = movie.Versions.Where(v => v.Kind is not (LibraryFileKind.BrokenLink or LibraryFileKind.Missing)).ToList();
         if (playable.Count == 0)
-            return [new FoundProblem(item, ReportProblem.NoMedia, new ScanFinding([], movie.Versions.Select(v => v.Path).ToList(), []))];
+            return [.. problems, new FoundProblem(item, ReportProblem.NoMedia, new ScanFinding([], movie.Versions.Select(v => v.Path).ToList(), []))];
 
-        var known = tmdbId is null ? null : (await tmdb.GetMovieAsync(tmdbId.Value, ct))?.Movie;
         var profile = settings.Get().Profile;
         var versions = playable.Select(version =>
         {
@@ -33,7 +44,6 @@ public sealed class MovieCheck(TmdbClient tmdb, MovieStore requests, SettingsSto
                 Rejections: Judge(version, name.Release, profile, known?.OriginalLanguage ?? LanguageTier.Original));
         }).ToList();
 
-        List<FoundProblem> problems = [];
         // One good version is enough.
         if (versions.TrueForAll(v => v.Rejections.Count > 0))
         {
@@ -45,6 +55,9 @@ public sealed class MovieCheck(TmdbClient tmdb, MovieStore requests, SettingsSto
         if (others.Count > 0) problems.Add(new FoundProblem(item, ReportProblem.WrongTitle, new ScanFinding([], others, [])));
         return problems;
     }
+
+    public static ReportedItem ItemOf(LibraryMovieView movie, int? tmdbId) => new(
+        movie.ItemId, ReportedKind.Movie, movie.Title, movie.Year, Season: null, Episode: null, EpisodeTitle: null, movie.ItemId, tmdbId, movie.ImdbId);
 
     /// <summary>By the rules of the automatic search, except the size and the seeders. What nobody can tell is no reason.</summary>
     /// <param name="originalLanguage"><see cref="LanguageTier.Original"/> when it is not known.</param>

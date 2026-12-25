@@ -12,10 +12,11 @@ public sealed class ReleaseSearch(SiteMonitor monitor, SettingsStore settings, T
     private const int EnoughFetches = 8;
 
     /// <summary>Reads only as much tech info as it takes to know the best release.</summary>
-    public Task<Ranking> FindBestAsync(Movie movie, CancellationToken ct) => monitor.UseAsync(async site =>
+    /// <param name="isLeftOut">For releases that are no use, however good they are.</param>
+    public Task<Ranking> FindBestAsync(Movie movie, CancellationToken ct, Predicate<SiteTorrent>? isLeftOut = null) => monitor.UseAsync(async site =>
     {
         var query = QueryFor(movie);
-        var torrents = await site.SearchMovieAsync(query, ct);
+        var torrents = (await site.SearchMovieAsync(query, ct)).Where(t => isLeftOut?.Invoke(t) != true).ToList();
         var techInfo = new Dictionary<string, TechInfo?>();
         while (true)
         {

@@ -1,6 +1,6 @@
 // The scenarios of panel-check.mjs about the tab Problems.
 import { appears, check, DESKTOP, login, noErrors, PHONE, shot } from './browser.mjs';
-import { button, field, ID, openPanel, openTab, STUB, toast, visible } from './panel.mjs';
+import { button, closed, field, fitsPhone, ID, modal, openPanel, openTab, STUB, toast, visible } from './panel.mjs';
 
 /** Reports a problem as the page's user, and returns the status of the answer. */
 const send = (page, itemId, problem, message) => page.evaluate(async body => {
@@ -40,7 +40,7 @@ async function reports() {
     await button(report('Long Night'), 'Ignore').click();
     await appears('ignored', report('Long Night').getByText('Ignored', { exact: true }));
     check('one left', await count.innerText() === '1');
-    check('open ones first', (await visible(page, 'h2').allInnerTexts()).join() === 'Open,Closed');
+    check('open ones first', (await visible(page, 'h2').allInnerTexts()).join() === 'Reported by users,Closed');
     await shot(page, 'panel-reports-closed-en');
 
     // Closed elsewhere in the meantime.
@@ -90,10 +90,10 @@ async function scan() {
     check('only once', !await start.isVisible());
     await appears('how far it is', card.getByText(/^Checked \d+ of 340…$/), 5000);
     await shot(page, 'panel-scan-running-en');
-    await appears('what came out', card.getByText(/^Last scan \(.+\): 5 new, 2 solved\.$/), 8000);
+    await appears('what came out', card.getByText(/^Last scan \(.+\): 8 new, 2 solved\.$/), 8000);
     await appears('and what could not be checked', card.getByText('3 could not be checked'));
-    check('the problems are there at once', await visible(page, '.hp-list-row').count() === 5, await visible(page, '.hp-list-row').count());
-    check('with a count on the tab', await visible(page, '.hopparrTabs button').filter({ hasText: 'Problems' }).locator('.hopparrCount').innerText() === '5');
+    check('the problems are there at once', await visible(page, '.hp-list-row').count() === 8, await visible(page, '.hp-list-row').count());
+    check('with a count on the tab', await visible(page, '.hopparrTabs button').filter({ hasText: 'Problems' }).locator('.hopparrCount').innerText() === '8');
     check('missing episodes', /S03[\s\S]*Missing episodes[\s\S]*E04-E06, E09[\s\S]*Found by a scan/.test(await problem('Missing episodes').innerText()), await problem('Missing episodes').innerText());
     check('missing seasons', (await problem('Missing seasons').innerText()).includes('Season 1, Season 2'), await problem('Missing seasons').innerText());
     check('quality, and why', /Winter\.Harbor\.2021\.HDCAM/.test(await problem('Quality').innerText()) && (await problem('Quality').innerText()).includes('quality not in the profile, language not accepted'), await problem('Quality').innerText());
@@ -124,7 +124,7 @@ async function reportsPhone() {
     await openTab(page, 'Hibák');
     await appears('hu: report', visible(page, '.hp-list-row').getByText('Két másodperccel késik.'));
     await button(visible(page, '.hopparrScan'), 'Könyvtár ellenőrzése').click();
-    await appears('hu: scan', visible(page, '.hopparrScan').getByText(/^Utolsó ellenőrzés \(.+\): 5 új, 2 megoldódott\.$/), 12000);
+    await appears('hu: scan', visible(page, '.hopparrScan').getByText(/^Utolsó ellenőrzés \(.+\): 8 új, 2 megoldódott\.$/), 12000);
     await appears('hu: ignore', visible(page, '.hp-list-row').getByRole('button', { name: 'Figyelmen kívül hagyás' }));
     check('fits the screen', await page.evaluate(() => document.documentElement.scrollWidth) <= 390);
     await page.waitForTimeout(800);
@@ -132,4 +132,77 @@ async function reportsPhone() {
     noErrors(page);
 }
 
-export const reportScenarios = { reports, scan, reportsPhone };
+/** Needs a freshly started stub. */
+async function fixes() {
+    const page = await login('admin', 'en-US', DESKTOP);
+    await openPanel(page);
+    await openTab(page, 'Problems');
+    await button(visible(page, '.hopparrScan'), 'Scan the library').click();
+    const row = (title, problem) => visible(page, '.hp-list-row').filter({ hasText: title }).filter({ hasText: problem });
+    const heading = name => visible(page, '.hopparrGroupHeading').filter({ has: page.getByRole('heading', { name, exact: true }) });
+    const sent = async () => (await page.request.get(`${STUB}/fix`)).json();
+    await appears('one group for each kind', heading('Wrong title'), 9000);
+    check('in their order', (await visible(page, 'h2').allInnerTexts()).join() === 'No playable file,Quality,Wrong title,Missing episodes,Missing seasons,Folder', (await visible(page, 'h2').allInnerTexts()).join());
+    check('the scan resolves its own', await button(visible(page, '.hp-list'), 'Resolve').count() === 0);
+    check('a wrong title cannot be fixed', await button(row('Copper Valley', 'Wrong title'), 'Fix').count() === 0);
+    check('nor what has no ID', await button(row('Broken Compass', 'No playable file'), 'Fix').count() === 0);
+    check('nor a blocked folder', await button(row('Home Video', 'Folder'), 'Fix').count() === 0);
+    check('and says why', (await row('Home Video', 'Folder').innerText()).includes('This has no folder of its own:'));
+    check('old and new names', /Copper\.Valley\.S03\n→ .*tvdbid-201/.test(await row('Copper Valley', 'Folder').innerText()), await row('Copper Valley', 'Folder').innerText());
+    check('no "Fix all" for a single one', await button(heading('Quality'), 'Fix all').count() === 0);
+    await page.waitForTimeout(500);
+    await shot(page, 'panel-fixes-en');
+
+    await button(row('Winter Harbor', 'Quality'), 'Fix').click();
+    await modal(page).getByText('is lost for good').waitFor();
+    check('the real file, as text', (await modal(page).innerText()).includes('<b>winter</b>.mkv'));
+    check('three choices, the first one chosen', await modal(page).getByRole('radio').count() === 3 && await modal(page).getByRole('radio').first().isChecked());
+    await shot(page, 'panel-fix-quality-en');
+    await modal(page).getByText('Remove it, but keep its torrent seeding').click();
+    await button(modal(page), 'Download').click();
+    await closed(page);
+    check('sent', (await sent()).oldVersions === 'KeepTorrents' && (await sent()).reports.length === 1, JSON.stringify(await sent()));
+    await appears('it is being fixed', row('Winter Harbor', 'Quality').getByText('Being fixed', { exact: true }));
+    check('without another button for it', await button(row('Winter Harbor', 'Quality'), 'Fix').count() === 0 && await button(row('Winter Harbor', 'Quality'), 'Ignore').count() === 0);
+
+    await button(row('Copper Valley', 'Missing seasons'), 'Fix').click();
+    await appears('without a question', row('Copper Valley', 'Missing seasons').getByText('Being fixed', { exact: true }));
+    await appears('nothing found', row('Copper Valley', 'Missing seasons').getByText('nCore has nothing that fits.'), 15000);
+    check('to be tried again', await button(row('Copper Valley', 'Missing seasons'), 'Fix').count() === 1);
+    await appears('the other one is solved', row('Winter Harbor', 'Quality').getByText('Resolved', { exact: true }), 12000);
+
+    await button(row('Winter Harbor', 'Folder'), 'Fix').click();
+    await modal(page).getByText('Files that get another name:').waitFor();
+    check('only what gets another name', (await modal(page).innerText()).includes('winter.mkv → Winter Harbor (2021) [imdbid-tt0000002] - BluRay-720p.mkv') && !(await modal(page).innerText()).includes('poster.jpg'), await modal(page).innerText());
+    await shot(page, 'panel-fix-folder-en');
+    await button(modal(page), 'Cancel').click();
+    await closed(page);
+    check('cancelled', await button(row('Winter Harbor', 'Folder'), 'Fix').count() === 1);
+
+    await button(heading('Folder'), 'Fix all').click();
+    await modal(page).getByText('Movies and series whose folders get the right name: 2.').waitFor();
+    await button(modal(page), 'Rename').click();
+    await closed(page);
+    check('both sent', (await sent()).reports.length === 2);
+    await appears('how many are left', heading('Folder').getByText('Being fixed: 2'));
+    await appears('one has failed', row('Copper Valley', 'Folder').getByText('The last try failed.'), 15000);
+    await appears('one is solved', row('Winter Harbor', 'Folder').getByText('Resolved', { exact: true }), 12000);
+    noErrors(page);
+}
+
+async function fixesPhone() {
+    const page = await login('admin', 'hu-HU', PHONE);
+    await openPanel(page);
+    await openTab(page, 'Hibák');
+    await button(visible(page, '.hopparrScan'), 'Könyvtár ellenőrzése').click();
+    const heading = visible(page, '.hopparrGroupHeading').filter({ hasText: 'Mappa' });
+    await appears('hu: fix all', button(heading, 'Összes javítása'), 9000);
+    await heading.scrollIntoViewIfNeeded();
+    await fitsPhone(page, 'the list', 'panel-fixes-phone-hu');
+    await button(visible(page, '.hp-list-row').filter({ hasText: 'Winter Harbor' }).filter({ hasText: 'Minőség' }).first(), 'Javítás').click();
+    await modal(page).getByText('Mi legyen a régi változattal').waitFor();
+    await fitsPhone(page, 'the choice', 'panel-fix-quality-phone-hu');
+    noErrors(page);
+}
+
+export const reportScenarios = { reports, scan, reportsPhone, fixes, fixesPhone };

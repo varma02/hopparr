@@ -380,14 +380,14 @@
     "turnedOnInJellyfin": "Mindkét beállítás be van kapcsolva a Jellyfinben.",
     "reconnectsFaster": "Gyorsabb újracsatlakozás a seedekhez",
     "reconnectsFasterHelp": "Ha egy már kész évadcsomaghoz újabb évad kerül, a qBittorrent néha csak fél óra múlva csatlakozik újra a seedekhez. Ha ez be van kapcsolva, a Hopparr egy elérhetetlen helyi címet is felvesz peernek, és ettől a qBittorrent újra csatlakozik.",
-    "openReports": "Nyitott",
+    "openReports": "Felhasználók jelentették",
     "closedReports": "Lezárt",
     "noReports": "Nincsenek hibák.",
     "reportedBy": "Jelentette:",
     "foundByScan": "Az ellenőrzés találta",
     "anotherTitle": "A letöltés valami másnak tűnik:",
     "scanLibrary": "Könyvtár ellenőrzése",
-    "scanHelp": "Megkeresi a lejátszható fájl nélküli vagy a minőségi profilnak nem megfelelő filmeket, a hiányzó részeket és évadokat, és azokat a letöltéseket, amelyeket valami másról neveztek el. Amit figyelmen kívül hagysz, azt nem jelzi újra.",
+    "scanHelp": "Megkeresi a lejátszható fájl nélküli vagy a minőségi profilnak nem megfelelő filmeket, a hiányzó részeket és évadokat, azokat a letöltéseket, amelyeket valami másról neveztek el, és a rossz nevű mappákat. Amit figyelmen kívül hagysz, azt nem jelzi újra.",
     "scanStarting": "Lekérdezés a Jellyfinből…",
     "scanning": "{checked} / {total} ellenőrizve…",
     "scanFinished": "Utolsó ellenőrzés ({time}): {found} új, {resolved} megoldódott.",
@@ -406,14 +406,43 @@
       "Quality": "Minőség",
       "MissingEpisodes": "Hiányzó részek",
       "MissingSeasons": "Hiányzó évadok",
-      "WrongTitle": "Eltérő cím"
+      "WrongTitle": "Eltérő cím",
+      "Folder": "Mappa"
     },
     "reportStatuses": {
       "Resolved": "Megoldva",
       "Ignored": "Figyelmen kívül hagyva"
     },
     "resolve": "Megoldva",
-    "ignore": "Figyelmen kívül hagyás"
+    "ignore": "Figyelmen kívül hagyás",
+    "fix": "Javítás",
+    "fixAll": "Összes javítása",
+    "rename": "Átnevezés",
+    "beingFixed": "Javítás folyamatban",
+    "fixesRunning": "Javítás folyamatban: {count}",
+    "fixProblems": {
+      "NothingFound": "Az nCore-on nincs megfelelő kiadás. Később újra megpróbálhatod, vagy kereshetsz kézzel.",
+      "Failed": "A legutóbbi javítás nem sikerült. Az okát a kérésnél vagy a Hopparr konténer naplójában találod.",
+      "NotSolved": "A legutóbbi javítás lefutott, de ezt nem oldotta meg."
+    },
+    "fixAllFolders": "Ennyi film és sorozat mappája kap helyes nevet: {count}.",
+    "fixAllDownloads": "Ennyi filmet és sorozatot keres meg a Hopparr az nCore-on, egymás után: {count}. Amit talál, azt azonnal letölti.",
+    "renameHelp": "Semmi sem íródik felül és semmi sem törlődik. A Jellyfin megjegyzi, mit láttál már, ha a film vagy sorozat IMDb-azonosítóját már most is ismeri. Az átnevezetteket kiveszi a lejátszási listákból és a gyűjteményekből.",
+    "renamedFiles": "Új nevet kapó fájlok:",
+    "oldVersionsQuestion": "Mi legyen a régi változattal, ha a jobb már a könyvtárban van?",
+    "oldVersions": {
+      "DeleteTorrents": "Kerüljön ki, és a torrentje is törlődjön, ha már eleget seedelt",
+      "KeepTorrents": "Kerüljön ki, de a torrentje seedeljen tovább",
+      "Keep": "Maradjon meg mindkettő"
+    },
+    "realFilesLost": "Ha egy régi változat valódi fájl, és nem egy letöltésre mutató link, akkor az eltávolításakor végleg elvész.",
+    "versionsStay": "Ezeket a Hopparr nem tudja eltávolítani, ezért maradnak:",
+    "folderObstacles": {
+      "LinkedFolder": "Ez a mappa egy link, ezért a Hopparr nem nevezi át:",
+      "SeveralMedia": "Több film vagy sorozat van ebben a mappában, ezért a Hopparr nem nevezi át:",
+      "NoOwnFolder": "Ennek nincs saját mappája:",
+      "UnknownMedia": "A Jellyfin nem tud hozzá olyan azonosítót, amelyet a TMDB vagy a TVDB ismer, ezért nem tudni, mi lenne a helyes név:"
+    }
   },
   "discord": {
     "test": "✅ A Hopparr értesítései működnek.",

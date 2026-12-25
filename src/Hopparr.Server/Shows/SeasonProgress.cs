@@ -30,6 +30,7 @@ public sealed class SeasonProgress(
     {
         get
         {
+            if (request.IsOneTime) return [];
             var delivered = request.Delivered;
             return Missing.Where(e => !delivered.Contains(e.Number)).ToList();
         }
@@ -43,7 +44,7 @@ public sealed class SeasonProgress(
     {
         get
         {
-            if (!IsOver || LastAiredAt + PackPatience <= Now || Downloads.Any(d => d is { IsPack: true, IsDownloading: true })) return [];
+            if (request.IsOneTime || !IsOver || LastAiredAt + PackPatience <= Now || Downloads.Any(d => d is { IsPack: true, IsDownloading: true })) return [];
             return (
                 from download in Downloads.OfType<SeasonRelease>()
                 where download is { IsPack: false, IsChosen: false, LanguageTier: not null }
@@ -64,7 +65,7 @@ public sealed class SeasonProgress(
             if (Downloads.Any(d => d.IsDownloading && (d.IsChosen || d.Pending.Except(atHand).Any()))) return RequestStatus.Downloading;
             if (Wanted.Count > 0) return request.SearchedAt is null ? RequestStatus.Searching : RequestStatus.NotFound;
             if (Unlisted.Any()) return RequestStatus.Downloading;
-            return IsOver ? RequestStatus.Ready : RequestStatus.Airing;
+            return IsOver || request.IsOneTime ? RequestStatus.Ready : RequestStatus.Airing;
         }
     }
 }

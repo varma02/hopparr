@@ -273,7 +273,9 @@ name='Old River (2021) - S01E0'
 podman exec -u 1000:1000 hopparr-e2e-jellyfin bash -euc "
   mkdir -p '/media/series/$river/Season 1' && cd '/media/series/$river/Season 1'
   ln -s /downloads/Old.Series/Old.River.S01E01.mkv '${name}1 - Pilot WEBDL-480p.mkv'
-  cp /downloads/Old.Series/rip_a.mkv '${name}2 - Flood WEBDL-480p.mkv'"
+  cp /downloads/Old.Series/rip_a.mkv '${name}2 - Flood WEBDL-480p.mkv'
+  # Usually Jellyfin loads both IDs. By the one that it has in common with the new folder, it finds what was watched.
+  echo '<tvshow><title>Old River</title><uniqueid type=\"imdb\">tt0000104</uniqueid><uniqueid type=\"tvdb\">104</uniqueid></tvshow>' > ../tvshow.nfo"
 curl -sSf -X POST -H "Authorization: $administrator" "$server/Library/Refresh"
 wait_for 'Jellyfin has two episodes' 60 is_listed 'Old River' '1x01 1x02'
 curl -sSf -X POST -H "Authorization: $anna" "$server/UserPlayedItems/$(item 'Old River' 1 1)" > /dev/null
@@ -286,7 +288,7 @@ ready 104 1
 river='Old River (2021) [imdbid-tt0000104]'
 expect 'the folder has the right name' "$(on_disk 'ls -d /media/series/Old*')" "/media/series/$river"
 expect 'the other episodes are in the same folder' "$(on_disk "cd '/media/series/$river' && find . -mindepth 1 | sort")" \
-  $'./Season 1\n./Season 1/'"${name}1 - Pilot WEBDL-480p.mkv"$'\n./Season 1/'"${name}2 - Flood WEBDL-480p.mkv"$'\n./Season 1/Old River S01E03.mkv\n./Season 1/Old River S01E04.mkv'
+  $'./Season 1\n./Season 1/'"${name}1 - Pilot WEBDL-480p.mkv"$'\n./Season 1/'"${name}2 - Flood WEBDL-480p.mkv"$'\n./Season 1/Old River S01E03.mkv\n./Season 1/Old River S01E04.mkv\n./tvshow.nfo'
 expect 'and what was there is as it was' "$(state)" "$before"
 wait_for 'Jellyfin has all in one series' 60 is_listed 'Old River' '1x01 1x02 1x03 1x04'
 expect 'anna has still seen the first' "$(episodes 'Old River' | jq -c '.[0][5]')" true
@@ -448,6 +450,15 @@ expect 'ignored' "$(admin POST "reports/$id/ignore" | jq -r .report.status)" Ign
 expect 'another scan' "$(scan)" '["Finished",0]'
 expect 'does not bring it back' "$(found 'Quiet Marsh')" '[["MissingEpisodes",1,[3]]]'
 expect 'and finds nothing new' "$(admin GET scan | jq -c '[.last.found, .last.resolved]')" '[0,0]'
+
+say '== q. fix the missing episode'
+speed 8000000
+id="$(admin GET 'reports?closed=0' | jq -r '.reports[] | select(.report.problem == "MissingEpisodes" and .report.item.title == "Quiet Marsh").report.id')"
+expect 'it is being fixed' "$(admin POST reports/fix "{\"reports\":[\"$id\"]}" | jq -r '.[0].fix')" Running
+is_solved() { admin GET 'reports?closed=50' | jq -e --arg id "$id" '.reports[] | select(.report.id == $id).report.status == "Resolved"' > /dev/null; }
+wait_for 'it is solved' 120 is_solved
+expect 'Jellyfin has the episode' "$(listed 'Quiet Marsh')" '1x01 1x03 3x01'
+expect 'no request is left open' "$(admin GET 'series/requests?finished=50' | jq -c '[.requests[] | select(.request.tvdbId == 106 and .request.season == 1).request.status] | unique')" '["Ready"]'
 
 say '== Discord got'
 sleep 7

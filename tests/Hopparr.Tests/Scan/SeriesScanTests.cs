@@ -124,8 +124,11 @@ public sealed class SeriesScanTests : SeasonScenario
         File.CreateSymbolicLink(Path.Combine(folder, "Home Series - S02E05.mkv"), Server.Folders.AddDownload($"Copper.Lane.S02E05.{Tags}.mkv"));
         Server.Services.ScanSeries();
 
-        Assert.Equal(1, await ScanAsync());
-        Assert.Equal((ReportProblem.WrongTitle, null), (Open().Single().Report.Problem, Open().Single().Report.Item.TvdbId));
+        Assert.Equal(2, await ScanAsync());
+        var report = Open().Single(r => r.Report.Problem == ReportProblem.WrongTitle).Report;
+        Assert.Null(report.Item.TvdbId);
+        var blocked = Open().Single(r => r.Report.Problem == ReportProblem.Folder).Finding!.Blocked.Single();
+        Assert.Equal(new BlockedFolder(Path.GetDirectoryName(folder)!, FolderObstacle.UnknownMedia), blocked);
     }
 
     private ReportStore Reports => Server.Get<ReportStore>();
