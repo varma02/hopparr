@@ -198,16 +198,44 @@ public sealed class NCoreSiteTests : IDisposable
     [Fact]
     public async Task Tech_info_is_null_without_an_nfo()
     {
-        _fake.Answer = _ => Html("""<div class="torrent_leiras"><p><br>Ehhez a torrenthez nem tartozik NFO!</p></div>""");
+        AnswerTechInfo(NoNfo, "Egy film.");
         Assert.Null(await NewSite().GetTechInfoAsync("7", default));
 
-        _fake.Answer = _ => Html("""<div class="torrent_leiras"><pre>Audio: Hungarian</pre></div>""");
+        AnswerTechInfo("<pre>Audio: Hungarian\nSubtitles: English</pre>", "");
         Assert.Equal(["hu"], (await NewSite().GetTechInfoAsync("7", default))!.AudioLanguages);
+        // The description is not needed then.
         Assert.Equal("GET /ajax.php?action=nfo&id=7&details=1", _fake.Requests[^1]);
 
         _fake.Answer = _ => Html("<p>?</p>");
         await Assert.ThrowsAsync<SiteLayoutException>(() => NewSite().GetTechInfoAsync("7", default));
+        _fake.Answer = request => Html(request.Contains("nfo") ? $"""<div class="torrent_leiras">{NoNfo}</div>""" : "<p>?</p>");
+        await Assert.ThrowsAsync<SiteLayoutException>(() => NewSite().GetTechInfoAsync("7", default));
     }
+
+    [Theory]
+    [InlineData(NoNfo, "Hangsáv: Magyar 2.0<br />Felirat: angol", "hu", "en", null)]
+    [InlineData("<pre>Width: 1 920 pixels\nHeight: 804 pixels\nAudio: English</pre>", "Hangsáv: magyar<br>Feliratok: magyar, angol<br>640x480", "en", "en hu", 804)] // The NFO wins.
+    [InlineData("<pre>Subtitles: English</pre>", "Eredeti release!", "", "en", null)]
+    [InlineData(NoNfo, "<table><tr><td>Hangsáv:</td><td>magyar</td></tr></table><div>Felirat</div>: angol", "hu", "en", null)]
+    [InlineData(NoNfo, "Hangsáv: Magyar 2.0<br>Felirat: Nincs<br><br>Angol karácsonyi történet.", "hu", "", null)]
+    [InlineData(NoNfo, "Hangsáv: Magyar 2.0<br>Felirat: magyar<br>Angol karácsonyi történet.", "hu", "hu", null)]
+    // These are on other sites.
+    [InlineData(NoNfo, "Hangsáv: angol<br>Felirat: magyar, <a href='https://x.example'>https://x.example/film.srt</a>", "en", "", null)]
+    [InlineData(NoNfo, "Hangsáv: angol<br>Felirat:<br>https://x.example/film.srt<br>Magyar, angol koprodukció.", "en", "", null)]
+    public async Task The_description_fills_what_the_nfo_leaves_open(string nfo, string description, string audio, string subtitles, int? height)
+    {
+        AnswerTechInfo(nfo, description);
+        var info = (await NewSite().GetTechInfoAsync("7", default))!;
+
+        Assert.Equal((audio, subtitles, height), (string.Join(' ', info.AudioLanguages.Order()), string.Join(' ', info.SubtitleLanguages.Order()), info.VideoHeight));
+        Assert.Equal(["GET /ajax.php?action=nfo&id=7&details=1", "GET /torrents.php?action=details&id=7"], _fake.Requests);
+    }
+
+    private const string NoNfo = "<p><br>Ehhez a torrenthez nem tartozik NFO!</p>";
+
+    private void AnswerTechInfo(string nfo, string description) => _fake.Answer = request => Html(request.Contains("action=nfo")
+        ? $"""<div class="torrent_leiras">{nfo}</div>"""
+        : $"""<div class="torrent_reszletek">Típus: Film</div><div class="torrent_leiras">Cím</div><div class="torrent_leiras proba42">{description}</div>""");
 
     [Fact]
     public async Task A_torrent_is_downloaded_with_the_passkey_of_the_page()
@@ -274,7 +302,7 @@ public sealed class NCoreSiteTests : IDisposable
     public async Task At_most_two_requests_run_at_once()
     {
         _fake.Delay = TimeSpan.FromMilliseconds(20);
-        _fake.Answer = _ => Html("""<div class="torrent_leiras">x</div>""");
+        AnswerTechInfo("x", "y");
         var site = NewSite();
 
         await Task.WhenAll(Enumerable.Range(1, 8).Select(id => site.GetTechInfoAsync($"{id}", default)));

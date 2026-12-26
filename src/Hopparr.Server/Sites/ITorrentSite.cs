@@ -20,7 +20,9 @@ public interface ITorrentSite
     /// <summary>All series torrents that the site finds for a text that an admin typed.</summary>
     Task<IReadOnlyList<SiteTorrent>> SearchSeriesTextAsync(string text, CancellationToken ct);
 
-    /// <summary>Reads the uploader's NFO or tech info. Null when the torrent has none that can be read.</summary>
+    /// <summary>
+    /// Reads the uploader's NFO or tech info and, for languages that it does not list, the description. Null when neither says anything.
+    /// </summary>
     Task<TechInfo?> GetTechInfoAsync(string torrentId, CancellationToken ct);
 
     /// <summary>The torrent's page for an admin to open. Holds nothing secret.</summary>

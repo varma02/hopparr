@@ -90,7 +90,17 @@ public sealed class NCoreSite : ITorrentSite
     public async Task<TechInfo?> GetTechInfoAsync(string torrentId, CancellationToken ct)
     {
         var fragment = await GetPageAsync($"ajax.php?action=nfo&id={torrentId}&details=1", ct);
-        return NCorePages.NfoText(fragment) is { } text ? TechInfoParser.Parse(text) : null;
+        var nfo = NCorePages.NfoText(fragment) is { } text ? TechInfoParser.Parse(text) : null;
+        if (nfo is { AudioLanguages.Count: > 0, SubtitleLanguages.Count: > 0 }) return nfo;
+
+        // The description only fills what the NFO leaves open: it costs another page, and anything can stand there.
+        var page = await GetPageAsync($"torrents.php?action=details&id={torrentId}", ct);
+        var description = TechInfoParser.Parse(NCorePages.Description(page));
+        if (description is { AudioLanguages.Count: 0, SubtitleLanguages.Count: 0 }) return nfo;
+        return new TechInfo(
+            nfo is { AudioLanguages.Count: > 0 } ? nfo.AudioLanguages : description.AudioLanguages,
+            nfo is { SubtitleLanguages.Count: > 0 } ? nfo.SubtitleLanguages : description.SubtitleLanguages,
+            nfo?.VideoWidth, nfo?.VideoHeight);
     }
 
     public Uri DetailsUrl(string torrentId) => new(BaseUri, $"torrents.php?action=details&id={torrentId}");

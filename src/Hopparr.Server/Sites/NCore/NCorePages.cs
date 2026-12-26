@@ -74,6 +74,23 @@ internal static partial class NCorePages
         return string.IsNullOrWhiteSpace(text) || text.Contains("nem tartozik NFO") ? null : text;
     }
 
+    /// <summary>What the uploader wrote on the torrent's own page, line by line. Empty when that is nothing.</summary>
+    public static string Description(IDocument page)
+    {
+        Required(page, "div.torrent_reszletek");
+        if (page.QuerySelector("div.torrent_leiras.proba42") is not { } box) return "";
+        // These start new lines on the screen, but leave no trace in the text. A line end in the HTML is only a space.
+        const char lineEnd = '\u2028';
+        foreach (var element in box.QuerySelectorAll("br, div, p, li, tr, td"))
+        {
+            element.Before(page.CreateTextNode($"{lineEnd}"));
+            element.After(page.CreateTextNode($"{lineEnd}"));
+        }
+        // "Felirat: magyar, https://..." is on another site and not in the torrent. The empty lines keep the story apart from the
+        // languages above it: it can begin with "Angol", too.
+        return string.Join("\n\n", box.TextContent.Replace('\n', ' ').Split(lineEnd).Select(line => ElsewherePattern().IsMatch(line) ? "elsewhere" : line));
+    }
+
     private static SiteTorrent Torrent(IElement row, TorrentFormat format, bool isHungarian)
     {
         const string nameLink = "[class^=torrent_txt] > a[title]";
@@ -128,6 +145,9 @@ internal static partial class NCorePages
 
     [GeneratedRegex(@"[?&]id=(\d+)")]
     private static partial Regex TorrentIdPattern();
+
+    [GeneratedRegex(@"://|www\.|letölt", RegexOptions.IgnoreCase)]
+    private static partial Regex ElsewherePattern();
 
     [GeneratedRegex(@"tt\d+")]
     private static partial Regex ImdbPattern();

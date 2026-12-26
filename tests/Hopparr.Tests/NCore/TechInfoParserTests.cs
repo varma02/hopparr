@@ -298,6 +298,15 @@ public class TechInfoParserTests
     }
 
     [Theory]
+    [InlineData("Menü: nincs\nFelirat(ok): angol\nHangsáv: magyar 2.0 , magyar audiokommentár\nExtra: nincs", "hu", "en")]
+    [InlineData("Hangsáv: Angol 2.0\nFeliratok: Magyar, Magyar (SDH), Angol (Forced), Angol, Angol (SDH)", "en", "en hu")]
+    [InlineData("Hangsáv: Japán 2.0\nFeliratok: Angol, Portugál (brazil), Spanyol, Spanyol (latin-amerikai)", "ja", "en es pt")]
+    [InlineData("Egy jó film.\nMagyar feliratot is tartalmaz.", "", "hu")]
+    [InlineData("Nem tartalmaz magyar feliratot.", "", "")]
+    [InlineData("A magyar származású tudós hangja.\nFelirat készül.", "", "")]
+    public void Descriptions(string text, string audio, string subtitles) => AssertTracks(audio, subtitles, null, null, text);
+
+    [Theory]
     [InlineData("Magyar Blu-ray lemezrol szarmazik, magyar felirattal.")]
     [InlineData("SUBTITLES: None\n\nHungarian, English will follow")]
     [InlineData("Felirat: nincs magyar")]

@@ -3,13 +3,14 @@ using System.Text.RegularExpressions;
 namespace Hopparr.Server.Sites.NCore;
 
 /// <summary>
-/// Reads languages and picture size from an NFO, MediaInfo or BDInfo text. All of them announce tracks in one of
+/// Reads languages and picture size from an NFO, MediaInfo or BDInfo text, or from a description. All of them announce tracks in one of
 /// these ways, whatever the decoration around them:
 /// <list type="bullet">
 /// <item>a label with the languages: "AUDiO....: Hungarian DD 5.1", "#04 SUB.HUN....SUBRIP";</item>
 /// <item>a heading ("AUDIO", "Hang #1") followed by a "Language" label, or by a "Title" that is just a language;</item>
 /// <item>a heading or label followed by unlabelled lines, one or more tracks on each;</item>
-/// <item>a line that is a full audio track by itself: "Angol AC3 5.1 448 Kbit".</item>
+/// <item>a line that is a full audio track by itself: "Angol AC3 5.1 448 Kbit";</item>
+/// <item>the sentence "Magyar feliratot is tartalmaz".</item>
 /// </list>
 /// A language only counts at the start of an item in such a place, so prose is ignored. What is not understood is
 /// left out: a language wrongly reported would cause a wrong download. For the same reason forced-only subtitles and
@@ -149,6 +150,11 @@ internal static partial class TechInfoParser
 
                 if (section is not null && list != TrackList.Closed && AddLanguages(section, line))
                     list = TrackList.Started;
+                else if (ContainsPattern().Match(line) is { Success: true } sentence && LanguageCodes.TryGetValue(sentence.Groups[1].Value, out var contained))
+                {
+                    EndSection();
+                    (sentence.Groups["audio"].Success ? audio : subtitles).Add(contained);
+                }
                 else if (!IsPartOfTable(line))
                     EndSection();
             }
@@ -291,6 +297,10 @@ internal static partial class TechInfoParser
 
     [GeneratedRegex(@"^([a-z]+)\W+(?:e?-?ac-?3|ddp?|dts|truehd|aac|flac|l?pcm|opus|mp3)\b.*\d\s*kb")]
     private static partial Regex AudioTrackPattern();
+
+    /// <summary>Without accents, like all lines.</summary>
+    [GeneratedRegex(@"^([a-z]+) (?:feliratot|(?<audio>hangot|hangsavot|szinkront)) is tartalmaz\b")]
+    private static partial Regex ContainsPattern();
 
     [GeneratedRegex(@"\b(\d{3,4})\s?[x×]\s?(\d{3,4})\b")]
     private static partial Regex ResolutionPattern();

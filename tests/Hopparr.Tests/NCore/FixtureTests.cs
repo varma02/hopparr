@@ -45,6 +45,34 @@ public class FixtureTests
     [FixtureFact]
     public void A_torrent_without_nfo_has_no_text() => Assert.Null(NCorePages.NfoText(Fixtures.Page("ajax-nfo-124722")));
 
+    // Expected values were written down by reading each description.
+    [FixtureTheory]
+    [InlineData("124722", "hu", "en")]
+    [InlineData("3530149", "en", "en")]
+    [InlineData("2260977", "", "")] // Only a link to Hungarian subtitles on another site.
+    [InlineData("3086835", "", "")]
+    [InlineData("3431572", "", "")]
+    [InlineData("4248353", "en", "en hu")]
+    [InlineData("3851864", "en", "en hu")]
+    [InlineData("3083255", "en", "ar cs da de el en es fi fr he hr hu id it ja ko ms nl pl pt ru sv th tr vi zh")]
+    [InlineData("3074697", "en", "en hu")]
+    [InlineData("3252735", "", "hu")]
+    [InlineData("3252481", "", "hu")]
+    [InlineData("4295594", "", "")]
+    [InlineData("4295310", "hu", "")]
+    // Known miss: hu subtitles, because of a typing error in "magyar, magye forced".
+    [InlineData("4295179", "hu", "")]
+    [InlineData("4296766", "en", "en")]
+    [InlineData("4296715", "en", "en fr")]
+    [InlineData("4296696", "ja", "ar de en es fr it pl pt ru")]
+    [InlineData("4296673", "th", "en es id ja ko ms pt th vi zh")]
+    public void Descriptions_match_what_a_person_reads(string id, string audio, string subtitles)
+    {
+        var info = TechInfoParser.Parse(NCorePages.Description(Fixtures.Page($"details-{id}")));
+
+        Assert.Equal((audio, subtitles), (string.Join(' ', info.AudioLanguages.Order()), string.Join(' ', info.SubtitleLanguages.Order())));
+    }
+
     // Expected values were written down by reading each NFO.
     [FixtureTheory]
     [InlineData("1904589", "hu", "", 640, 272)]
