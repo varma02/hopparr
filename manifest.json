@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "1.3.0.0",
+        "changelog": "Update the Hopparr container to 1.3 at the same time, and copy its /data first. In the admin panel, movies and series are posters with a page for each: its files, import, manual search and removal. The library scan also finds wrong folder names, and can fix most problems itself. Users see how many requests they have left. Series that nCore splits into other seasons than TheTVDB are found, and episodes added to a finished torrent no longer get lost.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/varma02/hopparr/plugin/hopparr_1.3.0.0.zip",
+        "checksum": "0c7917cf2746cab5550c5c766741063d",
+        "timestamp": "2026-12-26T14:47:11Z"
+      },
+      {
         "version": "1.2.0.0",
         "changelog": "Update the Hopparr container to 1.2 at the same time: this version needs it. Copy its /data first. Admins can scan the library for problems: movies without a playable file or outside the quality profile, missing episodes and seasons, and downloads of something else. The page of a series in the library has \"Request more\".",
         "targetAbi": "12.4.0.0",
