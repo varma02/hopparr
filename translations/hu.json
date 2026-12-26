@@ -456,6 +456,20 @@
       "NoOwnFolder": "Ennek nincs saját mappája, ezért csak ezek a fájlok látszanak és törölhetők:"
     },
     "realFilesWarning": "Ezek maguk a videók, nem egy letöltésre mutató linkek. Ha törlöd őket, az adat végleg elvész.",
+    "episodeOrder": "Részek sorrendje az nCore-on",
+    "episodeOrderHelp": "Az nCore egyes sorozatok évadait másképp számozza, mint a TVDB, ezért a Hopparr átszámítja az ottani neveket. A könyvtárban és a kéréseknél mindig a TVDB alapértelmezett sorrendje érvényes. A változtatás az új keresésekre és letöltésekre vonatkozik. Ami már a könyvtárban van vagy épp letöltődik, az úgy marad.",
+    "order": "Sorrend",
+    "automaticOrder": "Automatikus (most: {order})",
+    "automaticOrderUnknown": "Automatikus (az nCore még nem válaszolt)",
+    "episodesPerSeason": "Részek száma évadonként: {episodes}",
+    "orderTypes": {
+      "default": "Alapértelmezett TVDB-sorrend",
+      "official": "Vetítési sorrend",
+      "dvd": "DVD-s sorrend",
+      "alternate": "Alternatív sorrend",
+      "regional": "Regionális sorrend",
+      "altdvd": "Alternatív DVD-s sorrend"
+    },
     "containerTooOld": "Ehhez újabb Hopparr konténer kell. Frissítsd arra a verzióra, amelyik a pluginé.",
     "seriesGenres": {
       "Action": "Akció",

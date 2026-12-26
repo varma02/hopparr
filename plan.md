@@ -86,6 +86,15 @@ This is about movies; [Series](#series) tells what is different there.
 - Single episodes are used while a season airs, or when no pack fits.
 - Names are read as `S01E02`, `S01`, `S01-S05` and `COMPLETE`, with Hungarian or English titles. The files inside decide which episodes a pack really has.
 
+### When nCore numbers the seasons differently
+- Everything in Hopparr is in TVDB's default order. nCore can number a series by another order that TVDB has for it, such as the parts of a streaming service: one season of 18 episodes is S01 and S02 there. Names from the site are translated where they are read: the torrent's name when releases are ranked, the names of the files in it, and those that the scan compares.
+- **Detection:** only a season on nCore that the default order lacks shows that another order is in use. Hopparr takes the one that has all seasons of nCore and the fewest beyond them. When none fits, or two fit equally well, nothing is translated. It never guesses from seasons that are only split differently, because their numbers say nothing.
+- **Evidence:** a season counts when two torrents name it, because one can be a mistake. A torrent counts after 30 days, or at once when an episode aired in the 30 days before it: otherwise it could be a new season that TVDB does not know yet. What was seen is kept, also when nCore drops the torrents later.
+- **By hand:** the page of a series has the choice between automatic, the default order and the others. Changing it has waiting requests search again.
+- A pack counts for exactly the episodes that it has in the default order. Several packs can make up a season, and one that is over on nCore is used while TVDB's season still goes on.
+- Each download keeps the whole order that it was picked with, so nothing renumbers it later. Those without one, from version 1.2, are in the default order.
+- A number is not guessed when the order lacks it, or when the default order does not have that episode, as with a series that was cut differently for a streaming service. Such a pack is not picked and such a file is left out, but an admin can assign it.
+
 ### Seasons that are still airing
 - As with movies, an episode is taken as soon as the profile accepts one, without waiting for a better version.
 - After an episode's air time, nCore is checked every 15 minutes for a day, then hourly for a week, then at the normal retry interval.

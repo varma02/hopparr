@@ -45,6 +45,9 @@ Show[] shows =
         new("quiet-1", "S01.720p.WEB-DL.x264.HUN.ENG"), new("quiet-2", "S02.720p.WEB-DL.x264.HUN.ENG"), new("quiet-3", "S03.720p.WEB-DL.x264.HUN.ENG")),
     new(107, "Üres öböl", "Empty Bay", [2], new SiteRelease("empty-1", "S01.HDCAM.x264.HUN")), // The default profile rejects it.
     new(108, "Első fény", "First Light", [2], new SiteRelease("first-pack", "S01.720p.WEB-DL.x264.HUN.ENG")),
+    new(109, "Kettévált patak", "Split Creek", [4], // The site has its only season as two.
+        new("split-1", "S01.720p.WEB-DL.x264.HUN.ENG"), new("split-2", "S02.720p.WEB-DL.x264.HUN.ENG") { IsOld = true },
+        new("split-cam", "S02.HDCAM.x264.HUN") { IsOld = true }) { AlternateSeasons = [2, 2] }, // The default profile rejects this one.
 ];
 var config = AppConfig.Read(Environment.GetEnvironmentVariable);
 var clock = new MovableClock(Path.Combine(config.DataPath, "e2e-clock"));
@@ -77,6 +80,9 @@ sealed record Show(int Id, string Hungarian, string English, int[] Seasons, para
     /// <summary>The dates of the only season of a series that is still going on.</summary>
     public DateOnly[]? Airing { get; init; }
 
+    /// <summary>How many of the same episodes each season has in TVDB's alternate order, if there is one.</summary>
+    public int[]? AlternateSeasons { get; init; }
+
     public static DateTimeOffset AirsAt(DateOnly date) => AirTime.At(date, AirTimeOfDay, Country);
 
     private IEnumerable<(int Season, int Number, DateOnly Date, bool IsFinale)> Episodes => Airing is null
@@ -97,6 +103,8 @@ sealed record Show(int Id, string Hungarian, string English, int[] Seasons, para
     {
         id = Id, name = English, firstAired = FirstAired, airsTime = AirTimeOfDay, originalCountry = Country, originalLanguage = "eng",
         status = new { name = Airing is null ? "Ended" : "Continuing" }, remoteIds = RemoteIds,
+        defaultSeasonType = 1,
+        seasonTypes = new[] { new { id = 1, type = "official" }, new { id = 2, type = "alternate" } }.Take(AlternateSeasons is null ? 1 : 2),
         translations = new
         {
             nameTranslations = new[] { new { language = "hun", name = Hungarian }, new { language = "eng", name = English } },
@@ -106,9 +114,13 @@ sealed record Show(int Id, string Hungarian, string English, int[] Seasons, para
 
     public object EpisodesJson => Episodes.Select(e => new
     {
-        seasonNumber = e.Season, number = e.Number, name = $"Episode {e.Number}", aired = $"{e.Date:yyyy-MM-dd}", runtime = 40,
+        id = e.Season * 100 + e.Number, seasonNumber = e.Season, number = e.Number, name = $"Episode {e.Number}", aired = $"{e.Date:yyyy-MM-dd}", runtime = 40,
         finaleType = e.IsFinale ? "season" : null,
     });
+
+    public object AlternateEpisodesJson => Episodes
+        .Zip(AlternateSeasons!.SelectMany((count, s) => Enumerable.Range(1, count).Select(n => (Season: s + 1, Number: n))))
+        .Select(e => new { id = e.First.Season * 100 + e.First.Number, seasonNumber = e.Second.Season, number = e.Second.Number });
 }
 
 /// <param name="Id">Its torrent is /torrents/{Id}.torrent.</param>
@@ -117,6 +129,9 @@ sealed record SiteRelease(string Id, string Tags)
 {
     public DateTimeOffset From { get; init; } = DateTimeOffset.MinValue;
     public DateTimeOffset Until { get; init; } = DateTimeOffset.MaxValue;
+
+    /// <summary>Uploaded long ago, not just now.</summary>
+    public bool IsOld { get; init; }
 }
 
 /// <summary>The torrent of a movie's first release is /torrents/{id}-0.torrent, made by up.sh like those of the series.</summary>
@@ -143,7 +158,7 @@ sealed class FakeSite(Movie[] movies, Show[] shows, TimeProvider clock, string s
             where release.From <= now && now < release.Until
             select new SiteTorrent(
                 release.Id, $"{show.English.Replace(' ', '.')}.{release.Tags}-E2E", 1L << 30, Seeders: 1, Leechers: 0,
-                now, show.ImdbId, IsHungarian: true, TorrentFormat.Hd)).ToList());
+                release.IsOld ? now.AddYears(-1) : now, show.ImdbId, IsHungarian: true, TorrentFormat.Hd)).ToList());
     }
 
     public Task<IReadOnlyList<SiteTorrent>> SearchSeriesTextAsync(string text, CancellationToken ct) => throw new NotSupportedException();
@@ -202,6 +217,7 @@ sealed class FakeInternet(Movie[] movies, Show[] shows) : DelegatingHandler(Serv
             ["search/", "remoteid/", var id] => Data(shows.Where(s => s.ImdbId == id).Select(s => new { series = new { id = s.Id } })),
             ["series/", var id, "extended"] when Find(id) is { } show => Data(show.SeriesJson),
             ["series/", var id, "episodes/", "default"] when Find(id) is { } show => Data(new { episodes = show.EpisodesJson }),
+            ["series/", var id, "episodes/", "alternate"] when Find(id) is { AlternateSeasons: not null } show => Data(new { episodes = show.AlternateEpisodesJson }),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound),
         };
 

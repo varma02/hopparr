@@ -28,6 +28,13 @@ static class StubSeriesAdmin
     private static List<StubLibrarySeries> library = CreateLibrary();
     private static readonly ConcurrentQueue<object> calls = new();
 
+    /// <summary>By TVDB ID. The others have only one.</summary>
+    private static readonly Dictionary<int, EpisodeOrderSetting> orders = new()
+    {
+        [204] = new(null, "alternate", [new("default", null, [8, 8, 8]), new("dvd", null, [12, 12]), new("alternate", "<b>Streaming</b> Order", [4, 4, 4, 4, 4, 4])]),
+        [208] = new("alternate", null, [new("default", null, [6]), new("alternate", null, [4, 2])]),
+    };
+
     public static IEnumerable<StubSeasonRequest> Seed()
     {
         yield return StubSeries.Seed(201, 3, "kata", 0).With(request => request.Downloads =
@@ -132,7 +139,17 @@ static class StubSeriesAdmin
             var episodes = release is { Episodes.Count: > 0 } ? release.Episodes : [.. Enumerable.Range(1, season.Aired)];
             return Use(show, season, new(body.Name, $"{body.TorrentId.GetHashCode():x40}", episodes, release?.Release.SizeBytes, 0.03), lang);
         });
-        admin.MapGet("/downloads/{hash}/episodes", (string hash) => hash == Torrent.Hash ? torrentFiles : []);
+        admin.MapGet("/series/{tvdbId:int}/episode-order", (int tvdbId) => orders.GetValueOrDefault(tvdbId, new(null, null, [new("default", null, [8])])));
+        admin.MapPut("/series/{tvdbId:int}/episode-order", (int tvdbId, ChooseEpisodeOrder body) => orders[tvdbId] = orders[tvdbId] with { Choice = body.Type });
+        // Quiet Engine has its only season in two on the site.
+        admin.MapGet("/downloads/{hash}/episodes", (string hash, int? tvdbId) => hash != Torrent.Hash ? []
+            : tvdbId != 208 ? torrentFiles
+            : [.. torrentFiles.Select(f => (f.Season, f.Episode) switch
+            {
+                (1, <= 4) => f,
+                (2, <= 2) => f with { Season = 1, Episode = 4 + f.Episode },
+                _ => f with { Season = null, Episode = null },
+            })]);
         admin.MapPost("/series/{tvdbId:int}/import", (int tvdbId, ImportEpisodes body, string lang) =>
         {
             if (StubSeries.Find(tvdbId) is not { } show) return Error(404, ErrorCode.SeriesNotFound);

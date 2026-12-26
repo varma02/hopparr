@@ -124,11 +124,13 @@ public sealed class SeasonTorrents(
     /// <exception cref="ImportException"/>
     public static IReadOnlyList<EpisodeVideo> VideosOf(SeasonTorrent download, int season, IReadOnlyList<TorrentFile> files) => download is SeasonFiles chosen
         ? EpisodeContent.ReadChosen(files, season, chosen.Files)
-        : EpisodeContent.Read(files, download.Name).Where(v => v.Season == season).ToList();
+        : EpisodeContent.Read(files, download.Name, ((SeasonRelease)download).Order).Where(v => v.Season == season).ToList();
 
     /// <summary>A torrent that Hopparr has downloaded for some season of the series and that has all of these episodes, too.</summary>
     /// <param name="worstTier">For a pack that is to replace single episodes; null for any torrent.</param>
-    public async Task<SeasonRelease?> FindOwnAsync(SeasonRequest request, IReadOnlyCollection<int> episodes, int? worstTier, CancellationToken ct)
+    /// <param name="order">In which the site numbers the episodes now.</param>
+    public async Task<SeasonRelease?> FindOwnAsync(
+        SeasonRequest request, IReadOnlyCollection<int> episodes, int? worstTier, EpisodeOrder? order, CancellationToken ct)
     {
         var known = RequestsOfSeries(request)
             .SelectMany(r => r.Downloads.OfType<SeasonRelease>())
@@ -139,11 +141,11 @@ public sealed class SeasonTorrents(
         foreach (var torrent in await qBittorrent.GetAsync(known.Select(d => d.Hash).OfType<string>().ToList(), ct))
         {
             if (torrent.State is TorrentState.Error or TorrentState.MissingFiles) continue;
-            var download = known.Single(d => d.Hash == torrent.Hash);
+            var download = known.Single(d => d.Hash == torrent.Hash) with { Order = order };
             if (episodes.Except(EpisodesOf(download, request.Season, await qBittorrent.GetFilesAsync(torrent, ct))).Any()) continue;
             return new SeasonRelease(download.TorrentId, download.Name, download.IsPack, episodes.ToList())
             {
-                Hash = download.Hash, LanguageTier = download.LanguageTier,
+                Hash = download.Hash, LanguageTier = download.LanguageTier, Order = order,
             };
         }
         return null;
@@ -217,18 +219,22 @@ public sealed class SeasonTorrents(
     private static HashSet<string> NeededFiles(List<Holder> holders, IReadOnlyList<TorrentFile> files)
     {
         var chosen = holders.Select(h => h.Download).OfType<SeasonFiles>().SelectMany(d => d.Files).Select(f => f.Path).ToHashSet();
-        var named = holders.Where(h => h.Download is SeasonRelease).ToList();
+        var named = holders.SelectMany(h => h.Download is SeasonRelease release ? new[] { (h.Request, Download: release) } : []).ToList();
         if (named.Count == 0) return chosen;
 
         var running = named.Where(h => !h.Request.IsHalted).ToList();
-        var seasons = running.Select(h => h.Request.Season).ToHashSet();
-        var name = named[0].Download.Name;
-        if (running.Exists(h => !h.Download.IsPack) || EpisodeContent.Read(files, name).All(v => seasons.Contains(v.Season)))
+        var requested = running.SelectMany(h => VideosOf(h.Download, h.Request.Season, files)).Select(v => v.Video.Name).ToHashSet();
+        var any = named[0].Download;
+        if (running.Exists(h => !h.Download.IsPack) || EpisodeContent.Read(files, any.Name, any.Order).All(v => requested.Contains(v.Video.Name)))
             return files.Select(f => f.Name).ToHashSet();
 
-        chosen.UnionWith(EpisodeContent.WantedFiles(files, name, video =>
-            seasons.Contains(video.Season)
-            || named.Exists(h => h.Request.Season == video.Season && h.Download.Episodes.Intersect(video.Episodes).Any())));
+        foreach (var (request, download) in named)
+        {
+            chosen.UnionWith(EpisodeContent.WantedFiles(files, download.Name, IsNeeded, download.Order));
+
+            bool IsNeeded(EpisodeVideo video) =>
+                video.Season == request.Season && (!request.IsHalted || download.Episodes.Intersect(video.Episodes).Any());
+        }
         return chosen;
     }
 }

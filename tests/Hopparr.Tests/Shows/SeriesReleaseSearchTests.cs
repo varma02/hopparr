@@ -8,7 +8,7 @@ namespace Hopparr.Tests.Shows;
 public sealed class SeriesReleaseSearchTests : IAsyncDisposable
 {
     private const string Imdb = "tt0000001";
-    private static readonly Series Series = new(7, Imdb, "Vasrét", "Iron Meadow", "Iron Meadow", "en", 2019, null);
+    private static readonly SeriesDetails Series = new(new Series(7, Imdb, "Vasrét", "Iron Meadow", "Iron Meadow", "en", 2019, null), HasEnded: true, null, null, []);
 
     private readonly TestServer server = new();
 
@@ -25,10 +25,9 @@ public sealed class SeriesReleaseSearchTests : IAsyncDisposable
         server.Site.Add(Imdb, "pack", "Iron.Meadow.S01-S02.720p.WEB-DL.HUN.ENG", gib: 20);
         server.Site.Add(Imdb, "one", "Iron.Meadow.S01E01.720p.WEB-DL.HUN.ENG", gib: 1);
 
-        var pick = await Search.FindBestAsync(Series, Need(isOver: true, 1, 2), default);
+        var pick = Assert.Single(await Search.FindBestAsync(Series, Need(isOver: true, 1, 2), prefersEpisodes: false, default));
 
-        Assert.Equal(("pack", 1, 2, 0), (pick.Pack!.TorrentId, pick.Pack.Coverage.FirstSeason, pick.Pack.Coverage.LastSeason, pick.Pack.LanguageTier));
-        Assert.Empty(pick.Episodes);
+        Assert.Equal(("pack", 1, 2, 0), (pick.TorrentId, pick.Coverage.FirstSeason, pick.Coverage.LastSeason, pick.LanguageTier));
         Assert.Equal(0, server.Site.TechInfoFetches);
     }
 
@@ -40,11 +39,10 @@ public sealed class SeriesReleaseSearchTests : IAsyncDisposable
         server.Site.Add(Imdb, "pack", "Iron.Meadow.S01.720p.WEB-DL.HUN.ENG", gib: packGiB);
         server.Site.Add(Imdb, "one", "Iron.Meadow.S01E01.720p.WEB-DL.HUN.ENG", gib: 1);
 
-        var pick = await Search.FindBestAsync(Series, Need(isOver, 1, 2), default);
+        var pick = await Search.FindBestAsync(Series, Need(isOver, 1, 2), prefersEpisodes: false, default);
 
-        Assert.Null(pick.Pack);
-        Assert.Equal("one", Assert.Single(pick.Episodes).TorrentId);
-        Assert.Null(await Search.FindPackAsync(Series, Need(isOver), default));
+        Assert.Equal("one", Assert.Single(pick).TorrentId);
+        Assert.Empty(await Search.FindPacksAsync(Series, Need(isOver, 1, 2), default));
     }
 
     [Fact]
@@ -58,9 +56,9 @@ public sealed class SeriesReleaseSearchTests : IAsyncDisposable
         server.Site.TechInfo["a1"] = new TechInfo(new HashSet<string> { "en" }, new HashSet<string> { "hu" }, 1920, 1080);
         server.Site.TechInfo["b2"] = new TechInfo(new HashSet<string> { "en" }, new HashSet<string> { "hu" }, 1280, 720);
 
-        var pick = await Search.FindBestAsync(Series, Need(isOver: false, 1, 2), default);
+        var pick = await Search.FindBestAsync(Series, Need(isOver: false, 1, 2), prefersEpisodes: false, default);
 
-        Assert.Equal([("a1", 2), ("b2", 2)], pick.Episodes.Select(p => (p.TorrentId, p.LanguageTier)));
+        Assert.Equal([("a1", 2), ("b2", 2)], pick.Select(p => (p.TorrentId, p.LanguageTier)));
         Assert.Equal(3, server.Site.TechInfoFetches); // Not b1, which cannot be better than a1.
     }
 
@@ -71,7 +69,7 @@ public sealed class SeriesReleaseSearchTests : IAsyncDisposable
             server.Site.Add(Imdb, $"{i}", $"Iron.Meadow.S01E01.1080p.WEB-DL-{i}", isHungarian: false, gib: 1, seeders: 100 - i);
         server.Site.TechInfo["30"] = new TechInfo(new HashSet<string> { "en" }, new HashSet<string> { "hu" }, 1920, 1080);
 
-        Assert.Empty((await Search.FindBestAsync(Series, Need(isOver: false, 1), default)).Episodes);
+        Assert.Empty(await Search.FindBestAsync(Series, Need(isOver: false, 1), prefersEpisodes: false, default));
         Assert.Equal(24, server.Site.TechInfoFetches);
     }
 
@@ -81,13 +79,13 @@ public sealed class SeriesReleaseSearchTests : IAsyncDisposable
         server.Site.Add(Imdb, "one", "Iron.Meadow.S01.720p.WEB-DL.HUN.ENG", gib: 10);
         server.Site.Add(Imdb, "two", "Iron.Meadow.S02.720p.WEB-DL.HUN.ENG", gib: 10);
 
-        await Search.FindBestAsync(Series, Need(isOver: true, 1), default);
-        var second = await Search.FindBestAsync(Series, Need(isOver: true, 1) with { Season = 2 }, default);
-        Assert.Equal("two", second.Pack!.TorrentId);
+        await Search.FindBestAsync(Series, Need(isOver: true, 1), prefersEpisodes: false, default);
+        var second = await Search.FindBestAsync(Series, Need(isOver: true, 1) with { Season = 2 }, prefersEpisodes: false, default);
+        Assert.Equal("two", Assert.Single(second).TorrentId);
         Assert.Equal(1, server.Site.Searches);
 
         server.Clock.Advance(TimeSpan.FromMinutes(1));
-        await Search.FindBestAsync(Series, Need(isOver: true, 1), default);
+        await Search.FindBestAsync(Series, Need(isOver: true, 1), prefersEpisodes: false, default);
         Assert.Equal(2, server.Site.Searches);
     }
 

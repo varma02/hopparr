@@ -1,4 +1,5 @@
 using Hopparr.Server.Releases;
+using Hopparr.Server.Shows;
 using Hopparr.Server.Sites;
 using Xunit;
 
@@ -22,8 +23,11 @@ public class SeriesRankerTests
 
     private static SeriesRanker Ranker(SeasonNeed need, params SiteTorrent[] torrents) => new(torrents, Profile, Series, "en", need);
 
-    private static string[] Packs(SeasonNeed need, params SiteTorrent[] torrents) =>
-        Ranker(need, torrents).RankPacks(NothingFetched).Accepted.Select(c => c.Torrent.Name).ToArray();
+    /// <summary>Those for the first episode.</summary>
+    private static string[] Packs(SeasonNeed need, params SiteTorrent[] torrents) => PackRanking(need, torrents).Accepted.Select(c => c.Torrent.Name).ToArray();
+
+    private static Ranking PackRanking(SeasonNeed need, params SiteTorrent[] torrents) =>
+        Ranker(need with { Missing = new HashSet<int> { 1 } }, torrents).Rank(packs: true, NothingFetched)[0];
 
     [Fact]
     public void Of_equal_packs_the_one_with_more_seasons_wins()
@@ -56,6 +60,33 @@ public class SeriesRankerTests
     }
 
     [Fact]
+    public void A_pack_counts_for_what_the_order_of_the_site_says()
+    {
+        // The site has 10 + 8 + 6 episodes in four seasons: 6, 6, 6 and 6.
+        var all = new[] { 1, 2, 3 }.SelectMany(season => Enumerable.Range(1, Counts[season]).Select(number => (Season: season, Number: number)));
+        var order = new EpisodeOrder("dvd", null, all.Select((e, i) => new OrderedEpisode(i / 6 + 1, i % 6 + 1, e.Season, e.Number)).ToList());
+        var ranker = Ranker(
+            Season(1, Enumerable.Range(1, 10).ToArray()) with { Order = order },
+            Torrent("Iron.Meadow.S01.720p.BluRay.HUN", 11), // 6 episodes, so nearly 2 GiB each.
+            Torrent("Iron.Meadow.S02.720p.BluRay.HUN", 13), // More than that.
+            Torrent("Iron.Meadow.S02E01-E02.1080p.WEB-DL.HUN", 3),
+            Torrent("Iron.Meadow.S01-S02.1080p.WEB-DL.HUN", 15),
+            Torrent("Iron.Meadow.S03.720p.BluRay.HUN", 6),
+            Torrent("Iron.Meadow.S05.720p.BluRay.HUN", 6));
+
+        var picks = ranker.Pick(packs: true, NothingFetched);
+        Assert.Equal(["Iron.Meadow.S01.720p.BluRay.HUN", "Iron.Meadow.S01-S02.1080p.WEB-DL.HUN"], picks.Select(p => p.Name));
+        Assert.Equal(["1,2,3,4,5,6", "1,2,3,4,5,6,7,8,9,10"], picks.Select(p => string.Join(',', p.Coverage.Episodes)));
+        Assert.Equal([7, 8], ranker.Pick(packs: false, NothingFetched).Single().Coverage.Episodes);
+        Assert.Equal(
+            [
+                ("Iron.Meadow.S01.720p.BluRay.HUN", 1, 6, ""), ("Iron.Meadow.S01-S02.1080p.WEB-DL.HUN", 1, 10, ""), ("Iron.Meadow.S02.720p.BluRay.HUN", 1, 4, ""),
+                ("Iron.Meadow.S02E01-E02.1080p.WEB-DL.HUN", 1, 2, ""), ("Iron.Meadow.S03.720p.BluRay.HUN", 2, 6, "WrongSeason"), ("Iron.Meadow.S05.720p.BluRay.HUN", null, 0, "WrongSeason"),
+            ],
+            ranker.RankAll(NothingFetched).Select(c => (c.Release.Torrent.Name, c.Coverage?.FirstSeason, c.Coverage?.Episodes.Count ?? 0, string.Join(' ', c.Release.Rejections))));
+    }
+
+    [Fact]
     public void A_replacement_must_not_have_worse_languages()
     {
         var pack = Torrent("Iron.Meadow.S01.720p.BluRay.HUN", 15);
@@ -63,7 +94,7 @@ public class SeriesRankerTests
         Assert.Single(Packs(Season(1) with { MaxLanguageTier = 1 }, pack));
         Assert.Empty(Packs(Season(1) with { MaxLanguageTier = 0 }, pack));
         // Tech info may still show the original audio.
-        Assert.Single(Ranker(Season(1) with { MaxLanguageTier = 0 }, pack).RankPacks(NothingFetched).FetchNext);
+        Assert.Single(PackRanking(Season(1) with { MaxLanguageTier = 0 }, pack).FetchNext);
     }
 
     [Fact]
@@ -80,7 +111,7 @@ public class SeriesRankerTests
             Torrent("Iron.Meadow.S01E05.1080p.WEB-DL.HUN", 1),
             Torrent("Iron.Meadow.S02.1080p.WEB-DL.HUN", 10));
 
-        var picks = ranker.PickEpisodes(NothingFetched);
+        var picks = ranker.Pick(packs: false, NothingFetched);
 
         Assert.Equal(["Iron.Meadow.S02E01.1080p.WEB-DL.HUN", "Iron.Meadow.S02E02E03.1080p.WEB-DL.HUN"], picks.Select(p => p.Name));
         Assert.Equal([2, 3], picks[1].Coverage.Episodes);

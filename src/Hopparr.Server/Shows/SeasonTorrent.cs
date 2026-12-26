@@ -70,7 +70,14 @@ public sealed record SeasonRelease(string TorrentId, string Name, bool IsPack, I
     /// <summary>Index in the profile's language tiers; null when an admin chose the release.</summary>
     public int? LanguageTier { get; init; }
 
-    public override string Key => TorrentId;
+    /// <summary>
+    /// In which the names of its files number the episodes; null for the default one. All of it is kept, so that nothing which is found out
+    /// or set later renumbers a download that has begun.
+    /// </summary>
+    public EpisodeOrder? Order { get; init; }
+
+    /// <summary>In another order it is another download, which can replace this one.</summary>
+    public override string Key => Order is null ? TorrentId : $"{TorrentId} {Order.Type}";
 }
 
 /// <summary>Files that an admin assigned to episodes, of a torrent that qBittorrent had already.</summary>

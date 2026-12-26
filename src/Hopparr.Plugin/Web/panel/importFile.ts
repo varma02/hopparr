@@ -21,8 +21,9 @@ export interface TorrentContent {
  * Lets the admin choose a torrent in qBittorrent, and then what of it to use, whatever its name is. With a hash it starts at that
  * torrent. Tells whether something was chosen.
  * @param showFiles Gets what to call when the choice was sent.
+ * @param query Goes along when the files are asked for.
  */
-export async function chooseFromTorrent<T>(title: string, kind: 'videos' | 'episodes', showFiles: (files: T[], torrentHash: string, onUsed: () => void) => TorrentContent, hash?: string) {
+export async function chooseFromTorrent<T>(title: string, kind: 'videos' | 'episodes', showFiles: (files: T[], torrentHash: string, onUsed: () => void) => TorrentContent, hash?: string, query?: Record<string, string>) {
     const dialog = modal();
     const heading = `${texts().importDownload}: ${title}`;
     const cancel = () => harmlessButton(texts().cancel, dialog.close);
@@ -33,10 +34,10 @@ export async function chooseFromTorrent<T>(title: string, kind: 'videos' | 'epis
         dialog.close();
     };
 
-    const load = async <L>(path: string, actions: Node[], show: (loaded: L) => void) => {
+    const load = async <L>(path: string, actions: Node[], show: (loaded: L) => void, query?: Record<string, string>) => {
         dialog.show(heading, [waiting()], [cancel(), ...actions]);
         try {
-            show(await get<L>(path));
+            show(await get<L>(path, query));
         } catch (error) {
             dialog.show(heading, [problemAlert(await explain(error))], [cancel(), ...actions]);
         }
@@ -69,7 +70,7 @@ export async function chooseFromTorrent<T>(title: string, kind: 'videos' | 'epis
         return load<T[]>(`downloads/${hash}/${kind}`, [others], found => {
             const { files, use } = showFiles(found, hash, onUsed);
             dialog.show(heading, found.length > 0 ? files : [emptyState(texts().noVideos, 'videocam_off')], [cancel(), others, use]);
-        });
+        }, query);
     };
 
     void (hash ? showTorrent(hash) : showTorrents());

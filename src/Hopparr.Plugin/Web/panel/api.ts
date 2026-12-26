@@ -400,6 +400,25 @@ export interface MediaFile {
     title: string | null;
 }
 
+/** In which of TVDB's orders nCore numbers the episodes of a series. Everything else here is in TVDB's default order. */
+export interface EpisodeOrderSetting {
+    /** The type of one of the orders; null when Hopparr finds it out. */
+    choice: string | null;
+    /** The type of the order that Hopparr finds; null when nCore could not be asked yet. */
+    automatic: string | null;
+    /** The default one first. */
+    orders: EpisodeOrderView[];
+}
+
+export interface EpisodeOrderView {
+    /** "default", or TVDB's word such as "dvd". */
+    type: string;
+    /** What the order is for this series, if TVDB says so. */
+    name: string | null;
+    /** How many each season has. */
+    episodes: number[];
+}
+
 export interface MediaDeletionPreview {
     files: string[];
     /** Those that are no links, so deleting them loses them. */

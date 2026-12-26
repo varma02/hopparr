@@ -49,5 +49,5 @@ export async function chooseEpisodes(series: Pick<SeriesResult, 'tvdbId' | 'imdb
             files: [element('p', 'hopparrHelp', texts().episodesHelp), element('div', 'hopparrFiles', ...rows.map(({ root }) => root)), notes],
             use,
         };
-    }, hash);
+    }, hash, { tvdbId: `${series.tvdbId}` });
 }

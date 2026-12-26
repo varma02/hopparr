@@ -68,6 +68,8 @@ podman run --rm --name hopparr-e2e-prepare --network none --entrypoint bash \
   season Quiet.Marsh.S02 2 S02E01
   season Quiet.Marsh.S03 2 S03E01
   season First.Light.S01 2 S01E01 S01E02
+  season Split.Creek.S01 2 S01E01 S01E02
+  season Split.Creek.S02 3 S02E01 S02E02
   # From before Hopparr. Only one name tells what it is.
   mkdir /seed/Old.Series
   for name in Old.River.S01E01 rip_a rip_b; do episode "Old.Series/$name" 2; done
@@ -101,6 +103,7 @@ for torrent in 1-0:Iron.Meadow.2020.mkv 1-1:Iron.Meadow.2020.1080p.mkv 2-0:Lost.
   copper-3:Copper.Lane.S01E03.$tags.mkv copper-pack:Copper.Lane.S01.$tags amber-pack:Amber.Field.S01.$tags \
   river-pack:Old.River.S01.$tags river-other:Old.River.S01.1080p.BluRay.x264.HUN-E2E green-pack:Green.Tower.S01-S02.$tags \
   quiet-1:Quiet.Marsh.S01.$tags quiet-2:Quiet.Marsh.S02.$tags quiet-3:Quiet.Marsh.S03.$tags first-pack:First.Light.S01.$tags \
+  split-1:Split.Creek.S01.$tags split-2:Split.Creek.S02.$tags \
   old-series:Old.Series; do
   qbt hopparr-e2e-seeder "$seeder_key" torrentcreator/addTask \
     "sourcePath=/downloads/${torrent#*:}&torrentFilePath=/downloads/torrents/${torrent%%:*}.torrent&trackers=http://hopparr-e2e-seeder:9000/announce&format=v1&startSeeding=true"

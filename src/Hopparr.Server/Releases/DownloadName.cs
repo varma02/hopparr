@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Hopparr.Server.Library;
+using Hopparr.Server.Shows;
 
 namespace Hopparr.Server.Releases;
 
@@ -36,10 +37,12 @@ public sealed partial class DownloadName
 
     /// <summary>Whether it is clearly another series, or another season of it.</summary>
     /// <param name="year">Of the first episode.</param>
-    public bool IsOtherSeason(IReadOnlyList<string> titles, int? year, int season)
+    /// <param name="order">In which the site numbers the episodes; null for the same as in the library.</param>
+    public bool IsOtherSeason(IReadOnlyList<string> titles, int? year, int season, EpisodeOrder? order = null)
     {
         // The file knows better than the folder of a pack.
-        if (parts.Reverse().Select(part => EpisodeName.Parse(part).Season).FirstOrDefault(number => number is not null) is { } named && named != season) return true;
+        if (parts.Reverse().Select(EpisodeName.Parse).FirstOrDefault(name => name.Season is not null) is { } named
+            && !(order is null ? named.Season == season : order.CanBeIn(season, named))) return true;
         var titled = parts.Where(part => SeriesTitle(part) != "").ToList();
         return titled.Exists(part => IsRelease(part) || EpisodeName.Parse(part).Season is not null)
             && !titled.Exists(part => Fits(part, SeriesTitle(part), titles, year, isSeries: true));

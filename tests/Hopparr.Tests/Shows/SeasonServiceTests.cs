@@ -246,7 +246,7 @@ public sealed class SeasonServiceTests : SeasonScenario
         foreign.State = "stoppedUP";
         Assert.Equal(
             [("Mixed/S01E02.mkv", 1, 2), ("Mixed/first part.mkv", null, null), ("Mixed/other.mkv", null, null)],
-            (await Server.Seasons.GetVideosAsync("abc", default)).OrderBy(v => v.Path, StringComparer.Ordinal).Select(v => (v.Path, v.Season, v.Episode)));
+            (await Server.Seasons.GetVideosAsync("abc", null, default)).OrderBy(v => v.Path, StringComparer.Ordinal).Select(v => (v.Path, v.Season, v.Episode)));
 
         foreach (var files in new EpisodeFileChoice[][] { [], [new("x.mkv", 1)], [new("Mixed/S01E02.mkv", 0)], [new("Mixed/S01E02.mkv", 1), new("Mixed/other.mkv", 1)] })
             Assert.Equal(ErrorCode.InvalidInput, await FailsAsync(() => ImportAsync(files)));

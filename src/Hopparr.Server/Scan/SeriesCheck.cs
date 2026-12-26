@@ -9,7 +9,7 @@ namespace Hopparr.Server.Scan;
 
 /// <summary>Looks for problems with a series of the library: missing episodes and seasons, episodes of something else, or wrong folders.</summary>
 public sealed class SeriesCheck(
-    TvdbClient tvdb, SeasonService seasons, SeriesLibrary library, LibraryRenamer renamer, LibraryFolders folders, JellyfinClient jellyfin,
+    TvdbClient tvdb, SeasonService seasons, EpisodeOrders orders, SeriesLibrary library, LibraryRenamer renamer, LibraryFolders folders, JellyfinClient jellyfin,
     SettingsStore settings, AppConfig config, TimeProvider clock)
 {
     /// <summary>What is missing is only known of a series that TVDB knows.</summary>
@@ -59,13 +59,14 @@ public sealed class SeriesCheck(
         problems.AddRange(missing[true].Select(s =>
             new FoundProblem(Item(ReportedKind.Season, s.Season), ReportProblem.MissingEpisodes, new ScanFinding(s.Episodes, [], [])) { IsRequested = requested.Contains(s.Season) }));
 
+        var order = details is null ? null : await orders.GetAsync(details, ct);
         List<string> titles = details is null ? [series.Name] : [series.Name, details.Series.HungarianTitle, details.Series.EnglishTitle, details.Series.OriginalTitle];
         foreach (var season in present)
         {
             var others = season.Episodes
                 .Where(e => e.File.Kind == LibraryFileKind.Link)
                 .Select(e => new DownloadName(LibraryFolder.TargetOf(e.File.Path)!, config.DownloadsPath))
-                .Where(name => name.IsOtherSeason(titles, details?.Series.Year ?? series.ProductionYear, season.Number))
+                .Where(name => name.IsOtherSeason(titles, details?.Series.Year ?? series.ProductionYear, season.Number, order))
                 .Select(name => $"{name}")
                 .Distinct()
                 .ToList();

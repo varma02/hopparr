@@ -1,5 +1,6 @@
 using Hopparr.Server.Downloads;
 using Hopparr.Server.Library;
+using Hopparr.Server.Shows;
 using Xunit;
 
 namespace Hopparr.Tests.Library;
@@ -107,6 +108,24 @@ public sealed class EpisodeContentTests
         Assert.Equal(ImportFailure.RarArchive, Fails("Show S05", "Show.S05E01/a.rar", "Show.S05E01/a.r00", "Show.S05E01/Sample/a-sample.mkv"));
         Assert.Equal(ImportFailure.NoVideo, Fails("Barátok közt 2009.11.12.", "bk.mkv"));
         Assert.Equal(ImportFailure.NoVideo, Fails("Show S03", "Show.S03E00.mkv"));
+    }
+
+    [Fact]
+    public void Names_in_another_order_are_translated_with_all_that_belongs_to_the_episode()
+    {
+        // The second season of the names follows the two episodes of the first one.
+        var order = new EpisodeOrder("dvd", null, [new(1, 1, 1, 1), new(1, 2, 1, 2), new(2, 1, 1, 3), new(2, 2, 1, 4), new(2, 3, 2, 1), new(2, 4, 2, 2)]);
+        string[] names =
+        [
+            "P/s.s01e02.mkv", "P/s.s02e01.mkv", "P/Subs/s.s02e01.hun.srt", "P/s.s02e01.nfo", "P/s.s02e02e03.mkv", "P/s.s02e04.mkv", "P/s.s02e05.mkv",
+        ];
+
+        Assert.Equal(
+            ["S1E2 s.s01e02.mkv: ", "S1E3 s.s02e01.mkv: s.s02e01.hun.srt.hu", "S2E2 s.s02e04.mkv: "], // A file with episodes of two seasons is left out.
+            EpisodeContent.Read(Files(names), "Show", order).Select(Describe));
+        Assert.Equal(["P/Subs/s.s02e01.hun.srt", "P/s.s02e01.mkv", "P/s.s02e01.nfo"],
+            EpisodeContent.WantedFiles(Files(names), "Show", e => e is { Season: 1, Episodes: [3] }, order).Order(StringComparer.Ordinal));
+        Assert.Equal("S1E3,4 s.s02e01e02.mkv: ", Describe(Assert.Single(EpisodeContent.Read(Files("s.s02e01e02.mkv"), "Show", order))));
     }
 
     [Fact]

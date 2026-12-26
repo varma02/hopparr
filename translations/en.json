@@ -456,6 +456,20 @@
       "NoOwnFolder": "This has no folder of its own, so only these files are shown and removed:"
     },
     "realFilesWarning": "These are the videos themselves, not links to a download. If you delete them, the data is lost for good.",
+    "episodeOrder": "Episode order on nCore",
+    "episodeOrderHelp": "nCore numbers the seasons of some series differently than TVDB, and Hopparr translates the names there. In the library and in requests, TVDB's default order always applies. A change counts for new searches and downloads. What is in the library or downloading already stays as it is.",
+    "order": "Order",
+    "automaticOrder": "Automatic (now: {order})",
+    "automaticOrderUnknown": "Automatic (nCore couldn't be asked yet)",
+    "episodesPerSeason": "Episodes per season: {episodes}",
+    "orderTypes": {
+      "default": "TVDB's default order",
+      "official": "Aired order",
+      "dvd": "DVD order",
+      "alternate": "Alternate order",
+      "regional": "Regional order",
+      "altdvd": "Alternate DVD order"
+    },
     "containerTooOld": "This needs a newer Hopparr container. Update it to the version of the plugin.",
     "seriesGenres": {
       "Action": "Action",

@@ -47,7 +47,7 @@ public sealed class TvdbClientTests : IAsyncDisposable
                 new Episode(2, 1, "Episode 1", new DateTimeOffset(2026, 12, 22, 5, 0, 0, TimeSpan.Zero), 40, IsFinale: false),
                 new Episode(2, 2, "Episode 2", null, 40, IsFinale: true),
             ],
-            details.Episodes);
+            details.Episodes.Select(e => e with { Id = 0 }));
         Assert.True(details.IsOver(1, Now));
         Assert.False(details.IsOver(2, Now));
         Assert.Equal(calls, Tvdb.Requests.Count);
@@ -64,6 +64,29 @@ public sealed class TvdbClientTests : IAsyncDisposable
 
         Assert.Equal([1, 2, 3, 4, 5], details.Episodes.Select(e => e.Number));
         Assert.True(details.HasEnded);
+    }
+
+    [Fact]
+    public async Task Reads_the_other_orders_only_when_asked_and_once()
+    {
+        Tvdb.PageSize = 2;
+        var tower = Tvdb.Add(Tower()).With(0, 1, "2021-08-01").With(1, 1, "2021-08-31").With(1, 2, "2021-09-07").With(1, 3, "2021-09-14").With(2, 1, "2022-09-14");
+        tower.WithOrder("alternate", "In parts", 2, 2).WithOrder("dvd", null, 3, 1).WithOrder("absolute", null, 4);
+        tower.Orders["regional"] = (null, []);
+        // Two episodes with the same number, and one that is a special here.
+        tower.Orders["altdvd"] = (null, [tower.Episodes[0] with { seasonNumber = 1, number = 5 }, tower.Episodes[1] with { number = 2 }, tower.Episodes[2], tower.Episodes[3]]);
+        var details = (await Client.GetSeriesAsync(7, default))!;
+        Assert.DoesNotContain(Tvdb.Requests, r => r.Contains("/episodes/") && !r.Contains("/default"));
+
+        var orders = await Client.GetOrdersAsync(details, default);
+        var calls = Tvdb.Requests.Count;
+        await Client.GetOrdersAsync(details, default);
+
+        // The DVD order numbers them like the default one.
+        Assert.Equal([("alternate", "In parts"), ("altdvd", null)], orders.Select(o => (o.Type, o.Name)));
+        Assert.Equal([new OrderedEpisode(1, 1, 1, 1), new(1, 2, 1, 2), new(2, 1, 1, 3), new(2, 2, 2, 1)], orders[0].Episodes);
+        Assert.Equal([new OrderedEpisode(1, 3, 1, 3), new(1, 5, null, null)], orders[1].Episodes);
+        Assert.Equal(calls, Tvdb.Requests.Count);
     }
 
     [Fact]

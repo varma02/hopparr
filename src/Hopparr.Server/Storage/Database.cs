@@ -189,6 +189,14 @@ public sealed class Database
         ALTER TABLE requests ADD COLUMN replaces TEXT; -- JSON: the old versions that go when this one is in the library. Null for none.
         ALTER TABLE season_requests ADD COLUMN is_one_time INTEGER NOT NULL DEFAULT 0;
         """,
+        // The site can number the seasons of a series by another order than TVDB's default one.
+        """
+        CREATE TABLE episode_orders (
+            tvdb_id INTEGER PRIMARY KEY,
+            choice TEXT,      -- Of an admin; null when Hopparr finds it out.
+            site_seasons TEXT -- JSON; null when the site was never asked.
+        ) STRICT;
+        """,
     ];
 
     private readonly string connectionString;

@@ -31,7 +31,8 @@ public sealed record SeasonDownload(string Name, string? Hash, IReadOnlyList<int
 
 /// <summary>GET /api/admin/series/{tvdbId}/releases?season=2&amp;q=... searches like the movies' releases, for a season.</summary>
 /// <param name="FirstSeason">Null when the name does not tell what the release covers, like <paramref name="LastSeason"/>.</param>
-/// <param name="Episodes">Empty for whole seasons.</param>
+/// <param name="Episodes">Empty for whole seasons. When the site numbers the episodes in another order than TVDB's default one, all of them
+/// are listed, as TVDB numbers them, and only those of one season: of the one that was asked for, if the release has something of it.</param>
 /// <param name="BytesPerEpisode">Null when it is not known how many episodes the release has.</param>
 /// <param name="InLibrary">How many of the season's episodes in the library come from this release.</param>
 public sealed record SeriesReleaseView(
@@ -44,7 +45,28 @@ public sealed record SeriesReleaseView(
 /// </summary>
 public sealed record DownloadSeriesRelease(int Season, string TorrentId, string Name);
 
-/// <summary>GET /api/admin/downloads/{hash}/episodes returns the torrent's videos with what their names say.</summary>
+/// <summary>
+/// GET /api/admin/series/{tvdbId}/episode-order tells in which of TVDB's orders the site numbers the episodes of a series. Everything
+/// else in this API is in TVDB's default order. PUT with a <see cref="ChooseEpisodeOrder"/> sets it, for what is searched or picked after
+/// that, and answers in the same way.
+/// </summary>
+/// <param name="Choice">The type of one of the orders; null when Hopparr finds it out.</param>
+/// <param name="Automatic">The type of the order that Hopparr finds. Null when the site could not be asked yet.</param>
+/// <param name="Orders">The default one first. When there is no other one, there is nothing to choose.</param>
+public sealed record EpisodeOrderSetting(string? Choice, string? Automatic, IReadOnlyList<EpisodeOrderView> Orders);
+
+/// <param name="Type">"default", or TVDB's word such as "official", "dvd", "alternate", "regional" or "altdvd".</param>
+/// <param name="Name">What the order is for this series, for example "Netflix Order". Null when TVDB does not say.</param>
+/// <param name="Episodes">How many each season has.</param>
+public sealed record EpisodeOrderView(string Type, string? Name, IReadOnlyList<int> Episodes);
+
+/// <param name="Type">Null to have Hopparr find it out.</param>
+public sealed record ChooseEpisodeOrder(string? Type);
+
+/// <summary>
+/// GET /api/admin/downloads/{hash}/episodes?tvdbId=1 returns the torrent's videos with what their names say. With a series, their numbers are
+/// those that they have in TVDB's default order.
+/// </summary>
 /// <param name="Path">In the torrent.</param>
 /// <param name="Season">Null when the name does not tell it, like <paramref name="Episode"/>.</param>
 public sealed record DownloadedEpisode(string Path, long SizeBytes, int? Season, int? Episode);

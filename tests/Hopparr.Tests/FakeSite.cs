@@ -35,8 +35,8 @@ public sealed class FakeSite : ITorrentSite
     /// <summary>A release the default profile rejects because of its quality.</summary>
     public void AddBadRelease(string imdbId) => Add(imdbId, "bad", "Some.Movie.2020.HDCAM.x264.HUN-B");
 
-    public void Add(string? imdbId, string id, string name, bool isHungarian = true, double gib = 5, int seeders = 20) => torrents.Add(new SiteTorrent(
-        id, name, (long)(gib * (1L << 30)), seeders, Leechers: 0, DateTimeOffset.UnixEpoch, imdbId, isHungarian, TorrentFormat.Hd));
+    public void Add(string? imdbId, string id, string name, bool isHungarian = true, double gib = 5, int seeders = 20, DateTimeOffset? uploadedAt = null) => torrents.Add(new SiteTorrent(
+        id, name, (long)(gib * (1L << 30)), seeders, Leechers: 0, uploadedAt ?? DateTimeOffset.UnixEpoch, imdbId, isHungarian, TorrentFormat.Hd));
 
     public void Remove(string id) => torrents.RemoveAll(t => t.Id == id);
 

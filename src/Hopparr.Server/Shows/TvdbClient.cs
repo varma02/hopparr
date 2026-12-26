@@ -59,19 +59,39 @@ public sealed partial class TvdbClient(HttpClient http, TmdbClient tmdb, IMemory
         if (cache.TryGetValue(("series", tvdbId), out SeriesDetails? cached)) return cached;
 
         var series = GetAsync<SeriesAnswer>($"series/{tvdbId}/extended?meta=translations&short=true", ct);
-        var episodes = GetEpisodesAsync(tvdbId, ct);
+        // In the order in which they aired, which is what TVDB calls the default order.
+        var episodes = GetEpisodesAsync(tvdbId, EpisodeOrders.Default, ct);
         await Task.WhenAll(series, episodes);
         var details = await series is { } answer ? await ToDetailsAsync(answer, await episodes, ct) : null;
         return cache.Set(("series", tvdbId), details, DetailsLifetime);
     }
 
-    /// <summary>In the order in which they aired, which is what TVDB calls the default order.</summary>
-    private async Task<List<EpisodeAnswer>> GetEpisodesAsync(int tvdbId, CancellationToken ct)
+    /// <summary>TVDB's other orders, without those that have no episodes or number them like the default one.</summary>
+    public async Task<IReadOnlyList<EpisodeOrder>> GetOrdersAsync(SeriesDetails series, CancellationToken ct)
+    {
+        var tvdbId = series.Series.TvdbId;
+        if (cache.TryGetValue(("orders", tvdbId), out IReadOnlyList<EpisodeOrder>? cached)) return cached!;
+
+        var orders = await Task.WhenAll(series.OtherOrders.Select(async kind => new EpisodeOrder(kind.Type, kind.Name,
+            (from other in await GetEpisodesAsync(tvdbId, kind.Type, ct)
+             join known in series.Episodes on other.Id equals known.Id into known
+             from episode in known.DefaultIfEmpty()
+             where other.SeasonNumber > 0
+             group new OrderedEpisode(other.SeasonNumber, other.Number, episode?.Season, episode?.Number) by (other.SeasonNumber, other.Number) into same
+             // A number that stands for two episodes tells nothing.
+             where same.Count() == 1
+             orderby same.Key
+             select same.Single()).ToList())));
+        return cache.Set<IReadOnlyList<EpisodeOrder>>(
+            ("orders", tvdbId), orders.Where(o => o.Episodes.Any(e => (e.Season, e.Number) != (e.DefaultSeason, e.DefaultNumber))).ToList(), DetailsLifetime);
+    }
+
+    private async Task<List<EpisodeAnswer>> GetEpisodesAsync(int tvdbId, string order, CancellationToken ct)
     {
         var episodes = new List<EpisodeAnswer>();
         for (var page = 0; ; page++)
         {
-            var answer = await AskAsync<EpisodePage>($"series/{tvdbId}/episodes/default?page={page}", ct);
+            var answer = await AskAsync<EpisodePage>($"series/{tvdbId}/episodes/{order}?page={page}", ct);
             episodes.AddRange(answer?.Data?.Episodes ?? []);
             if (string.IsNullOrEmpty(answer?.Links?.Next)) return episodes;
         }
@@ -124,8 +144,16 @@ public sealed partial class TvdbClient(HttpClient http, TmdbClient tmdb, IMemory
                     NullIfEmpty(e.Name),
                     Date(e.Aired) is { } date ? AirTime.At(date, answer.AirsTime, answer.OriginalCountry) : null,
                     e.Runtime is > 0 ? e.Runtime : null,
-                    e.FinaleType is "season" or "series"))
-                .ToList()) { Genres = (answer.Genres ?? []).Select(g => g.Name).ToArray() };
+                    e.FinaleType is "season" or "series") { Id = e.Id })
+                .ToList())
+        {
+            Genres = (answer.Genres ?? []).Select(g => g.Name).ToArray(),
+            // The absolute order has no seasons.
+            OtherOrders = (answer.SeasonTypes ?? [])
+                .Where(t => t.Id != answer.DefaultSeasonType && t.Type != "absolute")
+                .Select(t => (t.Type, NullIfEmpty(t.AlternateName)))
+                .ToList(),
+        };
 
         string? TitleIn(string language) => (answer.Translations?.NameTranslations ?? [])
             .Where(t => t.Language == language && !t.IsAlias)
@@ -198,7 +226,12 @@ public sealed partial class TvdbClient(HttpClient http, TmdbClient tmdb, IMemory
         SeriesStatus? Status = null,
         RemoteId[]? RemoteIds = null,
         TranslationLists? Translations = null,
-        Genre[]? Genres = null);
+        Genre[]? Genres = null,
+        int? DefaultSeasonType = null,
+        SeasonType[]? SeasonTypes = null);
+
+    /// <summary>An order of the episodes.</summary>
+    private sealed record SeasonType(int Id, string Type, string? AlternateName = null);
 
     private sealed record Genre(string Name);
 
@@ -214,5 +247,5 @@ public sealed partial class TvdbClient(HttpClient http, TmdbClient tmdb, IMemory
 
     /// <param name="FinaleType">"season", "midseason" or "series"; null for other episodes.</param>
     private sealed record EpisodeAnswer(
-        int SeasonNumber, int Number, string? Name = null, string? Aired = null, int? Runtime = null, string? FinaleType = null);
+        int Id, int SeasonNumber, int Number, string? Name = null, string? Aired = null, int? Runtime = null, string? FinaleType = null);
 }

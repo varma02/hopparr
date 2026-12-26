@@ -24,7 +24,12 @@ public static class AdminSeriesEndpoints
             int tvdbId, DownloadSeriesRelease body, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
             await views.ShowToAdminAsync(await service.DownloadAsync(tvdbId, body, caller, ct), lang, caller, ct));
 
-        admin.MapGet("/downloads/{hash}/episodes", (string hash, SeasonService service, CancellationToken ct) => service.GetVideosAsync(hash, ct));
+        admin.MapGet("/series/{tvdbId:int}/episode-order", (int tvdbId, SeasonService service, CancellationToken ct) => service.GetEpisodeOrderAsync(tvdbId, ct));
+
+        admin.MapPut("/series/{tvdbId:int}/episode-order", (int tvdbId, ChooseEpisodeOrder body, SeasonService service, CancellationToken ct) =>
+            service.ChooseEpisodeOrderAsync(tvdbId, body.Type, ct));
+
+        admin.MapGet("/downloads/{hash}/episodes", (string hash, int? tvdbId, SeasonService service, CancellationToken ct) => service.GetVideosAsync(hash, tvdbId, ct));
 
         admin.MapPost("/series/{tvdbId:int}/import", async (
             int tvdbId, ImportEpisodes body, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>

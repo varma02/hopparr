@@ -399,6 +399,70 @@ async function librarySeries() {
     noErrors(page);
 }
 
+/** How nCore numbers the episodes of a series: what can be chosen, and what that changes. */
+async function seriesOrder() {
+    const page = await login('admin', 'en-US', DESKTOP);
+    await openSite(page);
+    await openMedia(page, 'Series', 'Common Ground');
+    const card = formOf(page, 'Episode order on nCore');
+    const order = card.getByLabel('Order', { exact: true });
+    await card.waitFor();
+    check('HTML stays text', await card.locator('b').count() === 0);
+    const options = await order.locator('option').allInnerTexts();
+    check('each order with its episodes', options.join('|') === 'Automatic (now: Alternate order (<b>Streaming</b> Order))|TVDB\'s default order: 8, 8, 8|DVD order: 12, 12|Alternate order (<b>Streaming</b> Order): 4, 4, 4, 4, 4, 4', options.join('|'));
+    check('automatic at first', await order.inputValue() === '');
+    await appears('and what it means', card.getByText('Episodes per season: 4, 4, 4, 4, 4, 4', { exact: true }));
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, 'series-order-en');
+    await order.selectOption('dvd');
+    await appears('says it for the chosen one', card.getByText('Episodes per season: 12, 12', { exact: true }));
+    check('nothing is saved yet', (await adminApi(page, 'series/204/episode-order')).choice === null);
+    await button(card, 'Save').click();
+    await toast(page, 'saved', 'Saved.');
+    check('the choice', (await adminApi(page, 'series/204/episode-order')).choice === 'dvd');
+    await page.reload();
+    await openMedia(page, 'Series', 'Common Ground');
+    await card.waitFor();
+    check('is there again', await order.inputValue() === 'dvd');
+    await order.selectOption('');
+    await button(card, 'Save').click();
+    await page.waitForTimeout(500);
+    check('back to automatic', (await adminApi(page, 'series/204/episode-order')).choice === null);
+
+    // Files of a torrent are suggested in the numbers of the library.
+    await openMedia(page, 'Series', 'Quiet Engine');
+    await card.waitFor();
+    check('nCore was never asked', (await order.locator('option').first().innerText()) === 'Automatic (nCore couldn\'t be asked yet)' && await order.inputValue() === 'alternate');
+    await order.selectOption('');
+    check('so nobody knows the episodes', await card.getByText('Episodes per season').count() === 0);
+    await button(header(page), 'Import from existing download').click();
+    await button(modal(page), 'Next').click();
+    await modal(page).getByLabel('Filter by name').fill('orchard');
+    await modal(page).locator('button.hopparrChoice').click();
+    await modal(page).locator('.hopparrEpisodeFile').first().waitFor();
+    const values = await modal(page).locator('.hopparrEpisodeFile input').evaluateAll(inputs => inputs.map(input => input.value).join('|'));
+    check('the second season of the names goes on after the first', values === '||1|2|3|4||5', values);
+    await button(modal(page), 'Cancel').click();
+    await closed(page);
+
+    await openMedia(page, 'Series', 'Copper Valley');
+    await page.waitForTimeout(1000);
+    check('nothing to choose without another order', await card.count() === 0);
+    noErrors(page);
+
+    const phone = await login('admin', 'hu-HU', PHONE);
+    await openSite(phone);
+    await openTab(phone, 'Sorozatok');
+    await find(phone, 'Common Ground', 'Cím vagy IMDb-azonosító', 'Keresés');
+    await found(phone, 'Common Ground').first().tap();
+    const small = formOf(phone, 'Részek sorrendje az nCore-on');
+    await small.waitFor();
+    await small.scrollIntoViewIfNeeded();
+    await appears('hu: in full below the choice', small.getByText('Részek száma évadonként: 4, 4, 4, 4, 4, 4', { exact: true }));
+    await fitsPhone(phone, 'order', 'series-order-phone-hu');
+    noErrors(phone);
+}
+
 /** Removing episodes, seasons and whole series. */
 async function seriesDeletion() {
     const page = await login('admin', 'en-US', DESKTOP);
@@ -727,5 +791,5 @@ async function seriesThemes() {
 }
 
 export const seriesScenarios = {
-    seriesRequests, seriesRequestsLong, seriesSearch, seriesDownload, seriesImport, librarySeries, seriesDeletion, seriesSettings, seriesPanelPhone, seriesThemes,
+    seriesRequests, seriesRequestsLong, seriesSearch, seriesDownload, seriesImport, librarySeries, seriesOrder, seriesDeletion, seriesSettings, seriesPanelPhone, seriesThemes,
 };

@@ -470,10 +470,22 @@ expect 'nothing is left behind' "$(admin POST media/series/deletion "$(jq -c --a
 expect 'the folder is gone' "$(on_disk 'ls /media/series | grep -c "Quiet Marsh" || true')" 0
 wait_for 'Jellyfin noticed' 60 is_listed 'Quiet Marsh' ''
 
+say '== s. a season that the site has as two'
+expect 'TVDB has one season' "$(admin GET 'series/109/episode-order' | jq -c '[.choice, .automatic, (.orders | map([.type, .episodes]))]')" \
+  '[null,"alternate",[["default",[4]],["alternate",[2,2]]]]'
+request "$anna" 109 '[1]' > /dev/null
+ready 109 1
+wait_for 'Jellyfin has all of it as one season' 60 is_listed 'Split Creek' '1x01 1x02 1x03 1x04'
+plays 'Split Creek' 1 2 "Split.Creek.S01.$tags/Split.Creek.S01E02.$tags.mkv"
+plays 'Split Creek' 1 3 "Split.Creek.S02.$tags/Split.Creek.S02E01.$tags.mkv"
+plays 'Split Creek' 1 4 "Split.Creek.S02.$tags/Split.Creek.S02E02.$tags.mkv"
+expect 'a scan runs' "$(scan)" '["Finished",0]'
+expect 'and finds nothing wrong with it' "$(found 'Split Creek')" '[]'
+
 say '== Discord got'
 sleep 7
 discord
 expect 'only these four messages' "$(discord | wc -l)" 4
 say '== Jellyfin has'
-for title in 'First Light' 'Copper Lane' 'Amber Field' 'Old River' 'Green Tower' 'Quiet Marsh'; do echo "$title: $(listed "$title")"; done
+for title in 'First Light' 'Copper Lane' 'Amber Field' 'Old River' 'Green Tower' 'Quiet Marsh' 'Split Creek'; do echo "$title: $(listed "$title")"; done
 say 'All passed'

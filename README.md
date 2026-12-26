@@ -87,6 +87,10 @@ Users request seasons. Hopparr prefers season packs, also those with several sea
 - **A new season** is not downloaded until somebody requests it, in the search or with "Request more" at the seasons on the page of the show.
 - **Not automatic:** specials, daily shows, and anime with absolute episode numbers.
 
+**When nCore numbers the seasons differently:** Hopparr, Jellyfin and your users always see the seasons as TVDB has them by default. nCore often has the parts of a streaming service as seasons instead: what is one season of 18 episodes on TVDB can be S01 with 10 and S02 with 8 there. TVDB knows such orders, too. When nCore has a season that TVDB's default order lacks, Hopparr takes the order that fits and translates the names, so S02E03 becomes episode 13, and both packs are downloaded for the one season. It waits until two torrents name such a season, and for up to 30 days when it could be a new season that TVDB does not have yet.
+
+If Hopparr gets it wrong or cannot tell, set "Episode order on nCore" at the end of the series' page. It is there when TVDB has several orders for the series. The change counts for new searches and downloads. If something is in the library under a wrong number, download its release again with a manual search. Some series were cut into other episodes for a streaming service. Those have no number in TVDB's default order, so only you can assign them, with "Import from existing download".
+
 When a season is added to a pack that is complete already, qBittorrent 5.2 sometimes needs up to half an hour to find its seeds again. If that bothers you, turn on Settings > qBittorrent > "Reconnect to seeds faster". Hopparr then adds an unreachable local address as a peer, which makes qBittorrent reconnect.
 
 ## Watching while it downloads

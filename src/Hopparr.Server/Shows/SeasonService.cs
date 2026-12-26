@@ -5,6 +5,7 @@ using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
 using Hopparr.Server.Releases;
 using Hopparr.Server.Requests;
+using Hopparr.Server.Sites;
 using Hopparr.Server.Storage;
 
 namespace Hopparr.Server.Shows;
@@ -23,6 +24,7 @@ public sealed class SeasonService(
     SeasonStore store,
     SettingsStore settings,
     SeriesReleaseSearch search,
+    EpisodeOrders orders,
     SeriesLibrary library,
     QBittorrentClient qBittorrent,
     SeasonWorkflow workflow,
@@ -130,7 +132,7 @@ public sealed class SeasonService(
         var episodes = library.GetEpisodesAsync(details.Series, ct);
         var now = Now;
         var need = new SeasonNeed(season, new HashSet<int>(), details.IsOver(season, now), details.EpisodeCounts(now));
-        var candidates = await search.FindAllAsync(details.Series, need, text, ct);
+        var candidates = await search.FindAllAsync(details, need, text, ct);
 
         var files = (await episodes)
             .Where(e => e.Season == season)
@@ -149,11 +151,47 @@ public sealed class SeasonService(
     }
 
     /// <summary>Downloads what a release that the admin picked has of the season, whether or not the profile accepts it.</summary>
-    public Task<SeasonRequest> DownloadAsync(int tvdbId, DownloadSeriesRelease release, Caller admin, CancellationToken ct)
+    public async Task<SeasonRequest> DownloadAsync(int tvdbId, DownloadSeriesRelease release, Caller admin, CancellationToken ct)
     {
         // A name that tells nothing can stand for many episodes.
         var isPack = SeriesReleaseName.Parse(release.Name).Coverage is not { IsPack: false };
-        return AssignAsync(tvdbId, release.Season, new SeasonRelease(release.TorrentId, release.Name, isPack, []) { IsChosen = true }, admin, ct);
+        var order = await OrderOfAsync(await GetDetailsAsync(tvdbId, ct), ct);
+        return await AssignAsync(tvdbId, release.Season, new SeasonRelease(release.TorrentId, release.Name, isPack, []) { IsChosen = true, Order = order }, admin, ct);
+    }
+
+    /// <summary>The order in which the site numbers the episodes, as far as that is known: nothing here has to wait until the site answers.</summary>
+    private async Task<EpisodeOrder?> OrderOfAsync(SeriesDetails details, CancellationToken ct)
+    {
+        await TryLookOnceAsync(details, ct);
+        return await orders.GetAsync(details, ct);
+    }
+
+    private async Task TryLookOnceAsync(SeriesDetails details, CancellationToken ct)
+    {
+        try
+        {
+            await search.LookOnceAsync(details, ct);
+        }
+        catch (Exception e) when (e is SiteLoginRequiredException or SiteLayoutException || ServiceFailure.Is(e, ct))
+        {
+            // The next search looks again.
+        }
+    }
+
+    /// <summary>See <see cref="EpisodeOrderSetting"/>.</summary>
+    public async Task<EpisodeOrderSetting> GetEpisodeOrderAsync(int tvdbId, CancellationToken ct)
+    {
+        var details = await GetDetailsAsync(tvdbId, ct);
+        if ((await tvdb.GetOrdersAsync(details, ct)).Count > 0) await TryLookOnceAsync(details, ct);
+        return await orders.ShowAsync(details, ct);
+    }
+
+    /// <summary>For everything that is searched or picked from now on. What has been downloaded or is on its way stays as it is.</summary>
+    public async Task<EpisodeOrderSetting> ChooseEpisodeOrderAsync(int tvdbId, string? type, CancellationToken ct)
+    {
+        await orders.ChooseAsync(await GetDetailsAsync(tvdbId, ct), type, ct);
+        await workflow.SearchAgainAsync(tvdbId, ct);
+        return await GetEpisodeOrderAsync(tvdbId, ct);
     }
 
     /// <inheritdoc cref="SeasonWorkflow.DownloadMissingAsync"/>
@@ -162,10 +200,12 @@ public sealed class SeasonService(
         await workflow.DownloadMissingAsync(NewRequest(await GetDetailsAsync(tvdbId, ct), season, admin), only, ct);
 
     /// <summary>The videos of any torrent in qBittorrent with what their names tell.</summary>
-    public async Task<IReadOnlyList<DownloadedEpisode>> GetVideosAsync(string hash, CancellationToken ct)
+    /// <param name="tvdbId">The series that they are meant for; null when that is not known.</param>
+    public async Task<IReadOnlyList<DownloadedEpisode>> GetVideosAsync(string hash, int? tvdbId, CancellationToken ct)
     {
         var torrent = await GetTorrentAsync(hash, ct);
-        return EpisodeContent.ListVideos(await QBittorrent.GetFilesAsync(torrent, ct), torrent.Name);
+        var order = tvdbId is null ? null : await OrderOfAsync(await GetDetailsAsync(tvdbId.Value, ct), ct);
+        return EpisodeContent.ListVideos(await QBittorrent.GetFilesAsync(torrent, ct), torrent.Name, order);
     }
 
     /// <summary>Brings files of a torrent into the library as these episodes, each once it is complete.</summary>

@@ -26,6 +26,8 @@ public sealed class SeriesEndpointTests : SeasonScenario
     [InlineData("GET", "series/42/releases?season=1")]
     [InlineData("POST", "series/42/download?lang=hu", """{"season":1,"torrentId":"1","name":"x"}""")]
     [InlineData("GET", "downloads/abc/episodes")]
+    [InlineData("GET", "series/42/episode-order")]
+    [InlineData("PUT", "series/42/episode-order", """{"type":null}""")]
     [InlineData("POST", "series/42/import?lang=hu", """{"hash":"abc","season":1,"files":[{"path":"x","episode":1}]}""")]
     [InlineData("GET", "library/series")]
     [InlineData("GET", $"library/series/{SomeId}")]
@@ -226,6 +228,23 @@ public sealed class SeriesEndpointTests : SeasonScenario
         Assert.False(HasTorrent("e2"));
         await ErrorAsync(HttpStatusCode.NotFound, ErrorCode.SeriesNotFound, await admin.GetAsync($"/api/admin/library/series/{SomeId}"));
         await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await admin.GetAsync("/api/admin/library/series?start=-1"));
+    }
+
+    [Fact]
+    public async Task An_admin_sets_the_order_of_a_series()
+    {
+        Series.WithOrder("alternate", "Parts", 2, 2, 2, 3);
+        AddPack("four", 4, 4, episodes: 3);
+        using var admin = await ClientAsync(Admin);
+        var path = $"/api/admin/series/{Id}/episode-order";
+
+        Assert.Equal("""{"choice":null,"automatic":"default","orders":[{"type":"default","name":null,"episodes":[3,3,3]},{"type":"alternate","name":"Parts","episodes":[2,2,2,3]}]}""", await admin.GetStringAsync(path));
+        Assert.Equal("alternate", (await ReadAsync<EpisodeOrderSetting>(await admin.PutAsJsonAsync(path, new ChooseEpisodeOrder("alternate")))).Choice);
+        var releases = (await admin.GetFromJsonAsync<SeriesReleaseView[]>($"/api/admin/series/{Id}/releases?season=3"))!;
+        Assert.Equal((3, 3, "1,2,3"), (releases[0].FirstSeason, releases[0].LastSeason, string.Join(',', releases[0].Episodes)));
+        Assert.Null((await ReadAsync<EpisodeOrderSetting>(await admin.PutAsJsonAsync(path, new ChooseEpisodeOrder(null)))).Choice);
+        await ErrorAsync(HttpStatusCode.BadRequest, ErrorCode.InvalidInput, await admin.PutAsJsonAsync(path, new ChooseEpisodeOrder("dvd")));
+        await ErrorAsync(HttpStatusCode.NotFound, ErrorCode.SeriesNotFound, await admin.GetAsync("/api/admin/series/7/episode-order"));
     }
 
     [Fact]

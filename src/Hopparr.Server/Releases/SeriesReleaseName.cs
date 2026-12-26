@@ -9,9 +9,13 @@ namespace Hopparr.Server.Releases;
 /// <param name="Episodes">In order; empty for whole seasons.</param>
 public sealed record ReleaseCoverage(int? FirstSeason, int? LastSeason, IReadOnlyList<int> Episodes)
 {
-    public bool IsPack => Episodes.Count == 0;
+    /// <summary>Named after whole seasons. When the site numbers them in another order, they can be only a part of ours.</summary>
+    public bool IsPack { get; init; } = Episodes.Count == 0;
 
     public bool Includes(int season) => FirstSeason is null || (FirstSeason <= season && season <= LastSeason);
+
+    /// <param name="episode">Of a season that it includes.</param>
+    public bool Has(int episode) => Episodes.Count == 0 || Episodes.Contains(episode);
 }
 
 /// <summary>What the name of a series torrent says. The part that tells the season separates the title from the tags.</summary>

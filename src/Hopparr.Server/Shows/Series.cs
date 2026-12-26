@@ -24,6 +24,9 @@ public sealed record Series(
 /// <param name="IsFinale">The last episode of its season, according to TVDB.</param>
 public sealed record Episode(int Season, int Number, string? Title, DateTimeOffset? AirsAt, int? RuntimeMinutes, bool IsFinale)
 {
+    /// <summary>TVDB's, which is the same in each of its orders.</summary>
+    public int Id { get; init; }
+
     public bool HasAired(DateTimeOffset now) => AirsAt <= now;
 }
 
@@ -34,6 +37,9 @@ public sealed record SeriesDetails(
 {
     /// <summary>In English, which is all that TVDB has.</summary>
     public IReadOnlyList<string> Genres { get; init; } = [];
+
+    /// <summary>The types of TVDB's other orders with their names, as in <see cref="EpisodeOrder"/>. Some of them have no episodes.</summary>
+    public IReadOnlyList<(string Type, string? Name)> OtherOrders { get; init; } = [];
 
     public SeriesHit ShowIn(Movies.Language language) => new(
         Series.TvdbId,

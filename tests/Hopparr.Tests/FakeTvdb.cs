@@ -53,12 +53,12 @@ public sealed class FakeTvdb
                 return Data(all.Any(s => s.ImdbId == id) ? all.Where(s => s.ImdbId == id).Select(s => new { series = new { id = s.Id } }) : null);
             case ["series/", var id, "extended"] when Find(id) is { } series:
                 return Data(series.ExtendedJson);
-            case ["series/", var id, "episodes/", "default"] when Find(id) is { } series:
+            case ["series/", var id, "episodes/", var type] when Find(id)?.EpisodesIn(type) is { } episodes:
                 var page = int.Parse(query["page"]!);
                 return Json(new
                 {
-                    data = new { episodes = series.Episodes.Skip(page * PageSize).Take(PageSize) },
-                    links = new { next = series.Episodes.Count > (page + 1) * PageSize ? $"page={page + 1}" : null },
+                    data = new { episodes = episodes.Skip(page * PageSize).Take(PageSize) },
+                    links = new { next = episodes.Count > (page + 1) * PageSize ? $"page={page + 1}" : null },
                 });
             default:
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -87,15 +87,29 @@ public sealed record FakeSeries(int Id, string Name, string? ImdbId)
     public string? FirstAired { get; init; } = "2021-08-31";
     public string? AirsTime { get; init; } = "21:00";
     public string? Network { get; init; } = "Network";
-    public List<object> Episodes { get; } = [];
+    public List<FakeEpisode> Episodes { get; } = [];
+
+    /// <summary>The other orders by their type, with TVDB's own name for each.</summary>
+    public Dictionary<string, (string? Name, List<FakeEpisode> Episodes)> Orders { get; } = [];
 
     /// <param name="aired">Null when it is not announced.</param>
     /// <param name="finale">"season", "midseason" or "series".</param>
     public FakeSeries With(int season, int number, string? aired, string? finale = null)
     {
-        Episodes.Add(new { seasonNumber = season, number, name = $"Episode {number}", aired, runtime = 40, finaleType = finale });
+        Episodes.Add(new FakeEpisode(1000 + Episodes.Count, season, number, $"Episode {number}", aired, 40, finale));
         return this;
     }
+
+    /// <summary>Adds an order that has the same episodes one after the other, in seasons of these sizes.</summary>
+    public FakeSeries WithOrder(string type, string? name, params int[] sizes)
+    {
+        var numbers = sizes.SelectMany((size, i) => Enumerable.Range(1, size).Select(number => (Season: i + 1, Number: number)));
+        Orders[type] = (name, Episodes.Where(e => e.seasonNumber > 0).Zip(numbers, (e, n) => e with { seasonNumber = n.Season, number = n.Number }).ToList());
+        return this;
+    }
+
+    /// <returns>Null when TVDB does not have such an order.</returns>
+    public List<FakeEpisode>? EpisodesIn(string type) => type == "default" ? Episodes : Orders.TryGetValue(type, out var order) ? order.Episodes : null;
 
     private object[] RemoteIds => ImdbId is null
         ? [new { id = "1", sourceName = "TheMovieDB.com" }]
@@ -112,6 +126,9 @@ public sealed record FakeSeries(int Id, string Name, string? ImdbId)
         id = Id, name = Name, image = "https://artworks.thetvdb.com/poster.jpg", firstAired = FirstAired, airsTime = AirsTime,
         originalCountry = Country, originalLanguage = Language, status = new { name = Status }, remoteIds = RemoteIds,
         genres = Genres.Select(name => new { name }),
+        defaultSeasonType = 1,
+        seasonTypes = Orders.Select((o, i) => new { id = i + 2, type = o.Key, name = "Some Order", alternateName = o.Value.Name })
+            .Prepend(new { id = 1, type = "official", name = "Aired Order", alternateName = (string?)null }),
         translations = new
         {
             nameTranslations = Titles.Select(t => new { language = t.Key, name = $"{t.Value} 2", isAlias = true })
@@ -120,3 +137,7 @@ public sealed record FakeSeries(int Id, string Name, string? ImdbId)
         },
     };
 }
+
+/// <summary>An episode as TVDB writes it.</summary>
+/// <param name="id">The same in every order.</param>
+public sealed record FakeEpisode(int id, int seasonNumber, int number, string name, string? aired, int? runtime, string? finaleType);

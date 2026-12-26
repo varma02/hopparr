@@ -4,6 +4,7 @@ import { duration } from '../duration';
 import { titleOf } from '../titles';
 import { changes, explain, get, type MediaKey, type MediaKind, type MediaPage } from './api';
 import { openDeletion } from './deletion';
+import { episodeOrder } from './episodeOrder';
 import { actionButton, field, isFresh, latestContent } from './forms';
 import { chooseEpisodes } from './importEpisodes';
 import { chooseFile } from './importFile';
@@ -136,6 +137,7 @@ export function mediaPage(kind: MediaKind, go: (view: View) => void, toGrid: (re
                     if (await openDeletion(`${title} · ${name}`, kind, { media, paths: chosen.map(({ path }) => path), hasLinks: chosen.some(hasLink) })) await refresh(media);
                 },
             })],
+            ...kind === 'series' && info.id !== null ? [episodeOrder(info.id)] : [],
         ];
     };
 

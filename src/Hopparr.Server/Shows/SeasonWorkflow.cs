@@ -19,6 +19,7 @@ public sealed class SeasonWorkflow(
     TvdbClient tvdb,
     SeriesLibrary library,
     SeriesReleaseSearch search,
+    EpisodeOrders orders,
     SeasonDownloads downloads,
     SeasonTorrents torrents,
     AlertText alertText,
@@ -86,6 +87,17 @@ public sealed class SeasonWorkflow(
         }
     }
 
+    /// <summary>
+    /// Has the requests of a series search again now, because an admin has changed what the names on the site mean. What seemed to lack
+    /// episodes may have others.
+    /// </summary>
+    public async Task SearchAgainAsync(int tvdbId, CancellationToken ct)
+    {
+        using var gate = await gates.EnterAsync(tvdbId, ct);
+        foreach (var request in store.GetBySeries(tvdbId).Where(r => r.NextSearchAt is not null))
+            store.TrySave(request with { RejectedTorrents = [], SearchedAt = null, NextSearchAt = clock.GetUtcNow() });
+    }
+
     /// <summary>Ends what is downloading for a request, and the wait for its next episodes. What is in the library stays.</summary>
     /// <param name="deleteFiles">See <see cref="StopDownload"/>.</param>
     public async Task StopAsync(SeasonRequest request, bool deleteFiles, CancellationToken ct)
@@ -142,7 +154,7 @@ public sealed class SeasonWorkflow(
         var (details, episodes) = await LoadAsync(request, ct);
         var progress = Look();
         var found = request.IsActive && progress.Wanted.Count > 0 ? await FindMissingAsync(request, details, progress, progress.Wanted.Select(e => e.Number).ToHashSet(), ct)
-            : progress.Replaceable.Count > 0 ? await FindPackAsync(request, details, progress, ct)
+            : progress.Replaceable.Count > 0 ? await FindPacksAsync(request, details, progress, ct)
             : [];
 
         request = found.Aggregate(request, (r, download) => r.With(download)) with { SearchedAt = clock.GetUtcNow() };
@@ -162,16 +174,34 @@ public sealed class SeasonWorkflow(
     private async Task<IReadOnlyList<SeasonTorrent>> FindMissingAsync(
         SeasonRequest request, SeriesDetails details, SeasonProgress progress, IReadOnlySet<int> wanted, CancellationToken ct, bool prefersEpisodes = false)
     {
-        if (await torrents.FindOwnAsync(request, wanted, worstTier: null, ct) is { } own) return [own];
+        if (await torrents.FindOwnAsync(request, wanted, worstTier: null, await OrderOfAsync(details, ct), ct) is { } own) return [own];
+        return Share(await search.FindBestAsync(details, NeedOf(request, details, progress, wanted, worstTier: null), prefersEpisodes, ct), wanted, progress);
+    }
 
-        var need = NeedOf(request, details, progress, wanted, worstTier: null);
-        // Packs are only looked for when a season is over.
-        var pick = await search.FindBestAsync(request.Series, prefersEpisodes ? need with { IsOver = false } : need, ct);
-        var pack = pick.Pack;
-        if (prefersEpisodes && !wanted.IsSubsetOf(pick.Episodes.SelectMany(e => e.Coverage.Episodes)))
-            pack = await search.FindPackAsync(request.Series, need, ct);
-        if (pack is not null) return [Use(pack, wanted.Concat(ReplaceableBy(pack, progress)))];
-        return pick.Episodes.Select(e => Use(e, e.Coverage.Episodes.Intersect(wanted))).ToList();
+    private async Task<EpisodeOrder?> OrderOfAsync(SeriesDetails details, CancellationToken ct)
+    {
+        await search.LookOnceAsync(details, ct);
+        return await orders.GetAsync(details, ct);
+    }
+
+    /// <summary>Gives each episode to the first release that has it: the wanted ones, and those that a pack should replace.</summary>
+    private static IReadOnlyList<SeasonTorrent> Share(IReadOnlyList<PickedRelease> releases, IReadOnlySet<int> wanted, SeasonProgress progress)
+    {
+        var given = new HashSet<int>();
+        var downloads = new List<SeasonTorrent>();
+        foreach (var release in releases)
+        {
+            var episodes = wanted.Concat(release.Coverage.IsPack ? ReplaceableBy(release, progress) : [])
+                .Where(e => release.Coverage.Has(e) && given.Add(e))
+                .Order()
+                .ToList();
+            if (episodes.Count == 0) continue;
+            downloads.Add(new SeasonRelease(release.TorrentId, release.Name, release.Coverage.IsPack, episodes)
+            {
+                LanguageTier = release.LanguageTier, Order = release.Order,
+            });
+        }
+        return downloads;
     }
 
     /// <summary>
@@ -200,23 +230,20 @@ public sealed class SeasonWorkflow(
         return (request, wanted.IsSubsetOf(found.SelectMany(d => d.Episodes)));
     }
 
-    private async Task<IReadOnlyList<SeasonTorrent>> FindPackAsync(
+    private async Task<IReadOnlyList<SeasonTorrent>> FindPacksAsync(
         SeasonRequest request, SeriesDetails details, SeasonProgress progress, CancellationToken ct)
     {
         var worstTier = progress.Replaceable.Max(r => r.LanguageTier);
-        if (await torrents.FindOwnAsync(request, progress.Replaceable.Select(r => r.Episode).ToHashSet(), worstTier, ct) is { } own)
+        var episodes = progress.Replaceable.Select(r => r.Episode).ToHashSet();
+        if (await torrents.FindOwnAsync(request, episodes, worstTier, await OrderOfAsync(details, ct), ct) is { } own)
             return [own with { Episodes = progress.Replaceable.Where(r => r.LanguageTier >= own.LanguageTier).Select(r => r.Episode).ToList() }];
 
-        var pack = await search.FindPackAsync(request.Series, NeedOf(request, details, progress, new HashSet<int>(), worstTier), ct);
-        return pack is null ? [] : [Use(pack, ReplaceableBy(pack, progress))];
+        return Share(await search.FindPacksAsync(details, NeedOf(request, details, progress, episodes, worstTier), ct), new HashSet<int>(), progress);
     }
 
     /// <summary>No episode gets a worse language than it has.</summary>
     private static IEnumerable<int> ReplaceableBy(PickedRelease pack, SeasonProgress progress) =>
         progress.Replaceable.Where(r => r.LanguageTier >= pack.LanguageTier).Select(r => r.Episode);
-
-    private static SeasonRelease Use(PickedRelease release, IEnumerable<int> episodes) =>
-        new(release.TorrentId, release.Name, release.Coverage.IsPack, episodes.Distinct().Order().ToList()) { LanguageTier = release.LanguageTier };
 
     private SeasonNeed NeedOf(SeasonRequest request, SeriesDetails details, SeasonProgress progress, IReadOnlySet<int> missing, int? worstTier) => new(
         request.Season, missing, progress.IsOver, details.EpisodeCounts(clock.GetUtcNow()), worstTier, request.RejectedTorrents);

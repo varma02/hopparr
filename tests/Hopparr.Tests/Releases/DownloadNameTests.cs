@@ -1,4 +1,5 @@
 using Hopparr.Server.Releases;
+using Hopparr.Server.Shows;
 using Xunit;
 
 namespace Hopparr.Tests.Releases;
@@ -55,6 +56,20 @@ public sealed class DownloadNameTests
     [InlineData("The.Show.1978.S02E01.720p.WEB-DL-A.mkv", "The Show", 2)] // An older one with the same name.
     public void Notices_another_series_or_season(string file, string title, int season) =>
         Assert.True(new DownloadName($"/downloads/{file}", "/downloads").IsOtherSeason(["Másik cím", title], 2021, season));
+
+    [Theory]
+    [InlineData("the.show.s02e02.mkv", 1, false)] // In TVDB's default order it is the first season's.
+    [InlineData("the.show.s02e02.mkv", 2, true)]
+    [InlineData("the.show.s02e03.mkv", 2, false)]
+    [InlineData("The.Show.S02.720p.WEB-DL-A/episode.mkv", 1, false)]
+    [InlineData("The.Show.S02E09.mkv", 1, false)] // An admin may know where it belongs.
+    [InlineData("The.Show.S03E01.mkv", 1, false)] // The default order does not have that one.
+    [InlineData("The.Show.S04E01.mkv", 1, true)]
+    public void Reads_the_season_in_the_order_of_the_site(string file, int season, bool isOther)
+    {
+        var order = new EpisodeOrder("dvd", null, [new(1, 1, 1, 1), new(2, 1, 1, 2), new(2, 2, 1, 3), new(2, 3, 2, 1), new(3, 1, null, null)]);
+        Assert.Equal(isOther, new DownloadName($"/downloads/{file}", "/downloads").IsOtherSeason(["The Show"], 2021, season, order));
+    }
 
     [Theory]
     [InlineData("/downloads/radarr/Iron.Meadow.2020.720p.BluRay-A/im.mkv", "Iron.Meadow.2020.720p.BluRay-A", ReleaseSource.BluRay)]

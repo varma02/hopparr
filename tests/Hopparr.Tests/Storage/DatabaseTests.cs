@@ -82,6 +82,7 @@ public sealed class DatabaseTests : IDisposable
                 INSERT INTO user_limits VALUES ($user, 'Custom', 2, 7);
                 ALTER TABLE requests DROP COLUMN replaces;
                 ALTER TABLE reports DROP COLUMN fix;
+                DROP TABLE episode_orders;
                 PRAGMA user_version = 6;
                 """,
                 ("$user", user.UserId));
@@ -261,6 +262,7 @@ public sealed class DatabaseTests : IDisposable
                     ("files of g", "G", false, "g", new EpisodeFileChoice("b.mkv", 2), true, DownloadStage.Queued),
                 ],
                 request.Downloads.OfType<SeasonFiles>().Select(d => (d.Key, d.Name, d.IsPack, d.Hash, d.Files.Single(), d.IsChosen, d.Stage)));
+            Assert.All(request.Downloads.OfType<SeasonRelease>(), d => Assert.Null(d.Order));
             Assert.Equal(["A", "B", "C", "D", "E", "F", "G"], request.Downloads.Select(d => d.Name));
             Assert.Equal(["1,2", "1,2", "1", "", "", "1", "2"], request.Downloads.Select(d => string.Join(',', d.Episodes)));
             Assert.Equal(["", "1", "1", "", "", "1", ""], request.Downloads.Select(d => string.Join(',', d.Delivered)));
@@ -311,7 +313,9 @@ public sealed class DatabaseTests : IDisposable
                 VALUES ($movie, 0, 100, '{"TmdbId":100,"ImdbId":"tt0000100","HungarianTitle":"Vasrét","EnglishTitle":"Iron Meadow","OriginalTitle":"Eredeti cím","OriginalLanguage":"en","Year":2020,"Runtime":100,"PosterUrl":null}', 1000, 'Ready', 0);
             INSERT INTO season_requests VALUES ($season, 0, 42, 1,
                 '{"TvdbId":42,"ImdbId":null,"HungarianTitle":"A sorozat","EnglishTitle":"The Show","OriginalTitle":"The Show","OriginalLanguage":"en","Year":null,"PosterUrl":null}',
-                1000, 'Airing', 2000, NULL, NULL, 0, '[]', '[]', '[]', NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+                1000, 'Airing', 2000, NULL, NULL, 0,
+                '[{"Source":"Site","TorrentId":"t","LanguageTier":0,"Name":"The.Show.S01","IsPack":true,"Episodes":[1],"Hash":"h","IsChosen":false,"Stage":"Started","Links":[]}]',
+                '[]', '[]', NULL, NULL, NULL, NULL, NULL, NULL, NULL);
             INSERT INTO reports VALUES ($report, '{"ItemId":"00000000-0000-0000-0000-000000000001","Kind":"Movie","Title":"Vasrét","Year":2020,"Season":null,
                 "Episode":null,"EpisodeTitle":null,"PosterItemId":"00000000-0000-0000-0000-000000000001","TmdbId":100,"ImdbId":null}',
                 'Quality', NULL, NULL, NULL, 1000, 'Open', '{"Numbers":[],"Files":["Iron.Meadow"],"Rejections":["BlockedWord"]}')
@@ -324,6 +328,8 @@ public sealed class DatabaseTests : IDisposable
         var seasons = new SeasonStore(database, alertText: null!);
         var request = seasons.Find(season)!;
         Assert.Equal((RequestStatus.Airing, false), (request.Status, request.IsOneTime));
+        // Its files are numbered in the default order.
+        Assert.Equal(("t", null, "t"), (Assert.IsType<SeasonRelease>(request.Downloads.Single()).TorrentId, ((SeasonRelease)request.Downloads[0]).Order, request.Downloads[0].Key));
         Assert.True(seasons.TrySave(request with { IsOneTime = true }));
         Assert.True(seasons.Find(season)!.IsOneTime);
         var reports = new ReportStore(database, alertText: null!);
