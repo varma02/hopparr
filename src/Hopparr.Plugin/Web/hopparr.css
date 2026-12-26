@@ -46,13 +46,6 @@
 .hopparrNotice { max-width: 40em; margin: 1em 0; }
 .hopparrNotice > .itemProgressBar { margin: 0.5em 0; }
 
-/* As high as Jellyfin's own cards: what there is to say of a request takes the place of the year. */
-.hopparrReserved { visibility: hidden; }
-.hopparrTrending .hopparrStatus { white-space: nowrap; }
-.hopparrTrending .hopparrLoading { flex-direction: row; justify-content: center; }
-.hopparrTrending .hopparrSpinner { width: 1em; height: 1em; }
-.hopparrTrending .hopparrStatus:empty, .hopparrTrending .cardText:has(+ .hopparrStatus:not(:empty)) { display: none; }
-
 /* On phones: at the end of the line of the title, and as large as other buttons, not as the title. */
 .sectionTitle:has(> .hopparrRequestMore) { display: flex; align-items: center; justify-content: space-between; }
 .sectionTitle > .hopparrRequestMore { margin: 0; font-size: 0.65em; }

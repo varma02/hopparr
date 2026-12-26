@@ -3,7 +3,6 @@
 //   podman run --rm --pod hopparr-plugin-test --security-opt label=disable -v "$PWD/dev/.run/node:/n" -v "$PWD/dev:/d" \
 //     mcr.microsoft.com/playwright:v1.66.1-noble node /d/browser-check.mjs desktopEnglish
 import { api, appears, BASE, check, DESKTOP, finish, login, noErrors, PHONE, recordToasts, shot } from './browser.mjs';
-import { trending, trendingPhone } from './browser-trending.mjs';
 
 const card = (page, title) => page.locator('.hopparrCard', { has: page.getByText(title, { exact: true }) });
 /** A line of "My requests". */
@@ -1057,17 +1056,19 @@ async function quota() {
     const { title } = JSON.parse((await api(page, 'Hopparr/Search?q=e&lang=en')).body).find(movie => !movie.request);
     await search(page, title);
     await openDialog(page, title);
-    await appears('in the dialog of a movie', reminder.getByText(/^\d of \d movies left this week/));
+    await appears('in the dialog of a movie', reminder.getByText(/^Requests left: \d$/));
+    const [button, note] = [await boxOf(dialog(page).getByRole('button', { name: 'Request', exact: true })), await boxOf(reminder)];
+    check('beside the button', note.left >= button.right && note.top < button.bottom && note.bottom > button.top, JSON.stringify([button, note]));
     await shot(page, 'desktop-quota-dialog-en');
     await closeDialog(page);
     await openShow(page, 'riverside', 'Riverside Stories');
-    await appears('and of a show', reminder.getByText(/^\d of 3 seasons left in 14 days/));
+    await appears('and of a show', reminder.getByText(/^Requests left: \d$/));
     await shot(page, 'desktop-quota-seasons-en');
     await closeDialog(page);
     await setLimits(page, { count: 0, days: 7 }, { count: 0, days: 14 });
     await page.reload();
     await openShow(page, 'riverside', 'Riverside Stories');
-    await appears('with nothing left it says what happens then', reminder.getByText('0 of 0 seasons left in 14 days · an admin has to approve more'));
+    await appears('with nothing left', reminder.getByText('Requests left: 0', { exact: true }));
     await closeDialog(page);
 
     // The search shows no more than 16 of a kind.
@@ -1092,12 +1093,12 @@ async function quotaPhone() {
     check('fits the screen', await page.evaluate(() => document.documentElement.scrollWidth) <= 390);
     await shot(page, 'phone-quota-hu');
     await openShow(page, 'folyóparti', 'Folyóparti történetek');
-    await appears('hu: next to the button', dialog(page).locator('.hopparrQuotaReminder').getByText('A 30 napra járó 0 évadból még 0 maradt · a továbbiakat az admin hagyja jóvá'));
+    await appears('hu: next to the button', dialog(page).locator('.hopparrQuotaReminder').getByText('Hátralévő kérések: 0', { exact: true }));
     await shot(page, 'phone-quota-dialog-hu');
     await closeDialog(page);
     noErrors(page);
 }
 
-const scenarios = { trending, trendingPhone, quota, quotaPhone, series, seriesAiring, seriesOthers, seriesPhone, requestingMore, requestingMorePhone, reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
+const scenarios = { quota, quotaPhone, series, seriesAiring, seriesOthers, seriesPhone, requestingMore, requestingMorePhone, reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
 await scenarios[process.argv[2]]();
 await finish();

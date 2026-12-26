@@ -27,8 +27,7 @@ export function quotaReminder(kind: Kind, isNeeded: () => boolean) {
     const reminder = element('div', 'hopparrQuotaReminder secondary');
     keepUpdated(reminder, () => {
         const quota = quotas?.[kind];
-        reminder.textContent = quota?.limit && isNeeded()
-            ? [describe(kind, quota.limit, quota.left), quota.left === 0 ? text('needsApproval') : ''].filter(Boolean).join(' ') : '';
+        reminder.textContent = quota?.limit && isNeeded() ? fill(text('requestsLeft'), { left: `${quota.left}` }) : '';
     });
     return reminder;
 }

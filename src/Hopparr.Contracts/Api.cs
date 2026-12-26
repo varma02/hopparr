@@ -29,13 +29,6 @@ public sealed record MovieResult(
     string? PosterUrl,
     RequestView? Request);
 
-/// <summary>
-/// GET /api/movies/trending?lang=hu returns a list of these: what TMDB counts as trending this week, of the movies that are in the
-/// library or can be requested. GET /api/series/trending?lang=hu returns a list of <see cref="SeriesResult"/> in the same way, also of
-/// series that are complete.
-/// </summary>
-public sealed record TrendingMovie(MovieResult Movie, bool IsInLibrary);
-
 /// <summary>POST /api/requests?lang=hu. If the movie already has an active request, the caller joins that one. Answers with a <see cref="RequestView"/>, within about 5 seconds, with whatever status was reached by then.</summary>
 public sealed record CreateRequest(int TmdbId);
 

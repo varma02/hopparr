@@ -53,11 +53,6 @@ export interface MovieResult {
     refusal?: RefusalReason;
 }
 
-export interface TrendingMovie {
-    movie: MovieResult;
-    isInLibrary: boolean;
-}
-
 export interface SeasonRequestView extends AnyRequestView {
     tvdbId: number;
     year: number | null;
@@ -155,11 +150,6 @@ export interface RequestQuotas {
 export const searchMovies = (q: string) => get<MovieResult[]>('Search', { q });
 
 export const searchSeries = (q: string) => get<SeriesResult[]>('Series', { q });
-
-/** This week's, like the series. An older container does not know it. */
-export const getTrendingMovies = () => get<TrendingMovie[]>('Movies/Trending');
-
-export const getTrendingSeries = () => get<SeriesResult[]>('Series/Trending');
 
 export const getMovie = (tmdbId: number) => get<MovieResult>(`Movies/${tmdbId}`);
 

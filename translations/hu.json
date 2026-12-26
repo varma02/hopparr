@@ -16,7 +16,7 @@
     "moviesLeftInDays": "A {days} napra járó {count} filmből még {left} maradt",
     "seriesLeftThisWeek": "A heti {count} évadból még {left} maradt",
     "seriesLeftInDays": "A {days} napra járó {count} évadból még {left} maradt",
-    "needsApproval": "· a továbbiakat az admin hagyja jóvá",
+    "requestsLeft": "Hátralévő kérések: {left}",
     "calculating": "számítás alatt…",
     "timeLeft": "A letöltésből hátravan: {time}",
     "isReady": "{title} megnézhető!",
@@ -83,9 +83,7 @@
     "newEpisode": "{title}: 1 új rész",
     "newEpisodes": "{title}: {count} új rész",
     "seriesBlocked": "Nem kérhetsz sorozatokat",
-    "tvdbCredit": "Az adatok forrása: TheTVDB",
-    "trendingMovies": "A hét felkapott filmjei",
-    "trendingSeries": "A hét felkapott sorozatai"
+    "tvdbCredit": "Az adatok forrása: TheTVDB"
   },
   "panel": {
     "tabs": {

@@ -22,15 +22,6 @@ public static class UserEndpoints
             return found.Select(f => Show(f.Hit, f.Movie, current.SingleOrDefault(r => r.TmdbId == f.Movie.TmdbId)));
         });
 
-        api.MapGet("/movies/trending", async (
-            Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
-        {
-            var found = await service.GetTrendingAsync(lang, ct);
-            var current = await views.ShowAsync(service.GetCurrent(found.Select(f => f.Movie.TmdbId).ToHashSet()), lang, caller, ct);
-            return found.Select(f => new TrendingMovie(
-                Show(f.Hit, f.Movie, current.SingleOrDefault(r => r.TmdbId == f.Movie.TmdbId)), f.IsInLibrary));
-        });
-
         api.MapGet("/movies/{tmdbId:int}", async (
             int tmdbId, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
         {

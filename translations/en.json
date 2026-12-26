@@ -16,7 +16,7 @@
     "moviesLeftInDays": "{left} of {count} movies left in {days} days",
     "seriesLeftThisWeek": "{left} of {count} seasons left this week",
     "seriesLeftInDays": "{left} of {count} seasons left in {days} days",
-    "needsApproval": "· an admin has to approve more",
+    "requestsLeft": "Requests left: {left}",
     "calculating": "calculating…",
     "timeLeft": "Download time left: {time}",
     "isReady": "{title} is ready to watch!",
@@ -83,9 +83,7 @@
     "newEpisode": "{title}: 1 new episode",
     "newEpisodes": "{title}: {count} new episodes",
     "seriesBlocked": "You can't request shows",
-    "tvdbCredit": "Metadata provided by TheTVDB",
-    "trendingMovies": "Trending movies this week",
-    "trendingSeries": "Trending shows this week"
+    "tvdbCredit": "Metadata provided by TheTVDB"
   },
   "panel": {
     "tabs": {
