@@ -29,6 +29,13 @@ public sealed record MovieResult(
     string? PosterUrl,
     RequestView? Request);
 
+/// <summary>
+/// GET /api/movies/trending?lang=hu returns a list of these: what TMDB counts as trending this week, of the movies that are in the
+/// library or can be requested. GET /api/series/trending?lang=hu returns a list of <see cref="SeriesResult"/> in the same way, also of
+/// series that are complete.
+/// </summary>
+public sealed record TrendingMovie(MovieResult Movie, bool IsInLibrary);
+
 /// <summary>POST /api/requests?lang=hu. If the movie already has an active request, the caller joins that one. Answers with a <see cref="RequestView"/>, within about 5 seconds, with whatever status was reached by then.</summary>
 public sealed record CreateRequest(int TmdbId);
 
@@ -80,3 +87,11 @@ public sealed record RequestView(
 
 /// <param name="Until">Null means forever.</param>
 public sealed record RequestBlock(DateTimeOffset? Until);
+
+/// <summary>GET /api/quota tells how many movies and seasons the calling user can request without an approval.</summary>
+public sealed record RequestQuotas(RequestQuota Movies, RequestQuota Series);
+
+/// <param name="IsBlocked">The user can't request any.</param>
+/// <param name="Limit">Null when there is none, or when the user is blocked.</param>
+/// <param name="Left">What is left of the limit now. 0 without a limit.</param>
+public sealed record RequestQuota(bool IsBlocked, RequestLimit? Limit, int Left);

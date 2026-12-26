@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Hopparr.Server.Shows;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace Hopparr.Server.Movies;
@@ -9,7 +10,7 @@ namespace Hopparr.Server.Movies;
 /// <param name="apiKey">TMDB's "API key" (v3). It is part of every address, so these are never logged.</param>
 public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cache)
 {
-    /// <summary>Release dates and streaming listings change daily at most.</summary>
+    /// <summary>Release dates, streaming listings and what is trending change daily at most.</summary>
     private static readonly TimeSpan DetailsLifetime = TimeSpan.FromHours(6);
 
     /// <summary>
@@ -18,6 +19,9 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
     /// </summary>
     private const int SoftcoreKeyword = 155477;
     private const int WellKnownVotes = 50;
+
+    /// <summary>How many calls for one list are made at the same time.</summary>
+    private const int CallsAtOnce = 5;
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -33,11 +37,54 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
 
         using var response = await http.GetAsync(
             Address($"search/movie?query={Uri.EscapeDataString(query)}&language={language.Locale}&include_adult=false"), ct);
-        IReadOnlyList<MovieHit> hits = (await ReadAsync<SearchAnswer>(response, ct)).Results
-            .Select(r => new MovieHit(r.Id, r.Title, NullIfEmpty(r.Overview), PosterUrl(r.PosterPath)))
-            .ToList();
-        return cache.Set(key, hits, CacheLifetime.Search);
+        return cache.Set(key, HitsIn(await ReadAsync<SearchAnswer>(response, ct)), CacheLifetime.Search);
     }
+
+    /// <summary>The 20 movies that are trending this week, without those for adults.</summary>
+    public async Task<IReadOnlyList<MovieHit>> GetTrendingMoviesAsync(Language language, CancellationToken ct)
+    {
+        if (cache.TryGetValue(("trending movies", language), out IReadOnlyList<MovieHit>? cached)) return cached!;
+
+        using var response = await http.GetAsync(Address($"trending/movie/week?language={language.Locale}"), ct);
+        return cache.Set(("trending movies", language), HitsIn(await ReadAsync<SearchAnswer>(response, ct)), DetailsLifetime);
+    }
+
+    /// <summary>Those of the 20 series trending this week that TVDB has, without those for adults and obscure softcore ones.</summary>
+    public async Task<IReadOnlyList<SeriesHit>> GetTrendingSeriesAsync(Language language, CancellationToken ct)
+    {
+        if (cache.TryGetValue(("trending series", language), out IReadOnlyList<SeriesHit>? cached)) return cached!;
+
+        using var response = await http.GetAsync(Address($"trending/tv/week?language={language.Locale}"), ct);
+        var hits = new List<SeriesHit>();
+        foreach (var some in (await ReadAsync<TrendingSeries>(response, ct)).Results
+            .Where(s => !s.Adult && !(s.Softcore && s.VoteCount < WellKnownVotes)).Chunk(CallsAtOnce))
+        {
+            hits.AddRange(some.Zip(await Task.WhenAll(some.Select(s => GetSeriesIdsAsync(s.Id, ct))))
+                .Where(pair => pair.Second.TvdbId is not null)
+                .Select(pair => ToHit(pair.First, pair.Second.TvdbId!.Value, NullIfEmpty(pair.Second.ImdbId))));
+        }
+        return cache.Set<IReadOnlyList<SeriesHit>>(("trending series", language), hits, DetailsLifetime);
+
+        static SeriesHit ToHit(TrendingShow series, int tvdbId, string? imdbId)
+        {
+            DateOnly? firstAired = string.IsNullOrEmpty(series.FirstAirDate) ? null : DateOnly.Parse(series.FirstAirDate, CultureInfo.InvariantCulture);
+            return new SeriesHit(
+                tvdbId, imdbId, series.Name, series.OriginalName, firstAired?.Year, firstAired, NullIfEmpty(series.Overview), PosterUrl(series.PosterPath));
+        }
+    }
+
+    private async Task<SeriesIds> GetSeriesIdsAsync(int tmdbId, CancellationToken ct)
+    {
+        if (cache.TryGetValue(("series ids", tmdbId), out SeriesIds? cached)) return cached!;
+
+        using var response = await http.GetAsync(Address($"tv/{tmdbId}/external_ids?"), ct);
+        return cache.Set(("series ids", tmdbId), await ReadAsync<SeriesIds>(response, ct), DetailsLifetime);
+    }
+
+    private static IReadOnlyList<MovieHit> HitsIn(SearchAnswer answer) => answer.Results
+        .Where(r => !r.Adult)
+        .Select(r => new MovieHit(r.Id, r.Title, NullIfEmpty(r.Overview), PosterUrl(r.PosterPath)))
+        .ToList();
 
     /// <summary>Null when TMDB does not know the movie, or knows no release date for it at all.</summary>
     public async Task<MovieDetails?> GetMovieAsync(int tmdbId, CancellationToken ct)
@@ -144,7 +191,15 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
 
     private sealed record SearchAnswer(SearchResult[] Results);
 
-    private sealed record SearchResult(int Id, string Title, string? Overview, string? PosterPath);
+    private sealed record SearchResult(int Id, string Title, string? Overview, string? PosterPath, bool Adult = false);
+
+    private sealed record TrendingSeries(TrendingShow[] Results);
+
+    private sealed record TrendingShow(
+        int Id, string Name, string OriginalName, string? Overview, string? PosterPath, string? FirstAirDate = null, int VoteCount = 0,
+        bool Adult = false, bool Softcore = false);
+
+    private sealed record SeriesIds(int? TvdbId = null, string? ImdbId = null);
 
     private sealed record MovieAnswer(
         int Id,

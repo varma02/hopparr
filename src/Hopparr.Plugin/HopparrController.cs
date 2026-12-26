@@ -59,11 +59,20 @@ public sealed class HopparrController(
     [HttpGet("Requests/{id:guid}")]
     public Task<IActionResult> GetRequest(Guid id) => Forward($"requests/{id}");
 
+    [HttpGet("Quota")]
+    public Task<IActionResult> Quota() => Forward("quota");
+
     [HttpGet("Downloads")]
     public Task<IActionResult> Downloads() => Forward("downloads");
 
     [HttpGet("Series")]
     public Task<IActionResult> SearchSeries() => Forward("series");
+
+    [HttpGet("Movies/Trending")]
+    public Task<IActionResult> TrendingMovies() => Forward("movies/trending");
+
+    [HttpGet("Series/Trending")]
+    public Task<IActionResult> TrendingSeries() => Forward("series/trending");
 
     [HttpGet("Series/{tvdbId:int}")]
     public Task<IActionResult> GetSeries(int tvdbId) => Forward($"series/{tvdbId}");

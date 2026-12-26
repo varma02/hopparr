@@ -2,6 +2,8 @@ import { findInLibrary, findSeriesInLibrary, getMovie, type RequestView, type Se
 import { element, poster, type PosterIcon, progressBar } from './dom';
 import { showItem } from './mediaDialog';
 import { openMovieDialog } from './movieDialog';
+import { pagedList } from './pagedList';
+import { quotaBox } from './quota';
 import { reportsSection } from './reports';
 import { keepUpdated, own, ownSeasons, refreshRequests } from './requests';
 import { isPlayable, requestStatus } from './requestStatus';
@@ -16,32 +18,27 @@ export const REQUESTS_ROUTE = '#/hopparr';
 export function showRequestsPage(fallbackPage: HTMLElement) {
     fallbackPage.dataset.title = text('myRequests');
     fallbackPage.classList.add('hopparrPage');
-    const list = element('div', 'itemsContainer vertical-list');
+    const note = element('div', '');
+    const list = pagedList((request: RequestView | SeasonRequestView) => 'season' in request ? seasonRow(request) : movieRow(request));
     const reports = element('div', '');
+    const quota = element('div', 'hopparrQuotaPlace');
     fallbackPage.append(element('div', 'hopparrRequests padded-left padded-right padded-bottom-page',
         element('h1', '', text('myRequests')),
-        list,
-        reports));
+        quota,
+        element('div', 'hopparrLists', note, list.root, reports)));
 
-    // Rows stay while the list is the same, so that posters don't reload and clicks are not swallowed.
-    const rows = new Map<string, HTMLElement>();
-    let shown: string | undefined;
     const draw = () => {
-        const requests = [...own ?? [], ...ownSeasons ?? []].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
         const isComplete = own !== undefined && ownSeasons !== undefined;
-        const now = `${isComplete} ${requests.map(request => request.id)}`;
-        if (now === shown) return;
-        shown = now;
-        for (const request of requests) {
-            if (!rows.has(request.id)) rows.set(request.id, 'season' in request ? seasonRow(request) : movieRow(request));
-        }
-        list.replaceChildren(
-            ...isComplete ? [] : [element('p', 'hopparrNote secondary', text('unavailable'))],
-            ...requests.map(request => rows.get(request.id)!));
-        if (isComplete && requests.length === 0) list.replaceChildren(element('p', '', text('noRequests')));
+        const requests = [...own ?? [], ...ownSeasons ?? []].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        note.replaceChildren(...!isComplete ? [element('p', 'hopparrNote secondary', text('unavailable'))]
+            : requests.length === 0 ? [element('p', '', text('noRequests'))] : []);
+        list.show(requests);
     };
     // Drawn only after the first answer: until then the list may belong to whoever was logged in before.
-    void refreshRequests().then(() => keepUpdated(list, draw));
+    void refreshRequests().then(() => {
+        keepUpdated(list.root, draw);
+        quota.append(quotaBox());
+    });
     // Without an answer, the list above says that Hopparr isn't available.
     void reportsSection().then(section => reports.replaceChildren(...section), () => {});
 }

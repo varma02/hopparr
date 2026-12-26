@@ -3,6 +3,7 @@
 //   podman run --rm --pod hopparr-plugin-test --security-opt label=disable -v "$PWD/dev/.run/node:/n" -v "$PWD/dev:/d" \
 //     mcr.microsoft.com/playwright:v1.66.1-noble node /d/browser-check.mjs desktopEnglish
 import { api, appears, BASE, check, DESKTOP, finish, login, noErrors, PHONE, recordToasts, shot } from './browser.mjs';
+import { trending, trendingPhone } from './browser-trending.mjs';
 
 const card = (page, title) => page.locator('.hopparrCard', { has: page.getByText(title, { exact: true }) });
 /** A line of "My requests". */
@@ -428,6 +429,9 @@ async function legacyLayout() {
     await page.locator('.mainDrawer .hopparrMenuEntry').click();
     await appears('legacy: my requests', page.locator('.hopparrRequests'));
     check('legacy header title', await page.locator('.pageTitle').innerText() === 'My requests');
+    await appears('legacy: the answer', page.locator('.hopparrLists').getByText('You haven\'t requested anything yet.'));
+    const [box, list] = [await boxOf(page.locator('.hopparrQuota .paperList')), await boxOf(page.locator('.hopparrLists'))];
+    check('legacy: the box is beside it', box.left >= list.right && Math.abs(box.top - list.top) < 20, JSON.stringify([box, list]));
     await shot(page, 'desktop-legacy-requests');
     noErrors(page);
 }
@@ -989,6 +993,111 @@ async function seriesPhone() {
     noErrors(page);
 }
 
-const scenarios = { series, seriesAiring, seriesOthers, seriesPhone, requestingMore, requestingMorePhone, reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
+/** Changes the limits of all users, as an admin would. */
+const setLimits = (page, movies, series) => page.request.put('http://127.0.0.1:8080/api/admin/users/limits', {
+    headers: { 'X-Hopparr-Secret': 'stub-secret', 'X-Hopparr-User': 'admin', 'X-Hopparr-Admin': 'true' },
+    data: { movies: { global: movies, users: [] }, series: { global: series, users: [] } },
+});
+const send = (page, path, body) => page.evaluate(([path, body]) => ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl(path), data: JSON.stringify(body), contentType: 'application/json' }), [path, body]);
+const words = async locator => (await locator.innerText()).replace(/\s+/g, ' ');
+const boxOf = locator => locator.evaluate(node => { const { left, right, top, bottom, width } = node.getBoundingClientRect(); return { left, right, top, bottom, width }; });
+
+/** How much one can still request, and lists that start with five. */
+async function quota() {
+    const page = await login('anna', 'en-US', DESKTOP);
+    const [part, reminder] = [index => page.locator('.hopparrQuotaPart').nth(index), dialog(page).locator('.hopparrQuotaReminder')];
+    await openRequests(page);
+    await appears('the box', page.locator('.hopparrQuota .paperList'));
+    check('without limits it says so', await words(part(0)) === 'Movies No limit' && await words(part(1)) === 'Shows No limit', `${await words(part(0))}, ${await words(part(1))}`);
+    check('and has no bars', await page.locator('.hopparrQuota .itemProgressBar').count() === 0);
+    await search(page, 'winterland');
+    await openDialog(page, 'Winterland');
+    check('nothing next to the button either', await reminder.innerText() === '');
+    await closeDialog(page);
+
+    // Six more, of both kinds together with the seeded ones.
+    const found = JSON.parse((await api(page, 'Hopparr/Search?q=e&lang=en')).body).filter(movie => !movie.request);
+    await Promise.all(found.slice(0, 6).map(movie => send(page, 'Hopparr/Requests', { tmdbId: movie.tmdbId }).catch(() => {})));
+    const all = JSON.parse((await api(page, 'Hopparr/Requests?lang=en')).body).length + JSON.parse((await api(page, 'Hopparr/Series/Requests?lang=en')).body).length;
+    const winterSun = (await itemIds(page))['Winter Sun'];
+    for (let i = 1; i <= 7; i++) await send(page, 'Hopparr/Reports', { itemId: winterSun, problem: 'Other', message: `Number ${i}` });
+    await setLimits(page, { count: all + 1, days: 7 }, { count: 3, days: 14 });
+    await page.reload();
+    await openRequests(page);
+    const lists = page.locator('.hopparrLists .itemsContainer');
+    const rows = index => lists.nth(index).locator('.hopparrRow');
+    await rows(1).first().waitFor();
+    check('there are enough to test it', all > 5, all);
+    check('five requests and five reports', await rows(0).count() === 5 && await rows(1).count() === 5, `${await rows(0).count()}, ${await rows(1).count()}`);
+    check('the newest reports', (await rows(1).first().innerText()).includes('Number 7') && (await rows(1).last().innerText()).includes('Number 3'));
+    const more = page.getByRole('button', { name: 'Load more' });
+    check('a button at the end of each', await more.count() === 2 && (await boxOf(more.first())).top > (await boxOf(rows(0).last())).bottom - 1);
+    const [box, list] = [await boxOf(page.locator('.hopparrQuota .paperList')), await boxOf(lists.first())];
+    check('the box is at the right, level with the list', box.left >= list.right && Math.abs(box.top - list.top) < 20, JSON.stringify([box, list]));
+    await shot(page, 'desktop-quota-en');
+    await more.last().click();
+    check('more reports', await rows(1).count() === 7 && await more.count() === 1);
+    check('the first new one has the focus', await rows(1).nth(5).evaluate(node => node === document.activeElement));
+    await more.first().click();
+    check('more requests', await rows(0).count() === Math.min(10, all), await rows(0).count());
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(300);
+    const [scrolled, header] = [await boxOf(page.locator('.hopparrQuota .paperList')), await boxOf(page.locator('.MuiAppBar-root, .skinHeader').first())];
+    check('it was scrolled', await page.evaluate(() => window.scrollY) > 150, await page.evaluate(() => window.scrollY));
+    check('the box stays in view, below the header', scrolled.top >= header.bottom && scrolled.bottom <= 850, JSON.stringify([scrolled, header]));
+    await shot(page, 'desktop-quota-scrolled-en');
+
+    // Next to the button.
+    const movies = await words(part(0)), left = Number(/^Movies (\d+) of/.exec(movies)?.[1]);
+    check('what is left', /^Movies \d+ of \d+ movies left this week$/.test(movies) && left > 0, movies);
+    check('other times are said in days', /^Shows \d of 3 seasons left in 14 days$/.test(await words(part(1))), await words(part(1)));
+    await setLimits(page, { count: all, days: 7 }, { count: 3, days: 14 });
+    await page.reload();
+    await part(0).waitFor();
+    const { title } = JSON.parse((await api(page, 'Hopparr/Search?q=e&lang=en')).body).find(movie => !movie.request);
+    await search(page, title);
+    await openDialog(page, title);
+    await appears('in the dialog of a movie', reminder.getByText(/^\d of \d movies left this week/));
+    await shot(page, 'desktop-quota-dialog-en');
+    await closeDialog(page);
+    await openShow(page, 'riverside', 'Riverside Stories');
+    await appears('and of a show', reminder.getByText(/^\d of 3 seasons left in 14 days/));
+    await shot(page, 'desktop-quota-seasons-en');
+    await closeDialog(page);
+    await setLimits(page, { count: 0, days: 7 }, { count: 0, days: 14 });
+    await page.reload();
+    await openShow(page, 'riverside', 'Riverside Stories');
+    await appears('with nothing left it says what happens then', reminder.getByText('0 of 0 seasons left in 14 days · an admin has to approve more'));
+    await closeDialog(page);
+
+    // The search shows no more than 16 of a kind.
+    const many = JSON.parse((await api(page, 'Hopparr/Search?q=e&lang=en')).body).length;
+    await search(page, 'e');
+    const cards = page.locator('.hopparrSearch .itemsContainer').first().locator('.hopparrCard');
+    // Those of the search before stay for a moment.
+    await cards.nth(5).waitFor();
+    check('at most 16 movies', await cards.count() === Math.min(16, many), `${await cards.count()} of ${many}`);
+    noErrors(page);
+}
+
+async function quotaPhone() {
+    const page = await login('anna', 'hu-HU', PHONE);
+    await setLimits(page, { count: 9, days: 7 }, { count: 0, days: 30 });
+    await openRequests(page);
+    const box = page.locator('.hopparrQuota .paperList');
+    await appears('hu: the box', box.getByText(/^A heti 9 filmből még \d maradt$/));
+    await appears('hu: in days', box.getByText('A 30 napra járó 0 évadból még 0 maradt'));
+    const [quota, title, list] = [await boxOf(box), await boxOf(page.locator('.hopparrRequests > h1')), await boxOf(page.locator('.hopparrLists'))];
+    check('between the title and the list', quota.top >= title.bottom && quota.bottom <= list.top, JSON.stringify([title, quota, list]));
+    check('fits the screen', await page.evaluate(() => document.documentElement.scrollWidth) <= 390);
+    await shot(page, 'phone-quota-hu');
+    await openShow(page, 'folyóparti', 'Folyóparti történetek');
+    await appears('hu: next to the button', dialog(page).locator('.hopparrQuotaReminder').getByText('A 30 napra járó 0 évadból még 0 maradt · a továbbiakat az admin hagyja jóvá'));
+    await shot(page, 'phone-quota-dialog-hu');
+    await closeDialog(page);
+    noErrors(page);
+}
+
+const scenarios = { trending, trendingPhone, quota, quotaPhone, series, seriesAiring, seriesOthers, seriesPhone, requestingMore, requestingMorePhone, reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
 await scenarios[process.argv[2]]();
 await finish();

@@ -415,8 +415,8 @@ export interface EpisodeOrderView {
     type: string;
     /** What the order is for this series, if TVDB says so. */
     name: string | null;
-    /** How many each season has. */
-    episodes: number[];
+    /** With the number of episodes that each has. */
+    seasons: { number: number; episodes: number }[];
 }
 
 export interface MediaDeletionPreview {

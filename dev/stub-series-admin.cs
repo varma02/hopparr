@@ -28,11 +28,13 @@ static class StubSeriesAdmin
     private static List<StubLibrarySeries> library = CreateLibrary();
     private static readonly ConcurrentQueue<object> calls = new();
 
+    private static OrderSeason[] Seasons(params int[] episodes) => [.. episodes.Select((count, i) => new OrderSeason(i + 1, count))];
+
     /// <summary>By TVDB ID. The others have only one.</summary>
     private static readonly Dictionary<int, EpisodeOrderSetting> orders = new()
     {
-        [204] = new(null, "alternate", [new("default", null, [8, 8, 8]), new("dvd", null, [12, 12]), new("alternate", "<b>Streaming</b> Order", [4, 4, 4, 4, 4, 4])]),
-        [208] = new("alternate", null, [new("default", null, [6]), new("alternate", null, [4, 2])]),
+        [204] = new(null, "alternate", [new("default", null, Seasons(8, 8, 8)), new("dvd", null, Seasons(12, 12)), new("alternate", "<b>Streaming</b> Order", Seasons(4, 4, 4, 4, 4, 4))]),
+        [208] = new("alternate", null, [new("default", null, Seasons(6)), new("alternate", null, Seasons(4, 2))]),
     };
 
     public static IEnumerable<StubSeasonRequest> Seed()
@@ -139,7 +141,7 @@ static class StubSeriesAdmin
             var episodes = release is { Episodes.Count: > 0 } ? release.Episodes : [.. Enumerable.Range(1, season.Aired)];
             return Use(show, season, new(body.Name, $"{body.TorrentId.GetHashCode():x40}", episodes, release?.Release.SizeBytes, 0.03), lang);
         });
-        admin.MapGet("/series/{tvdbId:int}/episode-order", (int tvdbId) => orders.GetValueOrDefault(tvdbId, new(null, null, [new("default", null, [8])])));
+        admin.MapGet("/series/{tvdbId:int}/episode-order", (int tvdbId) => orders.GetValueOrDefault(tvdbId, new(null, null, [new("default", null, Seasons(8))])));
         admin.MapPut("/series/{tvdbId:int}/episode-order", (int tvdbId, ChooseEpisodeOrder body) => orders[tvdbId] = orders[tvdbId] with { Choice = body.Type });
         // Quiet Engine has its only season in two on the site.
         admin.MapGet("/downloads/{hash}/episodes", (string hash, int? tvdbId) => hash != Torrent.Hash ? []

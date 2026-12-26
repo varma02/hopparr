@@ -53,6 +53,11 @@ export interface MovieResult {
     refusal?: RefusalReason;
 }
 
+export interface TrendingMovie {
+    movie: MovieResult;
+    isInLibrary: boolean;
+}
+
 export interface SeasonRequestView extends AnyRequestView {
     tvdbId: number;
     year: number | null;
@@ -133,9 +138,28 @@ export interface ReportView {
     createdAt: string;
 }
 
+/** How many a user can request without an approval. */
+export interface RequestQuota {
+    isBlocked: boolean;
+    /** Null when there is none, or when the user is blocked. */
+    limit: { count: number; days: number } | null;
+    left: number;
+}
+
+export interface RequestQuotas {
+    movies: RequestQuota;
+    /** Counted in seasons. */
+    series: RequestQuota;
+}
+
 export const searchMovies = (q: string) => get<MovieResult[]>('Search', { q });
 
 export const searchSeries = (q: string) => get<SeriesResult[]>('Series', { q });
+
+/** This week's, like the series. An older container does not know it. */
+export const getTrendingMovies = () => get<TrendingMovie[]>('Movies/Trending');
+
+export const getTrendingSeries = () => get<SeriesResult[]>('Series/Trending');
 
 export const getMovie = (tmdbId: number) => get<MovieResult>(`Movies/${tmdbId}`);
 
@@ -151,6 +175,8 @@ export const findSeriesInLibrary = ({ tvdbId, imdbId }: Pick<SeriesResult, 'tvdb
 export const getRequests = () => get<RequestView[]>('Requests');
 
 export const getSeasonRequests = () => get<SeasonRequestView[]>('Series/Requests');
+
+export const getQuotas = () => get<RequestQuotas>('Quota');
 
 /** Everybody's requests that can be watched while they still download. */
 export const getDownloads = () => get<RequestView[]>('Downloads');

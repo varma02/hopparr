@@ -11,10 +11,13 @@ import { subtitle } from './titles';
 /** The same delay as Jellyfin's own search. */
 const DEBOUNCE = 500;
 
+/** Of movies, and of series. */
+const MAX_RESULTS = 16;
+
 /** Listed separately, as Jellyfin lists its own results. */
 const KINDS = [
-    { title: 'movies', library: 'movies', find: async (query: string) => (await searchMovies(query)).map(movieCard) },
-    { title: 'series', library: 'tvshows', find: async (query: string) => (await searchSeries(query)).map(seriesCard) },
+    { title: 'movies', library: 'movies', find: async (query: string) => (await searchMovies(query)).slice(0, MAX_RESULTS).map(movieCard) },
+    { title: 'series', library: 'tvshows', find: async (query: string) => (await searchSeries(query)).slice(0, MAX_RESULTS).map(seriesCard) },
 ] as const;
 
 let section: HTMLElement | undefined;

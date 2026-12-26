@@ -60,8 +60,9 @@ public sealed class JellyfinLiveTests(ITestOutputHelper output)
         output.WriteLine($"{importer.Import(Assert.Single(EpisodeContent.Read([file], "Show")), Show, Path.Combine(LibraryPath, SeriesImporter.FolderName(Show)), [])} -> {path}");
     }
 
+    /// <summary>Also that Jellyfin is done with it: in the middle of a scan, a new episode has no number for a moment.</summary>
     private static bool IsFrom(JellyfinEpisode episode, int height, string language) =>
-        episode.MediaSources is [{ MediaStreams: var streams }] && streams.Any(s => s.Height == height) && streams.Any(s => s.Language == language);
+        episode is { ParentIndexNumber: not null, IndexNumber: not null } && episode.MediaSources is [{ MediaStreams: var streams }] && streams.Any(s => s.Height == height) && streams.Any(s => s.Language == language);
 
     private static async Task<IReadOnlyList<JellyfinEpisode>> WaitForAsync(JellyfinClient jellyfin, Func<IReadOnlyList<JellyfinEpisode>, bool> isDone)
     {

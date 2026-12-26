@@ -12,6 +12,7 @@
 // The admin's side starts with every problem there is: no nCore login, no webhook, and a request in each state that needs the admin.
 // POST /stub/site/{status}, /stub/library/{status}, /stub/empty/{isEmpty} and /stub/requests/{tmdbId}/{status} set the states that no
 // admin call can reach. POST /stub/finished/{count} adds that many finished requests; GET /stub/stops tells how downloads were stopped.
+// POST /stub/trending/{status} has the lists of what is trending fail with that status, until it is 200.
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -98,6 +99,7 @@ var discord = new DiscordView(false);
 var library = LibraryCheckStatus.Ok;
 var libraryMovies = StubLibrary.Create();
 var isEmpty = false;
+int? trending = null;
 var password = "";
 var stops = new ConcurrentQueue<StopDownload>();
 
@@ -174,6 +176,12 @@ app.MapGet("/api/search", async (string q, string lang, HttpContext context) =>
         .Where(movie => movie.Title.Contains(term, StringComparison.OrdinalIgnoreCase) || movie.OriginalTitle.Contains(term, StringComparison.OrdinalIgnoreCase) || movie.ImdbId == term)
         .Select(movie => Result(movie, lang, context));
 });
+// 1 and 15 are in the test server's library; 8 is in the container's, but this user may not see it.
+app.MapGet("/api/movies/trending", (string lang, HttpContext context) => trending is { } status ? Results.StatusCode(status) : Results.Ok(
+    new[] { 2, 1, 5, 8, 16, 3, 4, 6, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 21, 22 }.Select(id => movies.Single(movie => movie.TmdbId == id))
+        .Select(movie => new TrendingMovie(Result(movie with { Title = Title(movie, lang) }, lang, context), movie.TmdbId is 1 or 8 or 15))));
+app.MapGet("/api/series/trending", (string lang) => trending is { } status ? Results.StatusCode(status) : Results.Ok(StubSeries.Trending(lang)));
+app.MapPost("/stub/trending/{status:int}", (int status) => { trending = status == 200 ? null : status; });
 app.MapGet("/api/movies/{tmdbId:int}", (int tmdbId, string lang, HttpContext context) =>
     movies.FirstOrDefault(movie => movie.TmdbId == tmdbId) is { } movie ? Results.Ok(Result(movie with { Title = Title(movie, lang) }, lang, context)) : Error(404, ErrorCode.MovieNotFound));
 app.MapPost("/api/requests", async (CreateRequest create, string? lang, HttpContext context) =>
@@ -190,6 +198,21 @@ app.MapPost("/api/requests", async (CreateRequest create, string? lang, HttpCont
 });
 app.MapGet("/api/requests", (string lang, HttpContext context) =>
     requests.Values.Where(request => request.UserIds.ContainsKey(User(context))).OrderByDescending(request => request.CreatedAt).Select(request => View(request, lang, User(context))));
+app.MapGet("/api/quota", (HttpContext context) =>
+{
+    var user = User(context);
+    return new RequestQuotas(
+        Quota(limits.Movies, requests.Values.Count(request => request.UserIds.ContainsKey(user))),
+        Quota(limits.Series, StubSeries.Requests.Values.Count(request => request.UserIds.ContainsKey(user))));
+
+    RequestQuota Quota(KindLimits kind, int used)
+    {
+        if (context.Request.Headers[HopparrHeaders.IsAdmin] == "true") return new(false, null, 0);
+        var own = kind.Users.SingleOrDefault(limit => $"{limit.UserId}" == user);
+        var limit = own is null ? kind.Global : own.Limit;
+        return new(own?.Mode == UserLimitMode.Blocked, limit, limit is null ? 0 : Math.Max(0, limit.Count - used));
+    }
+});
 app.MapGet("/api/downloads", (string lang, HttpContext context) =>
     requests.Values.Select(request => View(request, lang, User(context))).Where(view => view.IsWatchable));
 app.MapGet("/api/requests/{id:guid}", (Guid id, string lang, HttpContext context) =>

@@ -20,6 +20,7 @@ public sealed record FoundSeriesRelease(SeriesCandidate Candidate, int InLibrary
 /// <remarks>What cannot be done is thrown as <see cref="RequestRefusedException"/> or <see cref="ApiException"/>.</remarks>
 public sealed class SeasonService(
     TvdbClient tvdb,
+    TmdbClient tmdb,
     JellyfinClient jellyfin,
     SeasonStore store,
     SettingsStore settings,
@@ -57,10 +58,23 @@ public sealed class SeasonService(
 
     /// <summary>For admins: every series that TVDB finds, whatever there is to request of it.</summary>
     /// <inheritdoc cref="SearchAsync"/>
-    public async Task<IReadOnlyList<(SeriesHit Hit, bool IsInLibrary)>> FindSeriesAsync(string query, Language language, CancellationToken ct)
+    public Task<IReadOnlyList<(SeriesHit Hit, bool IsInLibrary)>> FindSeriesAsync(string query, Language language, CancellationToken ct) =>
+        CompareWithLibraryAsync(FindAsync(query, language, ct), ct);
+
+    /// <summary>Of the series trending this week, those that have started or are in the library, also complete ones.</summary>
+    /// <returns>Also whether some of its episodes are in the library.</returns>
+    public async Task<IReadOnlyList<(SeriesHit Hit, bool IsInLibrary)>> GetTrendingAsync(Language language, CancellationToken ct)
+    {
+        var today = DateOnly.FromDateTime(Now.UtcDateTime);
+        return (await CompareWithLibraryAsync(tmdb.GetTrendingSeriesAsync(language, ct), ct))
+            .Where(s => s.IsInLibrary || s.Hit.FirstAired <= today)
+            .ToList();
+    }
+
+    private async Task<IReadOnlyList<(SeriesHit Hit, bool IsInLibrary)>> CompareWithLibraryAsync(Task<IReadOnlyList<SeriesHit>> asking, CancellationToken ct)
     {
         var known = Jellyfin.GetSeriesAsync(ct);
-        var hits = await FindAsync(query, language, ct);
+        var hits = await asking;
         var inLibrary = await known;
         return hits.Select(hit => (hit, inLibrary.ItemsOf(hit.TvdbId, hit.ImdbId).Count > 0)).ToList();
     }

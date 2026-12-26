@@ -42,12 +42,22 @@ public sealed class RequestService(
             .Select(m => (m.Hit, m.Details.Movie))
             .ToList();
 
+    /// <summary>Of the movies trending this week, those in the library and those that can be requested.</summary>
+    public async Task<IReadOnlyList<(MovieHit Hit, Movie Movie, bool IsInLibrary)>> GetTrendingAsync(Language language, CancellationToken ct) =>
+        (await CompareWithLibraryAsync(AskTrendingAsync(language, ct), ct))
+            .Where(m => (m.IsInLibrary || m.Details.IsReleased(Today)) && !m.Details.IsErotic)
+            .Select(m => (m.Hit, m.Details.Movie, m.IsInLibrary))
+            .ToList();
+
     /// <summary>All movies that TMDB finds by a title, or by an IMDb ID or address, for an admin.</summary>
-    public async Task<IReadOnlyList<(MovieHit Hit, MovieDetails Details, bool IsInLibrary)>> FindMoviesAsync(
-        string query, Language language, CancellationToken ct)
+    public Task<IReadOnlyList<(MovieHit Hit, MovieDetails Details, bool IsInLibrary)>> FindMoviesAsync(
+        string query, Language language, CancellationToken ct) => CompareWithLibraryAsync(AskTmdbAsync(query, language, ct), ct);
+
+    private async Task<IReadOnlyList<(MovieHit Hit, MovieDetails Details, bool IsInLibrary)>> CompareWithLibraryAsync(
+        Task<IEnumerable<(MovieHit Hit, MovieDetails? Details)>> asking, CancellationToken ct)
     {
         var library = Jellyfin.GetLibraryAsync(ct);
-        var found = await AskTmdbAsync(query, language, ct);
+        var found = await asking;
         var known = await library;
         return found
             .Where(pair => pair.Details is not null)
@@ -62,9 +72,14 @@ public sealed class RequestService(
             var found = await tmdb.FindAsync(imdbId, ct) is { } tmdbId ? await tmdb.GetMovieAsync(tmdbId, ct) : null;
             return found is null ? [] : [(found.ShowIn(language), found)];
         }
-        var hits = await tmdb.SearchAsync(query, language, ct);
-        return hits.Zip(await Task.WhenAll(hits.Select(hit => tmdb.GetMovieAsync(hit.TmdbId, ct))));
+        return await WithDetailsAsync(await tmdb.SearchAsync(query, language, ct), ct);
     }
+
+    private async Task<IEnumerable<(MovieHit Hit, MovieDetails? Details)>> AskTrendingAsync(Language language, CancellationToken ct) =>
+        await WithDetailsAsync(await tmdb.GetTrendingMoviesAsync(language, ct), ct);
+
+    private async Task<IEnumerable<(MovieHit Hit, MovieDetails? Details)>> WithDetailsAsync(IReadOnlyList<MovieHit> hits, CancellationToken ct) =>
+        hits.Zip(await Task.WhenAll(hits.Select(hit => tmdb.GetMovieAsync(hit.TmdbId, ct))));
 
     public async Task<MovieDetails> GetMovieAsync(int tmdbId, CancellationToken ct) =>
         await tmdb.GetMovieAsync(tmdbId, ct) ?? throw new ApiException(ErrorCode.MovieNotFound);

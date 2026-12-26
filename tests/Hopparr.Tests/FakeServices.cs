@@ -18,6 +18,10 @@ public sealed partial class FakeServices : HttpMessageHandler
     /// <summary>What TMDB knows of series in Hungarian: title and overview by IMDb ID.</summary>
     public Dictionary<string, (string Title, string Overview)> HungarianTexts { get; } = [];
 
+    /// <summary>TMDB's lists of the week. The movies have to be added, too.</summary>
+    public List<int> TrendingMovies { get; } = [];
+    public List<TrendingShow> TrendingSeries { get; } = [];
+
     /// <summary>The hosts that were called.</summary>
     public ConcurrentQueue<string> Calls { get; } = [];
 
@@ -140,6 +144,12 @@ public sealed partial class FakeServices : HttpMessageHandler
             return Text(uri.Query.Contains("language=hu-HU") ? "{\"genres\": [{\"id\": 18, \"name\": \"Dráma\"}]}" : "{\"genres\": [{\"id\": 18, \"name\": \"Drama\"}]}");
         if (uri.AbsolutePath == "/3/search/movie")
             return Text($$"""{"results": [{{string.Join(',', movies.Values)}}]}""");
+        if (uri.AbsolutePath == "/3/trending/movie/week")
+            return Text($$"""{"results": [{{string.Join(',', TrendingMovies.Select(id => movies[id]))}}]}""");
+        if (uri.AbsolutePath == "/3/trending/tv/week")
+            return Json(new { results = TrendingSeries.Select(s => s.JsonIn(uri.Query.Contains("language=hu-HU"))) });
+        if (uri.Segments is [_, _, "tv/", var id, "external_ids"])
+            return Json(TrendingSeries.Where(s => $"{s.Id}/" == id).Select(s => new { tvdb_id = s.TvdbId, imdb_id = s.ImdbId }).Single());
         return movies.TryGetValue(int.Parse(uri.Segments[^1]), out var movie)
             ? Text(movie)
             : new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -286,6 +296,23 @@ public sealed partial class FakeServices : HttpMessageHandler
     private static HttpResponseMessage Json(object value) => Text(JsonSerializer.Serialize(value));
 
     private static HttpResponseMessage Text(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
+}
+
+/// <summary>A series as TMDB lists it.</summary>
+/// <param name="TvdbId">Null when TMDB does not know it.</param>
+public sealed record TrendingShow(int Id, string Name, int? TvdbId, string? ImdbId)
+{
+    public string? HungarianName { get; init; }
+    public string FirstAired { get; init; } = "2021-08-31";
+    public bool IsAdult { get; init; }
+    public bool IsSoftcore { get; init; }
+    public int Votes { get; init; } = 10;
+
+    public object JsonIn(bool hungarian) => new
+    {
+        id = Id, name = hungarian ? HungarianName ?? Name : Name, original_name = Name, overview = "About it.", poster_path = "/show.jpg",
+        first_air_date = FirstAired, adult = IsAdult, softcore = IsSoftcore, vote_count = Votes,
+    };
 }
 
 /// <param name="Paths">A version each.</param>

@@ -1,6 +1,7 @@
 import { createReport, findInLibrary, getReports, type ReportedItem, type ReportProblem, type ReportView } from './api';
 import { button, closeButton, element, poster } from './dom';
 import { showItem } from './mediaDialog';
+import { pagedList } from './pagedList';
 import { text } from './texts';
 import { titleOf } from './titles';
 
@@ -60,10 +61,9 @@ function openReportDialog(itemId: string) {
 /** What the user reported, for the page with their requests; empty when that is nothing. */
 export async function reportsSection() {
     const reports = await getReports();
-    return reports.length === 0 ? [] : [
-        element('h2', 'hopparrReportsTitle', text('myReports')),
-        element('div', 'itemsContainer vertical-list', ...reports.map(reportRow)),
-    ];
+    const list = pagedList(reportRow);
+    list.show(reports);
+    return reports.length === 0 ? [] : [element('h2', 'hopparrReportsTitle', text('myReports')), list.root];
 }
 
 function reportRow({ item, problem, message, status }: ReportView) {

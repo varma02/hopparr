@@ -96,6 +96,10 @@ async function moviePage() {
         await appears(`says: ${text}`, header(page).getByText(text, { exact: true }));
     check('IDs, with links', await header(page).locator('a').evaluateAll(links => links.map(link => `${link.innerText} ${link.href}`).join())
         === 'IMDb: tt0000008 https://www.imdb.com/title/tt0000008,TMDB: 8 https://www.themoviedb.org/movie/8', await header(page).locator('a').evaluateAll(links => links.map(link => `${link.innerText} ${link.href}`).join()));
+    const idTops = await header(page).locator('a').evaluateAll(links => links.map(link => link.getBoundingClientRect().top));
+    check('which have a line of their own', new Set(idTops).size === 1
+        && await header(page).locator('.hopparrFact:not(a)').evaluateAll((facts, top) => facts.every(fact => fact.getBoundingClientRect().bottom <= top), idTops[0]), idTops.join());
+    check('no button leads back, the tab and the arrow do', await header(page).getByRole('button').count() === 3);
     check('with the poster', await header(page).locator('.hopparrThumb > img').evaluate(image => image.naturalWidth > 0));
     const actions = header(page).locator('.hopparrButtons');
     check('three buttons', (await actions.getByRole('button').allInnerTexts()).map(text => text.split('\n').at(-1)).join() === 'Import from existing download,Manual search,Remove');
@@ -104,13 +108,15 @@ async function moviePage() {
         await appears(`fact: ${fact}`, file(page, '.mkv').getByText(fact, { exact: true }));
     await appears('small ones have a size', file(page, 'poster.jpg').getByText('0.4 MiB', { exact: true }));
     await shot(page, 'panel-movie-en');
-    await button(header(page), 'Movies').click();
+    await page.goBack();
     await appears('back at the grid', found(page, 'Old Summer'));
     check('with what was typed', await field(page, 'Title or IMDb ID').inputValue() === 'Old Summer');
 
     const open = title => openMedia(page, 'Movies', title);
     await open('Next Summer');
     check('one that is not in the library has no files', await visible(page, '.hopparrFile').count() === 0 && await button(header(page), 'Remove').count() === 0);
+    await appears('and says so', visible(page, 'p').getByText('No files yet', { exact: true }));
+    await appears('below the heading', visible(page, 'h2').getByText('Files', { exact: true }));
     await shot(page, 'panel-movie-missing-en');
     await open('No Identity');
     await appears('without an ID it says why there is no search', header(page).getByText('Identify it in Jellyfin first'));
@@ -299,11 +305,6 @@ async function longMovies() {
     check('back where the grid was left', await place(page, '.hopparrMovie') === atTop, `${atTop} -> ${await place(page, '.hopparrMovie')}`);
     check('nothing was loaded for that', starts.length === loads && await kept.evaluate(node => node.isConnected));
     await shot(page, 'panel-movies-scrolled-en');
-    await chosen.click();
-    await header(page).waitFor();
-    await button(header(page), 'Movies').click();
-    await page.waitForTimeout(500);
-    check('also with the page\'s own button', await place(page, '.hopparrMovie') === atTop, `${atTop} -> ${await place(page, '.hopparrMovie')}`);
 
     // A new order starts at the top.
     await field(page, 'Sort by').selectOption('TitleDescending');

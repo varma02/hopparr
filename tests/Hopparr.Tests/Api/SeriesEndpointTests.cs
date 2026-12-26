@@ -238,7 +238,7 @@ public sealed class SeriesEndpointTests : SeasonScenario
         using var admin = await ClientAsync(Admin);
         var path = $"/api/admin/series/{Id}/episode-order";
 
-        Assert.Equal("""{"choice":null,"automatic":"default","orders":[{"type":"default","name":null,"episodes":[3,3,3]},{"type":"alternate","name":"Parts","episodes":[2,2,2,3]}]}""", await admin.GetStringAsync(path));
+        Assert.Equal("""{"choice":null,"automatic":"default","orders":[{"type":"default","name":null,"seasons":[{"number":1,"episodes":3},{"number":2,"episodes":3},{"number":3,"episodes":3}]},{"type":"alternate","name":"Parts","seasons":[{"number":1,"episodes":2},{"number":2,"episodes":2},{"number":3,"episodes":2},{"number":4,"episodes":3}]}]}""", await admin.GetStringAsync(path));
         Assert.Equal("alternate", (await ReadAsync<EpisodeOrderSetting>(await admin.PutAsJsonAsync(path, new ChooseEpisodeOrder("alternate")))).Choice);
         var releases = (await admin.GetFromJsonAsync<SeriesReleaseView[]>($"/api/admin/series/{Id}/releases?season=3"))!;
         Assert.Equal((3, 3, "1,2,3"), (releases[0].FirstSeason, releases[0].LastSeason, string.Join(',', releases[0].Episodes)));

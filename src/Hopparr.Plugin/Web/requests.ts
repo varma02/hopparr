@@ -1,6 +1,6 @@
 import {
-    createRequest, createSeasonRequests, getRequest, getRequests, getSeasonRequests, getSeries,
-    type MovieResult, type RefusalReason, type RequestStatus, type RequestView, type SeasonRequestView, type SeriesView,
+    createRequest, createSeasonRequests, getQuotas, getRequest, getRequests, getSeasonRequests, getSeries,
+    type MovieResult, type RefusalReason, type RequestQuotas, type RequestStatus, type RequestView, type SeasonRequestView, type SeriesView,
 } from './api';
 import { fill, text } from './texts';
 import { seasonTitle } from './titles';
@@ -12,6 +12,8 @@ const SLOW_POLL = 60_000;
 /** The user's own requests as last polled; undefined when the container did not answer. */
 export let own: RequestView[] | undefined;
 export let ownSeasons: SeasonRequestView[] | undefined;
+/** Undefined when it is not known, as with an older container. */
+export let quotas: RequestQuotas | undefined;
 let lastPoll = 0;
 /** TMDB IDs of the movies whose request is being sent. */
 export const sending = new Set<number>();
@@ -56,11 +58,12 @@ export async function refreshRequests() {
     const refreshSeries = seriesOnScreen().map(async series => {
         Object.assign(series, await getSeries(series.series.tvdbId));
     });
-    const [movies, seasons] = await Promise.all([
+    const [movies, seasons, left] = await Promise.all([
         getRequests().catch(() => undefined),
         getSeasonRequests().catch(() => undefined),
+        getQuotas().catch(() => undefined),
     ]);
-    [own, ownSeasons] = [movies, seasons];
+    [own, ownSeasons, quotas] = [movies, seasons, left];
     if (movies) announcePlayable(userId, movies);
     if (seasons) announceEpisodes(userId, seasons);
     // One that fails keeps its last known status.

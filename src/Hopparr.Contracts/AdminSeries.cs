@@ -57,8 +57,11 @@ public sealed record EpisodeOrderSetting(string? Choice, string? Automatic, IRea
 
 /// <param name="Type">"default", or TVDB's word such as "official", "dvd", "alternate", "regional" or "altdvd".</param>
 /// <param name="Name">What the order is for this series, for example "Netflix Order". Null when TVDB does not say.</param>
-/// <param name="Episodes">How many each season has.</param>
-public sealed record EpisodeOrderView(string Type, string? Name, IReadOnlyList<int> Episodes);
+/// <param name="Seasons">By number, without the specials.</param>
+public sealed record EpisodeOrderView(string Type, string? Name, IReadOnlyList<OrderSeason> Seasons);
+
+/// <param name="Episodes">How many it has.</param>
+public sealed record OrderSeason(int Number, int Episodes);
 
 /// <param name="Type">Null to have Hopparr find it out.</param>
 public sealed record ChooseEpisodeOrder(string? Type);

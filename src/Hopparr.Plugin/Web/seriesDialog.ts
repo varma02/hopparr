@@ -1,6 +1,7 @@
 import { findSeriesInLibrary, getSeries, type RefusalReason, type SeasonView, type SeriesView } from './api';
 import { button, element } from './dom';
 import { link, mediaDialog } from './mediaDialog';
+import { quotaReminder } from './quota';
 import { keepUpdated, redraw, sendSeasonRequests } from './requests';
 import { spinner } from './requestStatus';
 import { seasonState } from './seasonStatus';
@@ -94,7 +95,7 @@ function openSeriesDialog(series: SeriesView, isOnItsPage: boolean) {
     const list = element('div', 'hopparrSeasons', all.element, ...rows.map(row => row.element));
     // TheTVDB's terms ask for the credit.
     dialog.append(list, element('div', 'hopparrAction hopparrSeasonsAction',
-        status, send, link('hopparrCredit', text('tvdbCredit'), 'https://thetvdb.com')));
+        status, send, quotaReminder('series', () => !send.classList.contains('hide')), link('hopparrCredit', text('tvdbCredit'), 'https://thetvdb.com')));
     open();
     keepUpdated(list, draw, { series });
 }

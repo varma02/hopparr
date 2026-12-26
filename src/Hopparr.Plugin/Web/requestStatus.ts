@@ -31,7 +31,7 @@ export function requestAction(movie: MovieResult, describe = requestStatus, onRe
         shownLabel = label;
         choice.replaceChildren(...label ? [button('button-submit', text(label), onRequest)] : []);
     }, { movie });
-    return { status, choice };
+    return { status, choice, isRequestable: () => shownLabel === 'request' };
 }
 
 /** The way to a movie that can be watched, also when it becomes so while this is on screen. */

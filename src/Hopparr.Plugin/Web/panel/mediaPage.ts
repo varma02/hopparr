@@ -19,7 +19,7 @@ import { alert, button, fact, harmlessButton, modal, poster, toast } from './ui'
 
 /**
  * All about one movie or series, and what can be done with it.
- * @param toGrid Goes back to all of them. Gets which items were removed from Jellyfin's library.
+ * @param toGrid Goes back to all of them, after this one was removed. Gets which items of Jellyfin's library it was.
  */
 export function mediaPage(kind: MediaKind, go: (view: View) => void, toGrid: (removed: string[]) => void) {
     const content = latestContent();
@@ -107,21 +107,21 @@ export function mediaPage(kind: MediaKind, go: (view: View) => void, toGrid: (re
         const videos = files.filter(isPlayable).flatMap(({ video }) => video ?? []);
         const languages = (of: 'audioLanguages' | 'subtitleLanguages') => [...new Set(videos.flatMap(video => video[of]))];
         const genres = info.genres.map(genre => (kind === 'series' && (texts().seriesGenres as Record<string, string>)[genre]) || genre);
+        const facts = [
+            ...info.runtimeMinutes ? [fact('schedule', duration(info.runtimeMinutes * 60))] : [],
+            ...genres.length > 0 ? [fact('local_offer', genres.join(', '))] : [],
+            ...videos.length > 0 ? languageFacts(languages('audioLanguages'), languages('subtitleLanguages')) : [],
+        ];
         const isKnown = info.id !== null;
         return [
             element('div', 'hp-card hopparrMovieHeader',
                 poster(info.posterUrl ?? (items[0] ? itemPoster(items[0], 480) : null), ICONS[kind]),
                 element('div', 'hopparrRowBody',
-                    button(texts().tabs[kind], () => toGrid([]), 'hp-btn-ghost hopparrBack', 'arrow_back'),
                     heading,
                     ...info.originalTitle && info.originalTitle !== info.title ? [element('div', 'hopparrMuted', info.originalTitle)] : [],
                     ...files.length === 0 ? [] : [element('div', 'hopparrBadges', ...resolutionBadges(videos), totalSize(files))],
                     ...info.overview ? [element('p', '', info.overview)] : [],
-                    element('div', 'hopparrFacts',
-                        ...info.runtimeMinutes ? [fact('schedule', duration(info.runtimeMinutes * 60))] : [],
-                        ...genres.length > 0 ? [fact('local_offer', genres.join(', '))] : [],
-                        ...videos.length > 0 ? languageFacts(languages('audioLanguages'), languages('subtitleLanguages')) : [],
-                        ...links(kind, info)),
+                    ...[facts, links(kind, info)].filter(line => line.length > 0).map(line => element('div', 'hopparrFacts', ...line)),
                     ...folders.map(({ path }) => element('div', 'hopparrPath', path)),
                     ...isKnown ? [] : [alert(texts().unknownMedia[kind], 'warning', 'warning')]),
                 element('div', 'hopparrButtons',
@@ -130,13 +130,13 @@ export function mediaPage(kind: MediaKind, go: (view: View) => void, toGrid: (re
                         actionButton(texts().manualSearch, () => searchManually(page, media), 'hp-btn-primary', 'search'),
                     ] : [],
                     ...files.some(isDeletable) ? [actionButton(texts().remove, () => remove(page, media), 'hp-btn-ghost hp-error', 'delete')] : [])),
-            ...files.length === 0 ? [] : [mediaFiles(kind, page, {
+            mediaFiles(kind, page, {
                 search: isKnown ? season => searchManually(page, media, season) : undefined,
                 opened,
                 remove: async (name, chosen) => {
                     if (await openDeletion(`${title} · ${name}`, kind, { media, paths: chosen.map(({ path }) => path), hasLinks: chosen.some(hasLink) })) await refresh(media);
                 },
-            })],
+            }),
             ...kind === 'series' && info.id !== null ? [episodeOrder(info.id)] : [],
         ];
     };

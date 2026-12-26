@@ -335,6 +335,39 @@ public sealed class EndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Users_see_how_much_they_can_still_request()
+    {
+        using var client = Client(User);
+        server.Settings.Update(settings => settings with { GlobalSeriesLimit = new RequestLimit(3, 14) });
+        Assert.Equal(new RequestQuotas(new(false, null, 0), new(false, new RequestLimit(3, 14), 3)), await Quota());
+
+        server.LimitMovies(new UserLimit(User.UserId, UserLimitMode.Custom, new RequestLimit(2, 7)));
+        await client.PostAsJsonAsync("/api/requests?lang=hu", new CreateRequest(MovieId));
+        Assert.Equal(new RequestQuota(false, new RequestLimit(2, 7), 1), (await Quota()).Movies);
+
+        // One that waits for an approval counts, too, but nothing is below zero.
+        server.LimitMovies(new UserLimit(User.UserId, UserLimitMode.Custom, new RequestLimit(0, 7)));
+        Assert.Equal(0, (await Quota()).Movies.Left);
+
+        server.LimitMovies(new UserLimit(User.UserId, UserLimitMode.Custom, new RequestLimit(2, 7)));
+        server.Clock.Advance(TimeSpan.FromDays(8));
+        Assert.Equal(2, (await Quota()).Movies.Left);
+
+        server.LimitMovies(new UserLimit(User.UserId, UserLimitMode.Blocked, null));
+        Assert.Equal(new RequestQuota(true, null, 0), (await Quota()).Movies);
+
+        async Task<RequestQuotas> Quota() => (await client.GetFromJsonAsync<RequestQuotas>("/api/quota"))!;
+    }
+
+    [Fact]
+    public async Task Admins_have_no_quota()
+    {
+        server.Settings.Update(settings => settings with { GlobalLimit = new RequestLimit(1, 7) });
+        using var client = Client(Admin);
+        Assert.Equal(new RequestQuota(false, null, 0), (await client.GetFromJsonAsync<RequestQuotas>("/api/quota"))!.Movies);
+    }
+
+    [Fact]
     public async Task A_user_can_get_an_own_limit_and_go_back_to_the_global_one()
     {
         using var client = Client(Admin);

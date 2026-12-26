@@ -162,6 +162,10 @@ static class StubSeries
             .Select(show => Result(show, lang)));
     }
 
+    /// <summary>The first is in the test server's library. So is the third in the container's, but no user of the test server may see it.</summary>
+    public static IEnumerable<SeriesResult> Trending(string lang) =>
+        new[] { 103, 101, 203, 107, 106, 108, 104, 105, 202, 204 }.Select(id => Result(Find(id)!, lang));
+
     private static SeriesResult Result(StubShow show, string lang) => new(show.TvdbId, show.ImdbId, Title(show, lang), show.OriginalTitle, show.Year, show.Overview, show.PosterUrl,
         show.Seasons.Any(season => season.InLibrary > 0));
 

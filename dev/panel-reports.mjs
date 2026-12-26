@@ -95,7 +95,8 @@ async function scan() {
     await shot(page, 'panel-scan-running-en');
     await appears('what came out', card.getByText(/^Last scan \(.+\): 8 new, 2 solved\.$/), 8000);
     await appears('and what could not be checked', card.getByText('3 could not be checked'));
-    check('the problems are there at once', await visible(page, '.hp-list-row').count() === 8, await visible(page, '.hp-list-row').count());
+    await visible(page, '.hp-list-row').nth(7).waitFor({ timeout: 3000 }).catch(() => {}); // The list needs a moment.
+    check('the problems are there without a reload', await visible(page, '.hp-list-row').count() === 8, await visible(page, '.hp-list-row').count());
     check('with a count on the tab', await visible(page, '.hopparrTabs button').filter({ hasText: 'Problems' }).locator('.hopparrCount').innerText() === '8');
     check('missing episodes', /S03[\s\S]*Missing episodes[\s\S]*E04-E06, E09[\s\S]*Found by a scan/.test(await problem('Missing episodes').innerText()), await problem('Missing episodes').innerText());
     check('missing seasons', (await problem('Missing seasons').innerText()).includes('Season 1, Season 2'), await problem('Missing seasons').innerText());

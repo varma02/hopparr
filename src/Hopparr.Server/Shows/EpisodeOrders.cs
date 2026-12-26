@@ -56,11 +56,12 @@ public sealed class EpisodeOrders(TvdbClient tvdb, EpisodeOrderStore store, Time
             choice == Default || others.Any(o => o.Type == choice) ? choice : null,
             seasons is null ? null : (await DetectAsync(series, seasons, ct))?.Type ?? Default,
             [
-                new EpisodeOrderView(Default, null, Sizes(series.Episodes.Select(e => e.Season))),
-                .. others.Select(o => new EpisodeOrderView(o.Type, o.Name, Sizes(o.Episodes.Select(e => e.Season)))),
+                new EpisodeOrderView(Default, null, SeasonsOf(series.Episodes.Select(e => e.Season))),
+                .. others.Select(o => new EpisodeOrderView(o.Type, o.Name, SeasonsOf(o.Episodes.Select(e => e.Season)))),
             ]);
 
-        static List<int> Sizes(IEnumerable<int> seasons) => seasons.CountBy(season => season).OrderBy(s => s.Key).Select(s => s.Value).ToList();
+        static List<OrderSeason> SeasonsOf(IEnumerable<int> ofEpisodes) =>
+            ofEpisodes.CountBy(season => season).OrderBy(s => s.Key).Select(s => new OrderSeason(s.Key, s.Value)).ToList();
     }
 
     /// <param name="type">Null to have Hopparr find it out.</param>

@@ -104,6 +104,20 @@ public abstract class RequestLifecycle<TRequest>(
         };
     }
 
+    /// <summary>What a user can still request without an approval.</summary>
+    public RequestQuota GetQuota(Caller caller)
+    {
+        try
+        {
+            var limit = LimitFor(caller);
+            return new RequestQuota(IsBlocked: false, limit, limit is null ? 0 : Math.Max(0, limit.Count - store.CountRecent(caller.UserId, limit, Now)));
+        }
+        catch (RequestRefusedException)
+        {
+            return new RequestQuota(IsBlocked: true, Limit: null, Left: 0);
+        }
+    }
+
     protected async Task<Requester> RequesterAsync(Caller caller, CancellationToken ct) =>
         new(caller.UserId, await Jellyfin.GetUserNameAsync(caller.UserId, ct));
 

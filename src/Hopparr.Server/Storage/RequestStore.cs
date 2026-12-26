@@ -41,7 +41,7 @@ public abstract class RequestStore<TRequest>(Database database, AlertText alertT
         if (existing is not null && existing.IsRequestedBy(requester.UserId)) return existing;
 
         var now = request.CreatedAt;
-        var isWithinLimit = limit is null || CountRecent(connection, requester, now.AddDays(-limit.Days)) < limit.Count;
+        var isWithinLimit = limit is null || CountRecent(connection, requester.UserId, limit, now) < limit.Count;
         if (existing is not null)
         {
             var starts = existing.Status == RequestStatus.WaitingForApproval && isWithinLimit;
@@ -76,13 +76,20 @@ public abstract class RequestStore<TRequest>(Database database, AlertText alertT
         $"INSERT INTO {requesters} VALUES ($request, $user, $name, $counted)",
         ("$request", requestId), ("$user", requester.UserId), ("$name", requester.UserName), ("$counted", countedAt));
 
-    private int CountRecent(SqliteConnection connection, Requester requester, DateTimeOffset since) => connection.Query(
+    /// <summary>How many of a user's requests count towards this limit now.</summary>
+    public int CountRecent(Guid userId, RequestLimit limit, DateTimeOffset now)
+    {
+        using var connection = Database.Open();
+        return CountRecent(connection, userId, limit, now);
+    }
+
+    private int CountRecent(SqliteConnection connection, Guid userId, RequestLimit limit, DateTimeOffset now) => connection.Query(
         $"""
         SELECT count(*) FROM {requesters} JOIN {table} ON {table}.id = request_id
         WHERE user_id = $user AND counted_at > $since AND status <> 'Denied'
         """,
         r => r.GetInt32(0),
-        ("$user", requester.UserId), ("$since", since)).Single();
+        ("$user", userId), ("$since", now.AddDays(-limit.Days))).Single();
 
     public TRequest? Find(Guid id) => Read("WHERE id = $id", ("$id", id)).SingleOrDefault();
 

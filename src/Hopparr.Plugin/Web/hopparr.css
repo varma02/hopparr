@@ -46,6 +46,13 @@
 .hopparrNotice { max-width: 40em; margin: 1em 0; }
 .hopparrNotice > .itemProgressBar { margin: 0.5em 0; }
 
+/* As high as Jellyfin's own cards: what there is to say of a request takes the place of the year. */
+.hopparrReserved { visibility: hidden; }
+.hopparrTrending .hopparrStatus { white-space: nowrap; }
+.hopparrTrending .hopparrLoading { flex-direction: row; justify-content: center; }
+.hopparrTrending .hopparrSpinner { width: 1em; height: 1em; }
+.hopparrTrending .hopparrStatus:empty, .hopparrTrending .cardText:has(+ .hopparrStatus:not(:empty)) { display: none; }
+
 /* On phones: at the end of the line of the title, and as large as other buttons, not as the title. */
 .sectionTitle:has(> .hopparrRequestMore) { display: flex; align-items: center; justify-content: space-between; }
 .sectionTitle > .hopparrRequestMore { margin: 0; font-size: 0.65em; }
@@ -64,6 +71,24 @@
 .hopparrRow .itemProgressBar { max-width: 30em; margin-top: 0.5em; }
 
 .hopparrPage > :not(.hopparrRequests) { display: none; }
+.hopparrLoadMore { margin: 1em 0 0; }
+
+.hopparrQuota > .paperList { margin: 0; padding: 1em 1.25em 1.25em; }
+.hopparrQuota .sectionTitle { margin: 0; }
+.hopparrQuotaPart { margin-top: 1em; }
+.hopparrQuotaPart > .secondary { font-size: 0.9em; }
+.hopparrQuotaPart > .itemProgressBar { margin-top: 0.5em; }
+.hopparrQuotaReminder { font-size: 0.9em; }
+/* Beside the lists, and in view while they scroll. On phones it is above them. */
+@media (min-width: 900px) {
+    .hopparrRequests { display: grid; grid-template-columns: minmax(0, 1fr) 18em; align-items: start; column-gap: 2em; }
+    .hopparrRequests > h1 { grid-column: 1 / -1; }
+    .hopparrRequests > .hopparrLists { grid-area: 2 / 1; }
+    .hopparrRequests > .hopparrQuotaPlace { grid-area: 2 / 2; position: sticky; top: 6em; }
+}
+@media (max-width: 899px) {
+    .hopparrQuotaPlace { margin-bottom: 1.5em; }
+}
 /* On this page Jellyfin doesn't switch to its phone header, so the library links would run into the buttons. */
 @media (max-width: 899px) {
     body:has(.hopparrPage) .MuiToolbar-root > .MuiStack-root > :not(:first-child) { display: none; }

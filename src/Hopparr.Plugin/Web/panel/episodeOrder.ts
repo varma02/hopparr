@@ -1,9 +1,11 @@
 import { element } from '../dom';
 import { fill } from '../texts';
+import { seasonName } from '../titles';
 import { type EpisodeOrderSetting, type EpisodeOrderView, get, put } from './api';
 import { field, form, select } from './forms';
+import { episodeCount } from './mediaFiles';
 import { texts } from './texts';
-import { toast } from './ui';
+import { button, toast } from './ui';
 
 /** Lets the admin say how nCore numbers the episodes of a series. Stays empty when TVDB has only one order of them. */
 export function episodeOrder(tvdbId: number) {
@@ -17,27 +19,34 @@ export function episodeOrder(tvdbId: number) {
 }
 
 function orderForm({ choice, automatic, orders }: EpisodeOrderSetting, save: (type: string | null) => Promise<unknown>) {
+    let saved = choice ?? '';
     const found = orders.find(({ type }) => type === automatic);
     const chosen = select([
         ['', found ? fill(texts().automaticOrder, { order: nameOf(found) }) : texts().automaticOrderUnknown],
-        ...orders.map((order): [string, string] => [order.type, `${nameOf(order)}: ${order.episodes.join(', ')}`]),
-    ], choice ?? '');
-    // Again in full: a phone cuts the choice off, and Automatic doesn't say it.
-    const seasons = element('p', 'hopparrMuted');
-    const describe = () => {
+        ...orders.map((order): [string, string] => [order.type, nameOf(order)]),
+    ], saved);
+    const seasons = element('div', 'hopparrOrderSeasons');
+    const showSeasons = () => {
         const order = orders.find(({ type }) => type === (chosen.value || automatic));
-        seasons.textContent = order ? fill(texts().episodesPerSeason, { episodes: order.episodes.join(', ') }) : '';
+        seasons.replaceChildren(...order?.seasons.map(({ number, episodes }) => element('div', 'hopparrOrderSeason',
+            element('strong', '', seasonName(number)), element('span', 'hopparrMuted', episodeCount(episodes)))) ?? []);
     };
-    chosen.addEventListener('change', describe);
-    describe();
+    chosen.addEventListener('change', showSeasons);
+    showSeasons();
     return form('format_list_numbered', texts().episodeOrder, texts().save, async () => {
-        await save(chosen.value || null);
+        const type = chosen.value;
+        await save(type || null);
+        saved = type;
         toast(texts().saved);
-    }, [field(texts().order, chosen, texts().episodeOrderHelp), seasons]);
+    }, [field(texts().order, chosen), seasons], [button(texts().reset, () => {
+        chosen.value = saved;
+        showSeasons();
+    })]);
 }
 
-/** For example "DVD order", or "Alternate order (Netflix Order)". */
-function nameOf({ type, name }: EpisodeOrderView) {
+/** For example "DVD order, 2 seasons", or "Alternate order (Netflix Order), 5 seasons". */
+function nameOf({ type, name, seasons }: EpisodeOrderView) {
     const kind = (texts().orderTypes as Record<string, string>)[type] ?? type;
-    return name ? `${kind} (${name})` : kind;
+    const count = seasons.length === 1 ? texts().oneSeason : fill(texts().manySeasons, { count: `${seasons.length}` });
+    return `${name ? `${kind} (${name})` : kind}, ${count}`;
 }

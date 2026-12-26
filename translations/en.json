@@ -9,6 +9,14 @@
     "noOverview": "No description available.",
     "myRequests": "My requests",
     "noRequests": "You haven't requested anything yet.",
+    "loadMore": "Load more",
+    "quota": "Request quota",
+    "noLimit": "No limit",
+    "moviesLeftThisWeek": "{left} of {count} movies left this week",
+    "moviesLeftInDays": "{left} of {count} movies left in {days} days",
+    "seriesLeftThisWeek": "{left} of {count} seasons left this week",
+    "seriesLeftInDays": "{left} of {count} seasons left in {days} days",
+    "needsApproval": "· an admin has to approve more",
     "calculating": "calculating…",
     "timeLeft": "Download time left: {time}",
     "isReady": "{title} is ready to watch!",
@@ -75,7 +83,9 @@
     "newEpisode": "{title}: 1 new episode",
     "newEpisodes": "{title}: {count} new episodes",
     "seriesBlocked": "You can't request shows",
-    "tvdbCredit": "Metadata provided by TheTVDB"
+    "tvdbCredit": "Metadata provided by TheTVDB",
+    "trendingMovies": "Trending movies this week",
+    "trendingSeries": "Trending shows this week"
   },
   "panel": {
     "tabs": {
@@ -449,6 +459,7 @@
     "importDownload": "Import from existing download",
     "next": "Next",
     "files": "Files",
+    "noFiles": "No files yet",
     "otherFiles": "Other files",
     "folderStays": {
       "LinkedFolder": "This folder is a link, so Hopparr leaves it alone:",
@@ -457,11 +468,12 @@
     },
     "realFilesWarning": "These are the videos themselves, not links to a download. If you delete them, the data is lost for good.",
     "episodeOrder": "Episode order on nCore",
-    "episodeOrderHelp": "nCore numbers the seasons of some series differently than TVDB, and Hopparr translates the names there. In the library and in requests, TVDB's default order always applies. A change counts for new searches and downloads. What is in the library or downloading already stays as it is.",
     "order": "Order",
     "automaticOrder": "Automatic (now: {order})",
     "automaticOrderUnknown": "Automatic (nCore couldn't be asked yet)",
-    "episodesPerSeason": "Episodes per season: {episodes}",
+    "oneSeason": "1 season",
+    "manySeasons": "{count} seasons",
+    "reset": "Reset",
     "orderTypes": {
       "default": "TVDB's default order",
       "official": "Aired order",

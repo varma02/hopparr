@@ -193,7 +193,6 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hp-card.hopparrMovieHeader { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 1rem 1.5rem; }
 .hopparrMovieHeader > .hopparrThumb { grid-row: 1 / span 2; width: 13rem; height: 19.5rem; font-size: 4rem; }
 .hopparrMovieHeader > .hopparrButtons { justify-content: flex-start; }
-.hopparrUi .hopparrBack { align-self: flex-start; margin: -0.4rem 0 -0.4rem -0.75rem; padding-inline: 0.75rem; }
 .hopparrFacts > a { text-decoration: underline; }
 .hopparrChoices { display: flex; gap: 1rem; }
 .hopparrChoices > .hp-fieldset { width: 14rem; }
@@ -216,6 +215,10 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrEpisodes { margin: 0.5rem 0 0.25rem 2.1rem; border-radius: var(--radius-field); background: var(--inset); }
 .hopparrEpisodes:empty { display: none; }
 .hopparrEpisodeName { margin-inline-end: 0.4rem; font-weight: 600; }
+
+.hopparrOrderSeasons { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 0.5rem; }
+.hopparrOrderSeasons:empty { display: none; }
+.hopparrOrderSeason { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.6rem 0.9rem; border-radius: var(--radius-field); background: var(--inset); }
 
 .hopparrEpisodeFile { display: flex; align-items: center; flex-shrink: 0; gap: 1rem; padding: 0.6rem 0.9rem; border: 1px solid var(--line); border-radius: var(--radius-field); font-size: 0.95rem; }
 .hopparrEpisodeFile .hopparrRowBody { gap: 0.1rem; }
@@ -285,7 +288,7 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
     .hp-card.hopparrMovieHeader { display: flow-root; }
     .hopparrMovieHeader > .hopparrThumb { float: left; width: 5.5rem; height: 8.25rem; margin: 0 1rem 0.5rem 0; font-size: 2rem; }
     .hopparrMovieHeader > .hopparrRowBody { display: block; }
-    .hopparrMovieHeader > .hopparrRowBody > :not(.hopparrBack) { margin-top: 0.5rem; }
+    .hopparrMovieHeader > .hopparrRowBody > * + * { margin-top: 0.5rem; }
     .hopparrMovieHeader > .hopparrButtons { clear: both; padding-top: 1rem; }
     .hopparrRank { align-items: flex-start; gap: 0.6rem; }
     .hopparrQuality { flex-wrap: wrap; }

@@ -59,6 +59,9 @@ If you use Jellyfin Enhanced, turn off its Seerr search. Otherwise users see two
 - **Denying:** you can give a reason, which the user sees. The movie or season cannot be requested again for 90 days. You can change that time in the settings, or allow it again earlier.
 - **Asking together:** when something is already requested, others can join the request, and see its status under "My requests", too.
 
+## Trending on the home screen
+Jellyfin's home screen gets two rows for everybody, "Trending movies this week" and "Trending shows this week", below "Next Up". The lists come from TMDB. What is in the library is marked and opens as usual; everything else can be requested from there. Movies that can't be requested yet and series that TheTVDB doesn't have are left out. When Hopparr or TMDB doesn't answer, the rows are just not there.
+
 ## Which release it picks
 The panel's Quality tab has a profile for movies and one for series. At first both prefer small files with Hungarian sound:
 
@@ -158,7 +161,7 @@ Every text is in `translations/`, one file per language: `user` is what everybod
 Users get the language they chose in Jellyfin, and English if it has no file here. The language of the Discord messages is chosen in the admin panel. Movie titles and descriptions exist only in Hungarian and English.
 
 ## Where the metadata comes from
-Series metadata is provided by [TheTVDB](https://thetvdb.com). Please consider adding missing information or [subscribing](https://thetvdb.com/subscribe). Movie metadata, and Hungarian texts of series that TheTVDB lacks, come from [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB.
+Series metadata is provided by [TheTVDB](https://thetvdb.com). Please consider adding missing information or [subscribing](https://thetvdb.com/subscribe). Movie metadata, the lists of what is trending, and Hungarian texts of series that TheTVDB lacks, come from [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## License
 [GPL-3.0](LICENSE), like Jellyfin.

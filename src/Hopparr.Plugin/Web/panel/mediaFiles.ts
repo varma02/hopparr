@@ -7,7 +7,7 @@ import { actionButton } from './forms';
 import { languageFacts, languageName } from './languages';
 import { size } from './size';
 import { texts } from './texts';
-import { badge, fact, icon, list } from './ui';
+import { badge, emptyState, fact, icon, list } from './ui';
 
 const DELETABLE: LibraryFileKind[] = ['Link', 'BrokenLink', 'RealFile'];
 export const isDeletable = ({ kind }: MediaFile) => DELETABLE.includes(kind);
@@ -36,6 +36,7 @@ export function mediaFiles(kind: MediaKind, { files, folders }: MediaPage, use: 
         .map(file => fileRow(file, file.path.slice(folderOf(file.path).length + 1), use));
     const notes = folders.flatMap(({ path, obstacle }) => obstacle ? [element('p', 'hopparrHelp', `${texts().folderStays[obstacle]} ${path}`)] : []);
     const heading = element('h2', 'hopparrHeading', texts().files);
+    if (files.length === 0) return element('div', 'hopparrStack', heading, ...notes, emptyState(texts().noFiles, 'folder_open'));
     if (kind === 'movies') {
         const groups = groupBy(files, ({ path }) => folderOf(path));
         return element('div', 'hopparrStack', heading, ...notes, ...[...groups].flatMap(([folder, inside]) => [
@@ -116,7 +117,7 @@ function disclosure(isOpen: boolean, content: Node[], onToggle: (isOpen: boolean
     return created;
 }
 
-const episodeCount = (count: number) => count === 1 ? text('episode') : fill(text('episodes'), { count: `${count}` });
+export const episodeCount = (count: number) => count === 1 ? text('episode') : fill(text('episodes'), { count: `${count}` });
 
 /** For example "Hungarian (8/10), English" when two of ten episodes are only in English. */
 function languagesOf(episodes: MediaFile[], kind: 'audioLanguages' | 'subtitleLanguages') {

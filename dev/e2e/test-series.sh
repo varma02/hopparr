@@ -471,7 +471,7 @@ expect 'the folder is gone' "$(on_disk 'ls /media/series | grep -c "Quiet Marsh"
 wait_for 'Jellyfin noticed' 60 is_listed 'Quiet Marsh' ''
 
 say '== s. a season that the site has as two'
-expect 'TVDB has one season' "$(admin GET 'series/109/episode-order' | jq -c '[.choice, .automatic, (.orders | map([.type, .episodes]))]')" \
+expect 'TVDB has one season' "$(admin GET 'series/109/episode-order' | jq -c '[.choice, .automatic, (.orders | map([.type, [.seasons[].episodes]]))]')" \
   '[null,"alternate",[["default",[4]],["alternate",[2,2]]]]'
 request "$anna" 109 '[1]' > /dev/null
 ready 109 1

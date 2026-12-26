@@ -4,7 +4,7 @@ How Hopparr works inside, and why. Version 1.2 has everything that is described 
 
 ## How it fits together
 - **Hopparr container** (C#, .NET 10): nCore, matching, qBittorrent, import, limits, Discord, SQLite database. It sits on the same Docker network as Jellyfin and qBittorrent, with no public Traefik route.
-- **Jellyfin plugin** (C#, 12.4): adds movies and series that are not in the library to the search, and "My requests", problem reports and the admin panel. It forwards calls with the logged-in user's ID and a shared secret.
+- **Jellyfin plugin** (C#, 12.4): adds movies and series that are not in the library to the search, what is trending to the home screen, "My requests", problem reports and the admin panel. It forwards calls with the logged-in user's ID and a shared secret.
 - The plugin has to inject a script into the web page, because Jellyfin 12 search plugins can only return items already in the library. It does this through the File Transformation plugin, which has a build for 12.4. After a Jellyfin upgrade, Hopparr's UI returns once that plugin supports the new version. It is meant for browsers and for the desktop, Android and iOS apps, which all load the web interface.
 - **Dependencies:** ASP.NET, `Microsoft.Data.Sqlite`, and AngleSharp to read nCore pages. The UI is plain TypeScript with no framework. Small things are written by hand; for big ones an established library is used.
 - **UI language:** Hungarian and English, following Jellyfin's setting. Every text is in `translations/`, one file per language; the Discord messages have their own language setting.
@@ -49,9 +49,18 @@ This is about movies; [Series](#series) tells what is different there.
 - The login session is saved. When it expires, Discord alerts you, you enter a 2FA code in the admin panel, and waiting requests resume. Failed logins are never retried automatically, because they can trigger nCore's captcha.
 - Torrents seed forever, except for single episodes that a season pack has replaced. Deleting a movie asks separately about its torrent and warns if the seeding requirement isn't met (48 hours plus 0.4 hours per GB, reduced by the ratio reached).
 
+## Trending on the home screen
+- Two rows, for movies and for series, each with TMDB's first 20 of the week. The container keeps the lists for 6 hours, and compares them with the library at each call.
+- Movies are filtered as in the search, but those in the library stay. Series that TMDB has no TVDB ID for are left out, and so are those that it marks as adult or, with fewer than 50 votes, as softcore.
+- A click on something in the library opens its page in Jellyfin. If this user can't see it there, the dialog opens, as for everything else.
+- The rows go after "Next Up", else after the last "Continue Watching", "Listening" or "Reading", else to the top. Jellyfin only numbers its sections, so they are recognized by how they are built. KefinTweaks has sections of its own, with names.
+- The home screen never waits for the rows. A browser that showed them the last time keeps their place free, so that nothing moves when they come. When the answer fails, there are none.
+
 ## Limits and existing movies
 - A global default limit (X movies per Y days), a per-user override, and a per-user block.
 - A request over the limit waits for your approval in the admin panel, and the user sees "Waiting for approval". The nCore search starts once you approve it.
+- "My requests" shows how much of the limit is left, beside the list and always in view, on phones above it. The dialog says it next to the button. Users without a limit only see "No limit" on that page.
+- "My requests" starts with the five newest requests and the five newest reports, and "Load more" adds five. The search shows at most 16 movies and 16 series that are not in the library.
 - Jellyfin administrators are exempt from limits and blocks.
 - After a request is denied, nobody can request that movie or season for 90 days. The admin can change the number of days or make it forever, can still download the movie with a manual search, and can allow it again earlier.
 - The admin can pause, resume or stop a download. Stopping removes the torrent and, unless the admin says otherwise, what it has downloaded. The request then waits for the admin.

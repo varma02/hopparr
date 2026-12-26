@@ -99,7 +99,7 @@ public sealed class EpisodeOrderTests : SeasonScenario
         Assert.Equal((RequestStatus.NotFound, 0), (requests[0].Status, requests[0].Downloads.Count));
         Assert.Equal(["1-4", "5-8"], requests[1].Downloads.Select(d => $"{d.Episodes[0]}-{d.Episodes[^1]}"));
         Assert.False(HasTorrent("part 1") || HasTorrent("part 2"));
-        Assert.Equal([5, 5, 4, 4, 4], (await Server.Seasons.GetEpisodeOrderAsync(Id, default)).Orders[1].Episodes);
+        Assert.Equal([5, 5, 4, 4, 4], (await Server.Seasons.GetEpisodeOrderAsync(Id, default)).Orders[1].Seasons.Select(s => s.Episodes));
         // A pack with everything has all 22 of them.
         AddParts("all", 1, 5, 5, 4, 4, 4);
         var all = (await Server.Seasons.SearchReleasesAsync(Id, 2, null, default)).Single(f => f.Candidate.Release.Torrent.Id == "all").Candidate;
@@ -329,7 +329,7 @@ public sealed class EpisodeOrderTests : SeasonScenario
         var setting = await Server.Seasons.GetEpisodeOrderAsync(Id, default);
 
         Assert.Equal((null, "alternate"), (setting.Choice, setting.Automatic));
-        Assert.Equal([("default", null, "18"), ("alternate", "Parts", "10 8")], setting.Orders.Select(o => (o.Type, o.Name, string.Join(' ', o.Episodes))));
+        Assert.Equal([("default", null, "18"), ("alternate", "Parts", "10 8")], setting.Orders.Select(o => (o.Type, o.Name, string.Join(' ', o.Seasons.Select(s => s.Episodes)))));
         Server.Site.Failure = new SiteLoginRequiredException("ncore");
         await Server.RestartAsync();
         Assert.Equal("alternate", (await Server.Seasons.GetEpisodeOrderAsync(Id, default)).Automatic);

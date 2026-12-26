@@ -1,6 +1,7 @@
 using Hopparr.Server.Jellyfin;
 using Hopparr.Server.Movies;
 using Hopparr.Server.Requests;
+using Hopparr.Server.Shows;
 using Hopparr.Server.Storage;
 
 namespace Hopparr.Server.Api;
@@ -21,6 +22,15 @@ public static class UserEndpoints
             return found.Select(f => Show(f.Hit, f.Movie, current.SingleOrDefault(r => r.TmdbId == f.Movie.TmdbId)));
         });
 
+        api.MapGet("/movies/trending", async (
+            Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
+        {
+            var found = await service.GetTrendingAsync(lang, ct);
+            var current = await views.ShowAsync(service.GetCurrent(found.Select(f => f.Movie.TmdbId).ToHashSet()), lang, caller, ct);
+            return found.Select(f => new TrendingMovie(
+                Show(f.Hit, f.Movie, current.SingleOrDefault(r => r.TmdbId == f.Movie.TmdbId)), f.IsInLibrary));
+        });
+
         api.MapGet("/movies/{tmdbId:int}", async (
             int tmdbId, Language lang, Caller caller, RequestService service, RequestViews views, CancellationToken ct) =>
         {
@@ -35,6 +45,9 @@ public static class UserEndpoints
 
         api.MapGet("/requests", (Language lang, Caller caller, MovieStore requests, RequestViews views, CancellationToken ct) =>
             views.ShowAsync(requests.GetByUser(caller.UserId), lang, caller, ct));
+
+        api.MapGet("/quota", (Caller caller, RequestService movies, SeasonService series) =>
+            new RequestQuotas(movies.GetQuota(caller), series.GetQuota(caller)));
 
         api.MapGet("/downloads", (Language lang, Caller caller, MovieStore requests, RequestViews views, CancellationToken ct) =>
             // Not the extras, because the movie has a complete version then.

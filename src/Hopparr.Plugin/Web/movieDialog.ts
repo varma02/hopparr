@@ -1,6 +1,7 @@
 import { findInLibrary, type MovieResult } from './api';
 import { element } from './dom';
 import { mediaDialog } from './mediaDialog';
+import { quotaReminder } from './quota';
 import { playableAction, requestAction } from './requestStatus';
 import { text } from './texts';
 import { subtitle } from './titles';
@@ -15,8 +16,8 @@ export function openMovieDialog(movie: MovieResult) {
             TMDB: `https://www.themoviedb.org/movie/${movie.tmdbId}`,
         },
     });
-    const { status, choice } = requestAction(movie);
+    const { status, choice, isRequestable } = requestAction(movie);
     besidePoster.append(element('div', 'hopparrAction',
-        status, playableAction(movie, request => void goTo(findInLibrary(request), text('notInYourLibrary'))), choice));
+        status, playableAction(movie, request => void goTo(findInLibrary(request), text('notInYourLibrary'))), choice, quotaReminder('movies', isRequestable)));
     open();
 }

@@ -409,17 +409,26 @@ async function seriesOrder() {
     await card.waitFor();
     check('HTML stays text', await card.locator('b').count() === 0);
     const options = await order.locator('option').allInnerTexts();
-    check('each order with its episodes', options.join('|') === 'Automatic (now: Alternate order (<b>Streaming</b> Order))|TVDB\'s default order: 8, 8, 8|DVD order: 12, 12|Alternate order (<b>Streaming</b> Order): 4, 4, 4, 4, 4, 4', options.join('|'));
+    check('each order with its number of seasons', options.join('|') === 'Automatic (now: Alternate order (<b>Streaming</b> Order), 6 seasons)|TVDB\'s default order, 3 seasons|DVD order, 2 seasons|Alternate order (<b>Streaming</b> Order), 6 seasons', options.join('|'));
+    const seasons = async () => (await card.locator('.hopparrOrderSeason').allInnerTexts()).map(text => text.replace(/\s+/g, ' ')).join('|');
+    const inDvd = 'Season 1 12 episodes|Season 2 12 episodes';
     check('automatic at first', await order.inputValue() === '');
-    await appears('and what it means', card.getByText('Episodes per season: 4, 4, 4, 4, 4, 4', { exact: true }));
+    check('a card for each season', await seasons() === [1, 2, 3, 4, 5, 6].map(season => `Season ${season} 4 episodes`).join('|'), await seasons());
     await card.scrollIntoViewIfNeeded();
     await shot(page, 'series-order-en');
     await order.selectOption('dvd');
-    await appears('says it for the chosen one', card.getByText('Episodes per season: 12, 12', { exact: true }));
+    check('those of the chosen one', await seasons() === inDvd, await seasons());
+    await button(card, 'Reset').click();
+    check('Reset goes back to what is saved', await order.inputValue() === '' && (await seasons()).endsWith('Season 6 4 episodes'));
+    await order.selectOption('dvd');
     check('nothing is saved yet', (await adminApi(page, 'series/204/episode-order')).choice === null);
     await button(card, 'Save').click();
     await toast(page, 'saved', 'Saved.');
     check('the choice', (await adminApi(page, 'series/204/episode-order')).choice === 'dvd');
+    await order.selectOption('default');
+    await button(card, 'Reset').click();
+    check('Reset goes back to what was just saved', await order.inputValue() === 'dvd' && await seasons() === inDvd);
+    check('and saves nothing', (await adminApi(page, 'series/204/episode-order')).choice === 'dvd');
     await page.reload();
     await openMedia(page, 'Series', 'Common Ground');
     await card.waitFor();
@@ -434,7 +443,7 @@ async function seriesOrder() {
     await card.waitFor();
     check('nCore was never asked', (await order.locator('option').first().innerText()) === 'Automatic (nCore couldn\'t be asked yet)' && await order.inputValue() === 'alternate');
     await order.selectOption('');
-    check('so nobody knows the episodes', await card.getByText('Episodes per season').count() === 0);
+    check('so nobody knows the episodes', await seasons() === '');
     await button(header(page), 'Import from existing download').click();
     await button(modal(page), 'Next').click();
     await modal(page).getByLabel('Filter by name').fill('orchard');
@@ -458,7 +467,7 @@ async function seriesOrder() {
     const small = formOf(phone, 'Részek sorrendje az nCore-on');
     await small.waitFor();
     await small.scrollIntoViewIfNeeded();
-    await appears('hu: in full below the choice', small.getByText('Részek száma évadonként: 4, 4, 4, 4, 4, 4', { exact: true }));
+    check('hu: the seasons', (await small.locator('.hopparrOrderSeason').first().innerText()).replace(/\s+/g, ' ') === '1. évad 4 rész');
     await fitsPhone(phone, 'order', 'series-order-phone-hu');
     noErrors(phone);
 }

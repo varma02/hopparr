@@ -16,6 +16,9 @@ public static class SeriesEndpoints
                 ? throw new ApiException(ErrorCode.InvalidInput)
                 : (await service.SearchAsync(q, lang, ct)).Select(found => views.Show(found.Hit, found.IsInLibrary)));
 
+        series.MapGet("/trending", async (Language lang, SeasonService service, SeasonViews views, CancellationToken ct) =>
+            (await service.GetTrendingAsync(lang, ct)).Select(found => views.Show(found.Hit, found.IsInLibrary)));
+
         series.MapGet("/{tvdbId:int}", async (
             int tvdbId, Language lang, Caller caller, SeasonService service, SeasonViews views, CancellationToken ct) =>
         {

@@ -30,6 +30,7 @@ export type PosterIcon = 'movie' | 'tv';
 export function poster(url: string | null, icon: PosterIcon = 'movie'): HTMLElement {
     if (!url) return element('span', `cardImageIcon material-icons ${icon}`);
     const image = element('img', 'hopparrPoster');
+    image.loading = 'lazy';
     image.src = url;
     image.alt = '';
     image.addEventListener('error', () => image.replaceWith(poster(null, icon)));
