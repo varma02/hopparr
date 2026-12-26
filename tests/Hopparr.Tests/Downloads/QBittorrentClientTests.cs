@@ -194,6 +194,11 @@ public sealed class QBittorrentClientTests
         await client.SetPrioritiesAsync(Hash, Files(("a", FilePriority.Normal), ("d", FilePriority.High), ("e", FilePriority.Normal)), default);
         Assert.Equal(["", $"hash={Hash}&id=3&priority=6", $"hash={Hash}&id=4&priority=1"], server.Requests.Select(r => r.Body));
 
+        // More files come in a single call, and their order after that.
+        server.Requests.Clear();
+        await client.SetPrioritiesAsync(Hash, Files(("a", FilePriority.Normal), ("b", FilePriority.Maximum), ("c", FilePriority.Normal), ("d", FilePriority.Maximum), ("e", FilePriority.High)), default);
+        Assert.Equal(["", $"hash={Hash}&id=1%7C2&priority=1", $"hash={Hash}&id=1&priority=7"], server.Requests.Select(r => r.Body));
+
         static Dictionary<string, FilePriority> Files(params (string Name, FilePriority Priority)[] files) => files.ToDictionary(f => f.Name, f => f.Priority);
     }
 

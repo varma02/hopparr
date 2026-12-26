@@ -133,12 +133,19 @@ public sealed partial class QBittorrentClient(HttpClient http, QBittorrentSettin
 
     private async Task SetPrioritiesAsync(string hash, FileEntry[] files, IReadOnlyDictionary<string, FilePriority> wanted, CancellationToken ct)
     {
+        // Rarely, qBittorrent 5.2 does not do quick calls in their order, and one that was earlier wins, although it lists the files as
+        // asked for. So all files that are added come in the first call: then only their order can be lost, and none of them.
+        var added = files.Where(f => !f.IsWanted && wanted.ContainsKey(f.Name)).ToList();
+        if (added.Count > 0) await SetAsync(FilePriority.Normal, added);
         var changed = files
             // The order does not matter any more for a file that is complete.
             .Where(f => f.IsWanted != wanted.ContainsKey(f.Name) || (f.Progress < 1 && f.Priority != wanted.GetValueOrDefault(f.Name)))
-            .ToLookup(f => wanted.GetValueOrDefault(f.Name), f => f.Index);
-        foreach (var indexes in changed)
-            await PostAsync("torrents/filePrio", ct, ("hash", hash), ("id", string.Join('|', indexes)), ("priority", $"{(int)indexes.Key}"));
+            .Where(f => !added.Contains(f) || wanted[f.Name] != FilePriority.Normal)
+            .ToLookup(f => wanted.GetValueOrDefault(f.Name));
+        foreach (var same in changed) await SetAsync(same.Key, same);
+
+        Task SetAsync(FilePriority priority, IEnumerable<FileEntry> of) =>
+            PostAsync("torrents/filePrio", ct, ("hash", hash), ("id", string.Join('|', of.Select(f => f.Index))), ("priority", $"{(int)priority}"));
     }
 
     /// <summary>See <see cref="Contracts.ServerSettings.AddsUnreachablePeer"/>. The address is the discard port of qBittorrent's own machine.</summary>
