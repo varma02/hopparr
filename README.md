@@ -114,7 +114,7 @@ What has an open request is left out. A later scan doesn't report again what you
 **Fix** has Hopparr solve a problem, and **Fix all** every one of a kind. Folders are renamed and merged, after you have seen what changes. For the others, except a wrong title, Hopparr searches nCore once and downloads the best release that fits. If there is none, the problem says so. When a movie gets a better version, you choose what happens to the old one: remove it and delete its torrent once nCore's seeding requirement is met, remove it and keep the torrent, or keep both. The old version stays until Jellyfin has the new one.
 
 ## Update and back up
-The image has three kinds of tags: `1.2` is that version and never changes, `1` is the newest version 1.x, and `latest` is the newest of all. After 1.2, breaking changes only come with a new major version, such as 2.0.
+The image has three kinds of tags: `1.3` is that version and never changes, `1` is the newest version 1.x, and `latest` is the newest of all. After 1.2, breaking changes only come with a new major version, such as 2.0.
 
 The container and the plugin belong together, so update both:
 
