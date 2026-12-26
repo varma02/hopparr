@@ -110,6 +110,11 @@ This is about movies; [Series](#series) tells what is different there.
 - A whole movie or series is removed with its folder, whatever is in that. If the folder has something else in it too, or is the library itself or a link, only the videos and their subtitles go. The panel deletes only what it showed: when something has changed since, it shows the new list first.
 - Daily shows and anime with absolute numbering are left to the admin's manual search.
 
+## TVs
+- Jellyfin's app for LG TVs loads the web client from the server, and Hopparr with it. Such a TV keeps the browser it was sold with: Chrome 53 in 2018, 79 in 2021, 94 in 2023. The build converts the users' script for Chrome 53, and `oldBrowsers.ts` adds the few functions that are missing there. The admin panel is not converted.
+- Jellyfin's own search loads up to 800 results after nearly every letter and draws them all, which freezes a TV for seconds. Hopparr shortens each row to 20, on all devices. It trims the answer, because a smaller limit for the shared request would let episodes push out movies and shows.
+- In the TV layout there are no problem reports and no links to other sites, and nothing is asked while a video plays.
+
 ## Coding standards
 The rules for the code:
 - Simplest code that does the job: no unrequested features or options, and no abstraction with a single use. The interface for sites is there so that others can be added.
@@ -122,11 +127,13 @@ The rules for the code:
 ## How it is tested
 - **Unit tests** cover the container's rules, with invented site pages, movies and series. No page of nCore is in the repo.
 - **End to end:** real Jellyfin and qBittorrent with an invented site, from the request to the library: movies, packs with several seasons, a season that airs and is then replaced by its pack, reports and deletions.
+- **TVs:** `dev/tv-check.sh` opens Jellyfin's TV layout in the Chromes that LG's TVs have, from 53 (2018) to 94 (2023), and uses it with nothing but a remote's keys.
 - **Pages:** the plugin runs in a real Jellyfin against a stand-in for the container, in Chromium, on a desktop and a phone screen, in both languages.
 - **Demo:** a local copy of a real setup with other web plugins and the real nCore.
 
 ## What is left
 - **Not tried yet:** the phone and desktop apps, Firefox and Safari, Docker with Traefik, a large existing library, and "Reconnect to seeds faster" with real nCore torrents.
+- **Not tried on a real one:** LG's TVs, only their old browsers on a computer.
 - **Trial beside Radarr and Sonarr**, and then switch them off, together with Prowlarr, Seerr and the search of Jellyfin Enhanced.
 - **Not there:** specials, automatic downloads of daily shows and anime, automatic upgrades, sites other than nCore, and an image for ARM machines.
 - **Known limits:** after a movie is deleted, its old request still says "Ready".

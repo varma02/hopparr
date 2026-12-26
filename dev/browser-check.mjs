@@ -1081,6 +1081,27 @@ async function quota() {
     noErrors(page);
 }
 
+/** Jellyfin would show all of up to 800 results at once. */
+async function longSearch() {
+    const page = await login('anna', 'en-US', DESKTOP);
+    const asked = [];
+    page.on('request', request => { if (/[?&]searchTerm=winter/i.test(request.url())) asked.push(new URL(request.url())); });
+    await page.route(/\/Items\?.*limit=800/i, async route => {
+        const response = await route.fetch();
+        const answer = await response.json();
+        const many = Type => Array.from({ length: 90 }, (_, i) => ({ ...answer.Items[0], Id: `${Type}${i}`.padEnd(32, '0'), Type, Name: `${Type} ${i}` }));
+        await route.fulfill({ response, json: { ...answer, Items: [...many('Episode'), ...many('Movie'), ...many('Series')] } });
+    });
+    await search(page, 'winter');
+    const row = title => page.locator('.searchResults .verticalSection').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).locator('.card');
+    await appears('Jellyfin\'s movies', row('Movies').first());
+    for (const title of ['Movies', 'Shows', 'Episodes']) check(`20 of its ${title}`, await row(title).count() === 20, await row(title).count());
+    check('the best ones, in their order', /Movie 0/.test(await row('Movies').first().innerText()) && /Movie 19/.test(await row('Movies').last().innerText()));
+    check('as few of the smaller rows', asked.length > 1 && asked.every(url => ['20', '800'].includes(url.searchParams.get('limit') ?? url.searchParams.get('Limit'))), asked.map(url => url.pathname + url.searchParams.get('limit')).join());
+    await appears('and ours below', page.locator('.hopparrSearch .card').first());
+    noErrors(page);
+}
+
 async function quotaPhone() {
     const page = await login('anna', 'hu-HU', PHONE);
     await setLimits(page, { count: 9, days: 7 }, { count: 0, days: 30 });
@@ -1099,6 +1120,6 @@ async function quotaPhone() {
     noErrors(page);
 }
 
-const scenarios = { quota, quotaPhone, series, seriesAiring, seriesOthers, seriesPhone, requestingMore, requestingMorePhone, reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
+const scenarios = { longSearch, quota, quotaPhone, series, seriesAiring, seriesOthers, seriesPhone, requestingMore, requestingMorePhone, reporting, reportingPhone, watching, watchingPhone, twoPeople, languageSetting, lightTheme, desktopEnglish, phoneHungarian, legacyLayout, containerDown };
 await scenarios[process.argv[2]]();
 await finish();

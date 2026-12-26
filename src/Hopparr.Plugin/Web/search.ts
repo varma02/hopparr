@@ -1,6 +1,6 @@
 import { type MovieResult, searchMovies, searchSeries, type SeriesResult } from './api';
 import { card } from './card';
-import { button, element } from './dom';
+import { button, element, isTv } from './dom';
 import { openMovieDialog } from './movieDialog';
 import { refreshRequests } from './requests';
 import { briefStatus, requestAction, spinner } from './requestStatus';
@@ -21,11 +21,14 @@ const KINDS = [
 ] as const;
 
 let section: HTMLElement | undefined;
+/** Jellyfin's page around it. */
+let page: HTMLElement | undefined;
 let timer: number | undefined;
 /** The address of the search whose results are shown; undefined when a part of it failed. */
 let shown: string | undefined;
 
 export function showSearchSection(searchPage: HTMLElement) {
+    page = searchPage;
     section = element('div', 'hopparrSearch');
     searchPage.append(section);
     void refreshRequests();
@@ -54,6 +57,7 @@ async function search() {
     if (kinds.length === 0) {
         shown = address;
         section!.replaceChildren();
+        hideNoMatches(false);
         return;
     }
     const heading = element('h2', 'sectionTitle sectionTitle-cards padded-left padded-right', text('notInLibrary'));
@@ -64,19 +68,24 @@ async function search() {
     const outcome = element('div', '');
     // A newer search replaces all of this, and what this one still finds is not seen.
     section!.replaceChildren(heading, ...lists, outcome);
+    hideNoMatches(true);
     const answers = await Promise.all(kinds.map(async ({ find }, i) => {
         const cards = await find(query).catch(() => undefined);
-        if (cards?.length) lists[i]!.lastElementChild!.replaceWith(element('div', 'itemsContainer vertical-wrap padded-left padded-right', ...cards));
+        if (cards?.length) lists[i]!.lastElementChild!.replaceWith(element('div', `itemsContainer vertical-wrap padded-left padded-right ${isTv() ? 'itemsContainer-tv' : ''}`, ...cards));
         else lists[i]!.remove();
         return cards;
     }));
     heading.classList.toggle('hide', !answers.some(cards => cards?.length));
+    if (heading.isConnected) hideNoMatches(answers.some(cards => cards?.length));
     const failures = answers.filter(cards => !cards).length;
     outcome.replaceChildren(...failures ? [
         element('p', 'hopparrNote secondary padded-left padded-right', text(failures === kinds.length ? 'unavailable' : 'partlySearched')),
     ] : []);
     if (address === currentSearch().address) shown = failures ? undefined : address;
 }
+
+/** Jellyfin's message that the library has no match: there may be, or are, some to request. */
+const hideNoMatches = (isHidden: boolean) => page!.classList.toggle('hopparrFinds', isHidden);
 
 function movieCard(movie: MovieResult) {
     const onOpen = () => openMovieDialog(movie);

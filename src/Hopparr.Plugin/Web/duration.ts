@@ -11,6 +11,17 @@ export function duration(seconds: number) {
     const largest = parts.findIndex(part => part.value > 0);
     return parts.slice(largest, largest + 2)
         .filter(part => part.value > 0)
-        .map(({ unit, value }) => new Intl.NumberFormat(language(), { style: 'unit', unit, unitDisplay: 'long' }).format(value))
+        .map(({ unit, value }) => withUnit(value, unit))
         .join(' ');
+}
+
+const SYMBOLS: Record<string, string> = { day: 'd', hour: 'h', minute: 'min' };
+
+function withUnit(value: number, unit: string) {
+    try {
+        return new Intl.NumberFormat(language(), { style: 'unit', unit, unitDisplay: 'long' }).format(value);
+    } catch {
+        // Before Chrome 77. These are the same in every language.
+        return `${value} ${SYMBOLS[unit]}`;
+    }
 }

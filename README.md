@@ -11,7 +11,7 @@ It has two parts:
 - the **container** does the work. It has no user interface and is not reachable from outside;
 - the **Jellyfin plugin** adds search results, requests and an admin panel to Jellyfin's web interface. It talks to the container for the logged-in user.
 
-It works wherever Jellyfin's web interface does: in browsers, and in the desktop and phone apps that load it. Native TV apps cannot show it. So far it has been tested in Chromium-based browsers only.
+It works wherever Jellyfin's web interface does: in browsers, in the desktop and phone apps that load it, and in Jellyfin's app for LG TVs from 2018 on. On TVs everything works with the remote's arrow keys, "My requests" is a button at the top, and problems cannot be reported. Samsung's TVs load the web interface, too, but nobody has tried them. Native apps, such as the one for Android TV, cannot show Hopparr. So far it has been tested in Chromium-based browsers only.
 
 ## What you need
 - Jellyfin 12.4, with the [File Transformation](https://github.com/IAmParadox27/jellyfin-plugin-file-transformation) plugin in the version made for 12.4
@@ -57,6 +57,7 @@ If you use Jellyfin Enhanced, turn off its Seerr search. Otherwise users see two
 - **What can be requested:** movies that are out digitally, on a streaming platform or on disc, or whose cinema release was a year ago; and seasons of which at least one episode has aired.
 - **Limits:** none at first. Under Users you can set one for everybody and different ones for single users, or block a user. Movies and seasons are counted separately. A request over the limit waits for your approval. Jellyfin administrators have no limit.
 - **Denying:** you can give a reason, which the user sees. The movie or season cannot be requested again for 90 days. You can change that time in the settings, or allow it again earlier.
+- **Shorter search:** Jellyfin's own search shows at most 20 results in each row, so that it stays fast on TVs and phones. More letters find what is further down.
 - **Asking together:** when something is already requested, others can join the request, and see its status under "My requests", too.
 
 ## Which release it picks
@@ -135,6 +136,7 @@ tests/live-qbittorrent.sh   # the qBittorrent client with a real qBittorrent
 tests/live-jellyfin.sh      # the series library with a real Jellyfin
 dev/e2e/up.sh && dev/e2e/test.sh && dev/e2e/test-series.sh; dev/e2e/down.sh   # whole requests with both (podman, 5 GB of disk space, half an hour)
 dev/test-server.sh          # Jellyfin with an invented Hopparr, for the browser checks in dev/browser-check.mjs and dev/panel-check.mjs (podman)
+dev/tv-check.sh             # the same server in the old browsers of LG TVs, with a remote's keys (podman)
 dev/demo/demo.sh start      # a local demo with the real nCore and other web plugins (podman)
 ```
 

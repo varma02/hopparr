@@ -2,6 +2,7 @@ import {
     createRequest, createSeasonRequests, getQuotas, getRequest, getRequests, getSeasonRequests, getSeries,
     type MovieResult, type RefusalReason, type RequestQuotas, type RequestStatus, type RequestView, type SeasonRequestView, type SeriesView,
 } from './api';
+import { isTv } from './dom';
 import { fill, text } from './texts';
 import { seasonTitle } from './titles';
 
@@ -74,7 +75,8 @@ export async function refreshRequests() {
 /** Fast while something on screen can move, slow otherwise, never in a hidden tab. */
 export function startPolling() {
     setInterval(() => {
-        if (document.hidden || !window.ApiClient?.getCurrentUserId()) return;
+        // A TV has enough to do with playing a video.
+        if (document.hidden || !window.ApiClient?.getCurrentUserId() || isTv() && document.querySelector('.videoPlayerContainer')) return;
         const isAnythingShown = [...views.keys()].some(shown => shown.isConnected);
         const requests = [
             ...own ?? [],

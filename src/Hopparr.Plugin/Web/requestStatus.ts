@@ -101,4 +101,4 @@ export function watchWarning({ waitSeconds }: Pick<RequestView, 'waitSeconds'>) 
 
 export const blockText = ({ until }: NonNullable<RequestView['block']>) => until === null
     ? text('blockedForever')
-    : fill(text('blockedUntil'), { date: new Date(until).toLocaleDateString(document.documentElement.lang, { dateStyle: 'long' }) });
+    : fill(text('blockedUntil'), { date: new Date(until).toLocaleDateString(document.documentElement.lang, { year: 'numeric', month: 'long', day: 'numeric' }) });

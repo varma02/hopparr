@@ -53,10 +53,12 @@ public sealed class ScriptInjection(ILogger<ScriptInjection> logger) : IHostedSe
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    /// <summary>Changes nothing in a file without a head, such as the web client's chunks.</summary>
+    /// <summary>
+    /// Changes nothing in a file without a head, such as the web client's chunks. The script is no module: old TVs would skip it.
+    /// </summary>
     public static string AddScript(IndexHtml file)
     {
         var build = typeof(ScriptInjection).Module.ModuleVersionId;
-        return file.Contents.Replace("</head>", $"<script type=\"module\" src=\"../Hopparr/main.js?v={build:N}\"></script></head>");
+        return file.Contents.Replace("</head>", $"<script defer src=\"../Hopparr/main.js?v={build:N}\"></script></head>");
     }
 }

@@ -1,4 +1,4 @@
-import { closeButton, element, poster, type PosterIcon } from './dom';
+import { closeButton, element, isTv, poster, type PosterIcon } from './dom';
 import { text } from './texts';
 
 interface Media {
@@ -23,7 +23,8 @@ export function mediaDialog({ title, subtitle, posterUrl, icon, links, overview 
     const besidePoster = element('div', 'hopparrDialogText',
         element('h2', '', title),
         element('div', 'secondary', subtitle),
-        element('div', 'hopparrLinks', ...Object.entries(links).map(([label, address]) => link('button-link emby-button', label, address))),
+        // From a TV's app there is no way back from another site.
+        element('div', 'hopparrLinks', ...isTv() ? [] : Object.entries(links).map(([label, address]) => link('button-link emby-button', label, address))),
         element('p', '', overview || text('noOverview')));
     dialog.append(closeButton(() => close(dialog)), element('div', 'hopparrDialogContent',
         element('div', 'hopparrDialogPoster', poster(posterUrl, icon)),
@@ -33,7 +34,12 @@ export function mediaDialog({ title, subtitle, posterUrl, icon, links, overview 
     return {
         dialog,
         besidePoster,
-        open: () => { closed = open(dialog); },
+        open: () => {
+            // With a remote, the first thing to do has the focus, not the X.
+            const first = isTv() && dialog.querySelector<HTMLElement>('.hopparrSeason:not(.hide) > input:not([hidden]), .hopparrAction button:not(.hide)');
+            if (first) first.autofocus = true;
+            closed = open(dialog);
+        },
         /** Leaves for the first of these items' own page, or says what is missing. */
         goTo: async (itemIds: Promise<string[]>, missing: string) => {
             const [itemId] = await itemIds.catch(() => []);
@@ -58,5 +64,7 @@ export function link(className: string, label: string, address: string) {
     created.href = address;
     created.target = '_blank';
     created.rel = 'noreferrer';
+    // It would lead out of the TV's app, and take the focus on the way to a button.
+    if (isTv()) created.tabIndex = -1;
     return created;
 }

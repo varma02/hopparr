@@ -96,13 +96,19 @@ function openSeriesDialog(series: SeriesView, isOnItsPage: boolean) {
     // TheTVDB's terms ask for the credit.
     dialog.append(list, element('div', 'hopparrAction hopparrSeasonsAction',
         status, send, quotaReminder('series', () => !send.classList.contains('hide')), link('hopparrCredit', text('tvdbCredit'), 'https://thetvdb.com')));
-    open();
     keepUpdated(list, draw, { series });
+    open();
 }
 
 function seasonRow(name: string) {
     const box = element('input', '');
     box.type = 'checkbox';
+    // Browsers only know the space bar, which a remote doesn't have. Jellyfin's own checkboxes do the same.
+    box.addEventListener('keydown', event => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        box.click();
+    });
     const state = element('div', 'hopparrSeasonState');
     const row = element('label', 'hopparrSeason', element('div', '', element('div', '', name), state), box);
     return {

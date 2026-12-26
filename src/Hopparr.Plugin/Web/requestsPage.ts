@@ -1,5 +1,5 @@
 import { findInLibrary, findSeriesInLibrary, getMovie, type RequestView, type SeasonRequestView } from './api';
-import { element, poster, type PosterIcon, progressBar } from './dom';
+import { element, isTv, poster, type PosterIcon, progressBar } from './dom';
 import { showItem } from './mediaDialog';
 import { openMovieDialog } from './movieDialog';
 import { pagedList } from './pagedList';
@@ -40,7 +40,7 @@ export function showRequestsPage(fallbackPage: HTMLElement) {
         quota.append(quotaBox());
     });
     // Without an answer, the list above says that Hopparr isn't available.
-    void reportsSection().then(section => reports.replaceChildren(...section), () => {});
+    if (!isTv()) void reportsSection().then(section => reports.replaceChildren(...section), () => {});
 }
 
 const movieRow = (first: RequestView) => requestRow(first, () => own, {

@@ -1,3 +1,4 @@
+import { element, isTv } from './dom';
 import { REQUESTS_ROUTE } from './requestsPage';
 import { text } from './texts';
 
@@ -10,9 +11,27 @@ const PLACES = [
     { menu: '.mainDrawer', neighbor: 'a[href="#/home"]' },
 ];
 
+/** TVs have no menu, only buttons at the top. Called for each page: the first one can come before the login. */
+export function showTvMenuEntry() {
+    const neighbor = document.querySelector('.skinHeader .headerSearchButton');
+    if (!neighbor) return;
+    let entry = document.querySelector<HTMLElement>('.hopparrTvEntry');
+    if (!entry) {
+        entry = neighbor.cloneNode() as HTMLElement;
+        entry.classList.remove('headerSearchButton');
+        entry.classList.add('hopparrTvEntry');
+        entry.append(element('span', 'material-icons playlist_add_check'));
+        entry.addEventListener('click', () => { location.hash = REQUESTS_ROUTE; });
+        neighbor.before(entry);
+    }
+    entry.title = text('myRequests');
+    entry.classList.toggle('hide', !window.ApiClient?.getCurrentUserId());
+}
+
 /** Jellyfin rebuilds its menus on login, logout and layout changes, and may switch language after building them. */
 export function keepMenuEntry() {
-    const update = () => PLACES.forEach(place => updateEntry(place.menu, place.neighbor));
+    // On TVs none of these is there, and looking for them after each change would cost time.
+    const update = () => !isTv() && PLACES.forEach(place => updateEntry(place.menu, place.neighbor));
     new MutationObserver(update).observe(document.body, { childList: true, subtree: true });
     new MutationObserver(update).observe(document.documentElement, { attributeFilter: ['lang'] });
 }
