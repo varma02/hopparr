@@ -277,7 +277,7 @@ expect 'the folder' "$(jq -c '.finding | [.files, .folder]' <<< "$found")" "[[\"
 id="$(jq -r .report.id <<< "$found")"
 expect 'what would change' "$(admin GET "reports/$id/fix" | jq '.moves | length')" 2
 expect 'it is fixed' "$(fix "$id")" Running
-expect 'at once' "$(on_disk "ls '/media/movies/$third'")" "$third - BluRay-720p.mkv"$'\n'poster.jpg
+expect 'at once' "$(on_disk "LC_ALL=C ls '/media/movies/$third'")" "$third - BluRay-720p.mkv"$'\n'poster.jpg
 solved "$id" 'and solved when Jellyfin knows'
 expect 'Jellyfin has it there' "$(in_jellyfin 3 | jq -r .Path)" "/media/movies/$third/$third - BluRay-720p.mkv"
 expect 'and still knows that anna saw it' "$(get "$anna" 'Items?recursive=true&includeItemTypes=Movie&searchTerm=third' | jq -c '.Items[0].UserData.Played')" true
@@ -297,6 +297,19 @@ expect 'the old version is gone' "$(versions 'Iron Meadow')" "[[1080,\"$iron - B
 streams 'Iron Meadow' Iron.Meadow.2020.1080p.mkv
 expect 'its torrent still has to seed' "$(qbt info | jq '[.[] | select(.name == "Iron.Meadow.2020.mkv")] | length')" 1
 admin PATCH settings "{\"profile\":$before}" > /dev/null
+
+say '== t. the page of a movie, which is removed with its folder'
+page="$(admin GET 'media/movies?id=3&lang=en')"
+expect 'what it is' "$(jq -c '[.info.title, .info.year, .info.imdbId, (.items | length)]' <<< "$page")" '["Third Shore",2020,"tt0000003",1]'
+expect 'its folder' "$(jq -c .folders <<< "$page")" "[{\"path\":\"/media/movies/$third\",\"obstacle\":null}]"
+expect 'everything in it' "$(jq -c '[.files[] | [(.path | split("/")[-1]), .kind, .video != null]] | sort' <<< "$page")" "[[\"$third - BluRay-720p.mkv\",\"Link\",true],[\"poster.jpg\",\"RealFile\",false]]"
+media='{"id":3,"itemId":null}'
+files="$(admin POST media/movies/deletion-preview "{\"media\":$media,\"paths\":null}" | jq -c '{files, realVideos}')"
+expect 'nothing is left behind' "$(admin POST media/movies/deletion "$(jq -c --argjson media "$media" '. + {media: $media, paths: null, torrents: [], otherLinks: []}' <<< "$files")" | jq -c .leftBehind)" '[]'
+expect 'the folder is gone' "$(on_disk 'ls /media/movies | grep -c Third || true')" 0
+expect 'the download is not' "$(qbt info | jq '[.[] | select(.name | startswith("Third"))] | length')" 1
+gone 3
+expect 'the page works without files' "$(admin GET 'media/movies?id=3&lang=en' | jq -c '[.info.title, .items, .files]')" '["Third Shore",[],[]]'
 
 say '== Discord got'
 discord

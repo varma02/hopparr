@@ -126,6 +126,10 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 @keyframes hp-appear { from { opacity: 0; transform: scale(0.95); } }
 
 .hopparrUi.hp-modal { width: 36rem; max-width: calc(100vw - 2rem); border: 1px solid var(--line); border-radius: var(--radius-box); background: var(--surface); box-shadow: 0 25px 50px -12px oklch(0% 0 0 / 50%); }
+/* It stays at its top when the releases come, although Jellyfin focuses the button below them, which stays in view. */
+.hopparrUi.hopparrWide { width: 72rem; max-height: calc(100dvh - 2rem); overflow-y: auto; overflow-anchor: none; }
+.hopparrWide > .hopparrModalContent { padding-bottom: 0; }
+.hopparrWide > .hopparrModalContent > .hp-modal-action { position: sticky; z-index: 1; bottom: 0; margin-inline: -1.5rem; padding: 0.75rem 1.5rem; border-top: 1px solid var(--line); background: var(--surface); }
 .hopparrModalContent { display: flex; flex-direction: column; gap: 0.75rem; padding: 1.5rem; overflow-wrap: anywhere; }
 .hp-modal-action { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem; }
 
@@ -179,39 +183,37 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 .hopparrSearchForm { display: flex; flex-flow: row wrap; align-items: flex-end; gap: 1rem; }
 .hopparrSearchForm > .hp-fieldset { flex: 1 1 14rem; }
 .hopparrSearchForm > .hp-fieldset + .hp-fieldset { flex: 0 1 14rem; }
+.hopparrSearchForm > .hopparrChoice { min-height: var(--size); padding-block: 0; }
 .hopparrMovies { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 40%), 1fr)); gap: 1rem; }
 .hopparrMovies > .hopparrMovie { gap: 0.4rem; padding: 0.75rem; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; transition: border-color 0.2s; }
 .hopparrMovie:hover { border-color: var(--primary-text); }
 .hopparrMovie > .hopparrThumb { width: 100%; height: auto; margin-bottom: 0.25rem; aspect-ratio: 2 / 3; font-size: 3rem; }
 .hopparrMovie > .hopparrBadges { margin-top: auto; }
-.hopparrMovies > .hopparrSearchingCard { align-items: center; justify-content: center; min-height: 14rem; color: var(--muted); text-align: center; }
-.hopparrMovieHeader { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: repeat(3, auto) 1fr; gap: 1rem 1.5rem; }
-.hopparrMovieHeader > .hopparrThumb { grid-row: 1 / span 4; width: 13rem; height: 19.5rem; font-size: 4rem; }
-.hopparrMovieHeader > .hp-btn { justify-self: start; }
+.hopparrPosterSize { position: absolute; top: 0.4rem; right: 0.4rem; padding: 0.1rem 0.5rem; border-radius: var(--radius-selector); background: rgb(0 0 0 / 80%); color: #fff; font-size: 0.8rem; font-weight: 600; }
+.hp-card.hopparrMovieHeader { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 1rem 1.5rem; }
+.hopparrMovieHeader > .hopparrThumb { grid-row: 1 / span 2; width: 13rem; height: 19.5rem; font-size: 4rem; }
+.hopparrMovieHeader > .hopparrButtons { justify-content: flex-start; }
+.hopparrUi .hopparrBack { align-self: flex-start; margin: -0.4rem 0 -0.4rem -0.75rem; padding-inline: 0.75rem; }
+.hopparrFacts > a { text-decoration: underline; }
 .hopparrChoices { display: flex; gap: 1rem; }
 .hopparrChoices > .hp-fieldset { width: 14rem; }
-.hopparrMovieName > .hp-btn { margin-inline-start: -0.75rem; padding-inline: 0.75rem; }
-.hopparrUi .hopparrMovieName > .hopparrHeading { margin-top: 0; font-size: 1.5rem; }
+.hopparrUi .hopparrMovieHeader .hopparrHeading { margin-top: 0; font-size: 1.5rem; }
 .hopparrReleaseAction { display: flex; flex-direction: column; align-items: stretch; align-self: center; gap: 0.5rem; flex: 0 0 13rem; }
 /* The button's own "disabled" look is enough for it. */
 .hopparrOwned > .hopparrRowBody { opacity: 0.55; filter: grayscale(1); }
 .hopparrReleaseName { color: inherit; font-weight: 600; text-decoration: none; }
 .hopparrReleaseName:hover { text-decoration: underline; }
 
-.hopparrVersion { display: flex; gap: 1rem; }
-.hopparrVersion + .hopparrVersion { padding-top: 0.75rem; border-top: 1px dashed var(--line); }
+.hopparrFile { align-items: center; padding-block: 0.75rem; }
 
 .hopparrDisclosure { display: flex; align-items: center; gap: 0.5rem; min-width: 0; min-height: var(--size); margin: 0; padding: 0; border: 0; border-radius: var(--radius-field); background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
 .hopparrTitleRow > .hopparrDisclosure { flex: 1 1 14rem; }
 .hopparrDisclosure > .hp-icon { top: 0; color: var(--muted); font-size: 1.6rem; transition: rotate 0.2s; }
 .hopparrDisclosure:not([aria-expanded="true"]) > .hp-icon { rotate: -90deg; }
-.hopparrLibrarySeries { align-items: center; }
-.hopparrLibrarySeries:has(.hopparrSeasonList) { align-items: flex-start; }
-.hopparrSeasonList { display: flex; flex-direction: column; }
-.hopparrSeasonPart { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.hopparrSeasonPart { flex-direction: column; gap: 0.25rem; }
 .hopparrSeasonPart > .hopparrFacts { padding-inline-start: 2.1rem; }
 .hopparrSeasonName { margin-inline-end: 0.4rem; font-weight: 600; }
-.hopparrEpisodes { display: flex; flex-direction: column; gap: 0.75rem; margin: 0.5rem 0 0.25rem 2.1rem; padding: 0.9rem 1rem; border-radius: var(--radius-field); background: var(--inset); }
+.hopparrEpisodes { margin: 0.5rem 0 0.25rem 2.1rem; border-radius: var(--radius-field); background: var(--inset); }
 .hopparrEpisodes:empty { display: none; }
 .hopparrEpisodeName { margin-inline-end: 0.4rem; font-weight: 600; }
 
@@ -274,15 +276,17 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
 @media (max-width: 900px) {
     .hopparrPanelContent { padding: 1rem 0.75rem 4rem; }
     .hp-card:not(.hp-list) { padding: 1rem; }
-    .hp-list-row, .hopparrVersion { flex-wrap: wrap; }
-    .hopparrVersion > .hopparrRowBody { flex-basis: 100%; }
+    .hp-list-row:not(.hopparrSeasonPart) { flex-wrap: wrap; }
+    .hopparrFile > .hopparrRowBody { flex-basis: 100%; }
     .hp-list-row > .hopparrButtons { flex-basis: 100%; max-width: none; }
     .hopparrRequest > .hopparrButtons:has(> .hopparrPair) { width: auto; }
     .hopparrRelease > :is(.hopparrRowBody, .hopparrReleaseAction) { flex-basis: 100%; }
     /* The poster only stands beside the title. */
-    .hopparrMovieHeader { gap: 1rem; }
-    .hopparrMovieHeader > .hopparrThumb { grid-row: auto; width: 5.5rem; height: 8.25rem; font-size: 2rem; }
-    .hopparrMovieHeader > :not(.hopparrThumb, .hopparrMovieName) { grid-column: 1 / -1; }
+    .hp-card.hopparrMovieHeader { display: flow-root; }
+    .hopparrMovieHeader > .hopparrThumb { float: left; width: 5.5rem; height: 8.25rem; margin: 0 1rem 0.5rem 0; font-size: 2rem; }
+    .hopparrMovieHeader > .hopparrRowBody { display: block; }
+    .hopparrMovieHeader > .hopparrRowBody > :not(.hopparrBack) { margin-top: 0.5rem; }
+    .hopparrMovieHeader > .hopparrButtons { clear: both; padding-top: 1rem; }
     .hopparrRank { align-items: flex-start; gap: 0.6rem; }
     .hopparrQuality { flex-wrap: wrap; }
     .hopparrQuality { gap: 0.25rem; }
@@ -294,10 +298,8 @@ textarea.hp-input { height: auto; min-height: 5rem; padding-block: 0.5rem; resiz
     .hopparrLimit, .hopparrLimit:has(> .hopparrUser) { grid-template-columns: minmax(0, 1fr); }
     .hopparrLimit > .hp-badge { grid-column: auto; }
     .hopparrUser:has(~ .hopparrLimitEditor) { height: auto; margin-top: 0; }
-    /* The seasons need the whole width. */
-    .hopparrLibrarySeries:has(.hopparrSeasonList) > .hopparrThumb { display: none; }
     .hopparrSeasonPart > .hopparrFacts { padding-inline-start: 0; }
-    .hopparrEpisodes { margin-inline-start: 0; padding: 0.75rem; }
+    .hopparrEpisodes { margin-inline-start: 0; }
 }
 
 .hopparrSwitch { align-self: flex-start; }

@@ -8,7 +8,7 @@ import { button, cardTitle, icon, problemAlert, toast, waiting } from './ui';
 export interface Section {
     root: HTMLElement;
     /** Called each time the admin opens the tab, or another view in it. */
-    open(view: View): void;
+    open(view: View, isBack: boolean): void;
 }
 
 const POLL = 5_000;
@@ -45,6 +45,9 @@ export function loadedSection(load: () => Promise<Node[]>) {
         },
     };
 }
+
+/** Whether what was loaded then needs no reload yet. Some things change without the panel, for example when a download ends. */
+export const isFresh = (loadedAt: number) => Date.now() - loadedAt < 30_000;
 
 /** Content that is loaded again and again. Only the latest answer is shown: an earlier one may arrive after it. */
 export function latestContent() {
@@ -163,7 +166,7 @@ export function choice(name: string, label: string, ...details: Node[]) {
     return created;
 }
 
-export const checkbox = (label: string, help: string) => option('checkbox', label, [element('span', 'hopparrHelp', help)]);
+export const checkbox = (label: string, help?: string) => option('checkbox', label, help ? [element('span', 'hopparrHelp', help)] : []);
 
 function option(type: 'radio' | 'checkbox', label: string, details: Node[]) {
     const created = element('input', `hp-${type}`);

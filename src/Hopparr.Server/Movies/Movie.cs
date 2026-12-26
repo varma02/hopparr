@@ -45,6 +45,9 @@ public sealed record MovieDetails(
     string? EnglishOverview,
     bool IsErotic)
 {
+    /// <summary>TMDB's. It has names for them in each language.</summary>
+    public IReadOnlyList<int> GenreIds { get; init; } = [];
+
     public MovieHit ShowIn(Language language) => new(
         Movie.TmdbId, Movie.TitleIn(language), language == Language.Hungarian ? HungarianOverview : EnglishOverview, Movie.PosterUrl);
 

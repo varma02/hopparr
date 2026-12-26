@@ -1,10 +1,8 @@
 import { element } from './dom';
 import { attentionList } from './panel/attention';
 import type { Section } from './panel/forms';
-import { libraryMoviesSection } from './panel/libraryMovies';
-import { librarySeriesSection } from './panel/librarySeries';
-import { manualSearchSection } from './panel/manualSearch';
-import { navigation, type View } from './panel/navigation';
+import { mediaSection } from './panel/mediaSection';
+import { navigation } from './panel/navigation';
 import panelCss from './panel/panel.css' with { type: 'text' };
 import { profileSection } from './panel/profile';
 import { reportsSection } from './panel/reports';
@@ -15,7 +13,7 @@ import { icon, problemAlert, toasts } from './panel/ui';
 import { usersSection } from './panel/users';
 
 const ICONS: Record<Tab, string> = {
-    requests: 'inbox', reports: 'flag', search: 'search', movies: 'movie', series: 'tv', profile: 'high_quality', users: 'group',
+    requests: 'inbox', reports: 'flag', movies: 'movie', series: 'tv', profile: 'high_quality', users: 'group',
     settings: 'settings',
 };
 
@@ -27,9 +25,8 @@ export default function (page: HTMLElement) {
     const sections: Record<Tab, Section> = {
         requests: requestsSection(view => go(view), requestCount.show),
         reports: reportsSection(view => go(view), reportCount.show),
-        search: manualSearchSection(view => go(view)),
-        movies: libraryMoviesSection(view => go(view)),
-        series: librarySeriesSection(view => go(view)),
+        movies: mediaSection('movies', view => go(view)),
+        series: mediaSection('series', view => go(view)),
         profile: profileSection(),
         users: usersSection(),
         settings: settingsSection(() => void attention.refresh()),
@@ -37,23 +34,21 @@ export default function (page: HTMLElement) {
 
     const tabs = Object.keys(sections) as Tab[];
     const counts: Partial<Record<Tab, HTMLElement>> = { requests: requestCount.root, reports: reportCount.root };
-    let lastSearch: View = { tab: 'search' };
     const buttons = tabs.map(tab => {
         const created = element('button', 'hp-tab', icon(ICONS[tab]), texts().tabs[tab], ...counts[tab] ? [counts[tab]] : []);
         created.type = 'button';
-        created.addEventListener('click', () => go(tab === 'search' ? lastSearch : { tab }));
+        created.addEventListener('click', () => go({ tab }));
         return created;
     });
-    const go = navigation(page, view => {
+    const go = navigation(page, (view, isBack) => {
         const opened = view.tab;
-        if (opened === 'search') lastSearch = view;
         tabs.forEach((tab, i) => {
             buttons[i]!.ariaCurrent = `${tab === opened}`;
             sections[tab].root.classList.toggle('hide', tab !== opened);
         });
         // On a phone the tabs scroll sideways.
         buttons[tabs.indexOf(opened)]!.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        sections[opened].open(view);
+        sections[opened].open(view, isBack);
         void attention.refresh();
     });
 

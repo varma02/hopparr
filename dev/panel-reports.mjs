@@ -1,6 +1,6 @@
 // The scenarios of panel-check.mjs about the tab Problems.
 import { appears, check, DESKTOP, login, noErrors, PHONE, shot } from './browser.mjs';
-import { button, closed, field, fitsPhone, ID, modal, openPanel, openTab, STUB, toast, visible } from './panel.mjs';
+import { button, closed, fitsPhone, header, ID, modal, openPanel, openTab, search, STUB, toast, visible } from './panel.mjs';
 
 /** Reports a problem as the page's user, and returns the status of the answer. */
 const send = (page, itemId, problem, message) => page.evaluate(async body => {
@@ -57,7 +57,10 @@ async function reports() {
     // The way to another release, and back.
     await send(page, ids['Winter Sun'], 'Subtitles', '');
     await button(report('Winter Sun'), 'Search manually').click();
-    await appears('leads to the movie\'s releases', visible(page, '.hopparrMovieHeader').getByText('Winter Sun'));
+    // The stand-in's TMDB knows it by another title.
+    await appears('leads to the movie\'s releases', search(page).getByRole('heading', { name: 'The Lost Winter' }));
+    await page.goBack();
+    await search(page).waitFor({ state: 'detached' });
     await page.goBack();
     await appears('and back', button(report('Winter Sun'), 'Resolve'));
 
@@ -104,8 +107,11 @@ async function scan() {
     await shot(page, 'panel-scan-en');
 
     await button(problem('Missing seasons'), 'Search manually').click();
-    await appears('leads to the first missing season', visible(page, '.hopparrMovieHeader').getByText('Copper Valley'));
-    check('of the series', await field(page, 'Season').inputValue() === '1', await field(page, 'Season').inputValue());
+    await search(page).waitFor();
+    await appears('leads to the series', header(page).getByText('Copper Valley'));
+    check('and its first missing season', await search(page).getByLabel('Season', { exact: true }).inputValue() === '1');
+    await page.goBack();
+    await search(page).waitFor({ state: 'detached' });
     await page.goBack();
     await button(problem('Missing episodes'), 'Ignore').click();
     await appears('ignored like any other', problem('Missing episodes').getByText('Ignored', { exact: true }));

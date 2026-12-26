@@ -124,6 +124,7 @@ public static class AdminEndpoints
 
         admin.MapAdminRequestEndpoints();
         admin.MapAdminSeriesEndpoints();
+        admin.MapAdminMediaEndpoints();
     }
 
     private static AdminReportView Close(Guid id, ReportStatus status, ReportStore reports)

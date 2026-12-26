@@ -1,7 +1,7 @@
 // The scenarios of panel-check.mjs that are about more than one tab, or about who gets in.
 import { api, appears, BASE, check, DESKTOP, login, noErrors, PHONE, shot } from './browser.mjs';
 import {
-    button, closed, field, find, fitsPhone, formOf, found, ID, modal, movie, openPanel, openSite, openTab, readableIn, ready, release, row, setTheme, STUB, THEMES, toMovieSearch, visible,
+    button, closed, closeSearch, field, find, fitsPhone, formOf, found, header, ID, modal, openPanel, openSite, openTab, readableIn, ready, release, row, search, setTheme, STUB, THEMES, visible,
 } from './panel.mjs';
 import { approveAndDeny, requestsAtFirst } from './panel-requests.mjs';
 import { movieSearch, otherWords, requestReleases, slowReleases } from './panel-search.mjs';
@@ -40,14 +40,17 @@ async function phoneHungarian() {
     const fits = name => fitsPhone(page, name, `panel-phone-${name}-hu`);
     await fits('requests');
     await button(row(page, 'A néma kikötő'), 'Kézi keresés').click();
-    await appears('releases', visible(page, '.hopparrRelease'));
+    await ready(page);
     await fits('releases');
-    await appears('upload date', visible(page, '.hopparrRelease').first().getByText('Feltöltve: 2024. márc. 5.', { exact: true }));
+    await appears('upload date', search(page).locator('.hopparrRelease').first().getByText('Feltöltve: 2024. márc. 5.', { exact: true }));
     await release(page, 'CAM').scrollIntoViewIfNeeded();
     await fits('releases-rejected');
-    await toMovieSearch(page, 'Vissza a kereséshez');
+    await closeSearch(page, 'Bezárás');
+    await openTab(page, 'Filmek');
+    await page.locator('#hopparrPanel').getByLabel('Keresés a TMDB-n is').check();
     await find(page, 'nyár', 'Cím vagy IMDb-azonosító', 'Keresés');
     await found(page, 'Régi nyár').waitFor();
+    await visible(page, 'h2').getByText('Nincs a könyvtárban').scrollIntoViewIfNeeded();
     await fits('cards');
     await openTab(page, 'Minőség');
     await visible(page, '.hopparrQuality').first().waitFor();
@@ -83,64 +86,79 @@ async function backAndForward() {
         const current = await page.locator('#hopparrPanel:not(.hide) .hopparrTabs [aria-current=true]').innerText();
         check(name, current.includes(tab) && await content.count() > 0 && await page.locator('#hopparrPanel').count() === 1, current);
     };
-    const heading = title => visible(page, 'h2').getByText(title, { exact: true });
+    const searchIsOpen = async (name, isWanted) => {
+        await search(page).waitFor({ state: isWanted ? 'visible' : 'detached', timeout: 5000 }).catch(() => {});
+        check(name, await search(page).count() === (isWanted ? 1 : 0));
+    };
+    const title = name => header(page).getByText(name, { exact: true });
 
+    await openTab(page, 'Users');
     await openTab(page, 'Movies');
-    await movie(page, 'A Plain Link').waitFor();
-    await openTab(page, 'Manual search');
-    await find(page, 'harbor');
-    await found(page, 'Winter Harbor').waitFor();
     await find(page, 'summer');
     await found(page, 'Old Summer').click();
+    await title('Old Summer (1999)').waitFor();
+    await button(header(page), 'Manual search').click();
     await release(page, 'REMUX').waitFor();
     await page.goBack();
-    await isOpen('back to the search', 'Manual search', found(page, 'Old Summer'));
+    await searchIsOpen('back closes the search', false);
+    await isOpen('on the page of the movie', 'Movies', title('Old Summer (1999)'));
     await page.goBack();
-    await isOpen('back to the search before', 'Manual search', found(page, 'Winter Harbor'));
-    check('with what was typed', await field(page, 'Title or IMDb ID').inputValue() === 'harbor');
+    await isOpen('back to the movies', 'Movies', found(page, 'Old Summer'));
+    check('with what was typed', await field(page, 'Title or IMDb ID').inputValue() === 'summer');
     await page.goBack();
-    await page.goBack();
-    await isOpen('back to the movies', 'Movies', movie(page, 'A Plain Link'));
+    await isOpen('back to the tab before', 'Users', visible(page, '.hopparrLimit'));
     await page.goBack();
     await isOpen('back to the requests', 'Requests', row(page, 'Paper Lanterns'));
     await page.goBack();
     await page.waitForURL('**/#/dashboard').then(() => check('back from the first one leaves the panel', true), () => check('back from the first one leaves the panel', false, page.url()));
     await page.goForward();
     await isOpen('forward into the panel', 'Requests', row(page, 'Paper Lanterns'));
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 3; i++) {
         await page.goForward();
         await page.waitForTimeout(300);
     }
-    await isOpen('forward to the releases', 'Manual search', release(page, 'REMUX'));
+    await isOpen('forward to the movie', 'Movies', title('Old Summer (1999)'));
 
-    // Dialogs have their own entries.
+    // Dialogs over the search have their own entries.
+    await button(header(page), 'Manual search').click();
+    await release(page, 'CAM').waitFor();
     loads = 0;
     const cam = await release(page, 'CAM').elementHandle();
     await button(release(page, 'CAM'), 'Download').click();
     await modal(page).waitFor();
     await page.goBack();
     await closed(page);
-    await isOpen('back closes only the dialog', 'Manual search', heading('Old Summer (1999)'));
-    await openTab(page, 'Requests');
-    await row(page, 'Paper Lanterns').waitFor();
-    await page.goBack();
-    await isOpen('back at the releases', 'Manual search', heading('Old Summer (1999)'));
-    await page.waitForTimeout(500);
-    check('they were not loaded again', loads === 0 && await cam.evaluate(node => node.isConnected), loads);
+    await searchIsOpen('back closes only the upper dialog', true);
+    check('the releases were not loaded again', loads === 0 && await cam.evaluate(node => node.isConnected), loads);
+    await closeSearch(page);
+    await isOpen('closing it by its button stays on the page', 'Movies', title('Old Summer (1999)'));
     await page.reload();
-    await isOpen('still there after a reload', 'Manual search', release(page, 'CAM'));
+    await isOpen('still there after a reload', 'Movies', title('Old Summer (1999)'));
     await page.goBack();
-    await isOpen('and back works', 'Manual search', found(page, 'Old Summer'));
+    await isOpen('and back works', 'Movies', found(page, 'A Plain Link'));
     await page.goForward();
-    await release(page, 'CAM').waitFor();
+    await title('Old Summer (1999)').waitFor();
+    await button(header(page), 'Manual search').click();
     await button(release(page, 'CAM'), 'Download').click();
     await button(modal(page), 'Download').click();
     await isOpen('a confirmed download leads to the requests', 'Requests', row(page, 'Old Summer'));
     await page.waitForTimeout(1000);
     await isOpen('and stays there', 'Requests', row(page, 'Old Summer'));
+    await searchIsOpen('without the search', false);
     await page.goBack();
-    await isOpen('back to the releases', 'Manual search', release(page, 'CAM'));
-    await appears('which know of the download', release(page, 'CAM').getByText('Downloading', { exact: true }));
+    await isOpen('back to the movie', 'Movies', title('Old Summer (1999)'));
+
+    // From a request to the search of its movie.
+    await openTab(page, 'Requests');
+    await button(row(page, 'The Silent Quay'), 'Search manually').click();
+    await searchIsOpen('the search is open at once', true);
+    await closeSearch(page);
+    await page.goBack();
+    await isOpen('back to the requests', 'Requests', row(page, 'The Silent Quay'));
+    await page.goForward();
+    await isOpen('forward to the page', 'Movies', title('The Silent Quay (2012)'));
+    await page.waitForTimeout(1000);
+    await searchIsOpen('which does not open the search again', false);
 
     // Other pages in between.
     await page.evaluate(() => { location.hash = '#/dashboard/users'; });
@@ -152,11 +170,11 @@ async function backAndForward() {
     await page.goBack();
     await page.waitForTimeout(1000);
     await page.goBack();
-    await isOpen('back in the earlier visit', 'Manual search', release(page, 'CAM'));
+    await isOpen('back in the earlier visit', 'Movies', title('The Silent Quay (2012)'));
     await page.locator('a[href*="configurationpage?name=Hopparr"]').click();
     await openTab(page, 'Movies');
     await page.goBack();
-    await isOpen('also after Jellyfin\'s link to this same page', 'Manual search', heading('Old Summer (1999)'));
+    await isOpen('also after Jellyfin\'s link to this same page', 'Movies', title('The Silent Quay (2012)'));
     noErrors(page);
 }
 
@@ -188,8 +206,16 @@ async function themes() {
         await closed(page);
         await button(row(page, 'The Silent Quay'), 'Search manually').click();
         await ready(page);
-        await readable('releases');
-        for (const [tab, content] of [['Movies', '.hopparrLibraryMovie'], ['Quality', '.hopparrQuality'], ['Users', '.hopparrLimit'], ['Settings', '.hp-status']]) {
+        await readable('releases', '.hp-modal');
+        await closeSearch(page);
+        await openTab(page, 'Movies');
+        await find(page, 'a plain link');
+        await page.waitForFunction(() => document.querySelectorAll('.hopparrMovie').length === 1);
+        await readable('movies');
+        await found(page, 'A Plain Link').click();
+        await visible(page, '.hopparrFile').first().waitFor();
+        await readable('movie');
+        for (const [tab, content] of [ ['Quality', '.hopparrQuality'], ['Users', '.hopparrLimit'], ['Settings', '.hp-status']]) {
             await openTab(page, tab);
             await visible(page, content).first().waitFor();
             await readable(tab.toLowerCase());
@@ -232,7 +258,7 @@ async function errors() {
 async function forbidden() {
     const page = await login('anna', 'en-US', DESKTOP);
     const forged = { 'X-Hopparr-Admin': 'true', 'X-Hopparr-User': '00000000-0000-0000-0000-000000000001', 'X-Hopparr-Secret': 'stub-secret' };
-    for (const path of ['requests', 'reports', 'settings', 'site', 'discord', 'library', 'users/limits', 'movies/1/releases', 'series/requests', 'series/1/releases', 'library/series', `library/series/${ID}`, `downloads/${'a'.repeat(40)}/episodes`, 'movies?q=a', 'downloads', `downloads/${'a'.repeat(40)}/videos`, 'library/movies', `library/movies/${ID}/versions/${ID}/deletion`]) {
+    for (const path of ['requests', 'reports', 'settings', 'site', 'discord', 'library', 'users/limits', 'movies/1/releases', 'series/requests', 'series/1/releases', 'library/series', `library/series/${ID}`, `downloads/${'a'.repeat(40)}/episodes`, 'movies?q=a', 'downloads', `downloads/${'a'.repeat(40)}/videos`, 'library/movies', `library/movies/${ID}/versions/${ID}/deletion`, 'media/movies?id=1', 'media/series?id=1']) {
         check(`${path} refused`, (await api(page, `Hopparr/Admin/${path}`, forged)).status === 403);
     }
     const write = await page.evaluate(async id => {
@@ -240,11 +266,11 @@ async function forbidden() {
         ApiClient.setRequestHeaders(headers);
         const call = async (method, path) => (await fetch(ApiClient.getUrl(`Hopparr/Admin/${path}`), { method, headers, body: '{}' })).status;
         return [await call('PUT', 'site/credentials'), await call('PUT', 'discord'), await call('POST', 'site/login'), await call('PATCH', 'settings'),
-            await call('POST', `library/movies/${id}/versions/${id}/deletion`), await call('POST', 'movies/1/import'),
+            await call('POST', `library/movies/${id}/versions/${id}/deletion`), await call('POST', 'movies/1/import'), await call('POST', 'media/movies/deletion'), await call('POST', 'media/series/deletion'),
             await call('POST', `library/series/${id}/deletion`), await call('POST', 'series/1/import'), await call('POST', 'series/1/download'), await call('POST', `series/requests/${id}/stop`),
             await call('PUT', 'users/limits'), await call('POST', `requests/${id}/stop`), await call('POST', `requests/${id}/allow`), await call('POST', `reports/${id}/resolve`)].join();
     }, ID);
-    check('writing refused', write === Array(14).fill(403).join(), write);
+    check('writing refused', write === Array(16).fill(403).join(), write);
     check('without a login', await page.evaluate(async () => (await fetch(ApiClient.getUrl('Hopparr/Admin/settings'))).status) === 401);
     await page.goto(`${BASE}/web/#/configurationpage?name=Hopparr`);
     await page.waitForTimeout(3000);

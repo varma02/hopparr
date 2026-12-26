@@ -1,36 +1,38 @@
 import { titleOf } from '../titles';
-import { get, type MovieReleaseView, post } from './api';
+import { get, type MediaPage, type MovieReleaseView, post } from './api';
 import { openDeletion } from './deletion';
-import { chooseFile } from './importFile';
-import type { MovieToFind } from './navigation';
-import { type PageContext, releasePage } from './releasePage';
+import { releaseDialog } from './releaseDialog';
 import { releaseList } from './releases';
 import { size } from './size';
 import { texts } from './texts';
 import { badge } from './ui';
 
-/** Every release of a movie. */
-export function movieReleases(movie: MovieToFind, context: PageContext) {
+/** Shows every release of a movie. Answers whether one is being downloaded. */
+export function movieReleases({ info, files }: MediaPage) {
+    const dialog = releaseDialog();
+    const id = info.id!;
+    let search = () => {};
     const releases = releaseList<MovieReleaseView>({
         badges: ({ copy }) => copy ? [badge(texts().alreadyInLibrary, 'success')] : [],
         size: ({ release }) => size(release.sizeBytes),
-        removal: ({ copy }) => copy ? () => openDeletion(titleOf(movie), copy, search) : undefined,
+        removal: ({ copy }) => {
+            const file = files.find(({ video }) => video && video.versionId === copy?.versionId);
+            return file && (async () => {
+                if (await openDeletion(titleOf(info), 'movies', { media: { id, itemId: null }, paths: [file.path], hasLinks: true })) search();
+            });
+        },
         warnings: () => [],
-        download: ({ torrentId, name }) => post(`movies/${movie.tmdbId}/download`, { torrentId, name }),
-        onDownload: context.onDownload,
+        download: ({ torrentId, name }) => post(`movies/${id}/download`, { torrentId, name }),
+        onDownload: dialog.done,
     });
-    const { content, search } = releasePage({
-        media: movie,
-        icon: 'movie',
-        details: [],
+    return dialog.open({
+        title: titleOf(info),
         otherWords: texts().otherWords,
-        chooseFile: () => chooseFile(movie),
         choices: [releases.sort],
         releases: releases.root,
-        load: q => releases.load(
-            () => get<MovieReleaseView[]>(`movies/${movie.tmdbId}/releases`, q ? { q } : {}),
-            q ? texts().noOtherReleases : texts().noReleases),
-    }, context);
-    search();
-    return content;
+        load: q => {
+            search = () => void releases.load(() => get<MovieReleaseView[]>(`movies/${id}/releases`, q ? { q } : {}), q ? texts().noOtherReleases : texts().noReleases);
+            search();
+        },
+    });
 }

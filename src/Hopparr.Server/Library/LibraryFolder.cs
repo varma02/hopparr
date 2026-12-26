@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Enumeration;
 
 namespace Hopparr.Server.Library;
@@ -45,6 +46,18 @@ public sealed class LibraryFolder(string path, int foldersPerItem = 1)
         return null;
     }
 
+    /// <summary>Why a folder is not only this movie's or series'. Null when it is.</summary>
+    /// <param name="others">Where the other movies or series are.</param>
+    public FolderObstacle? ObstacleOf(string folder, IReadOnlyCollection<string> others) =>
+        folder == Root ? FolderObstacle.NoOwnFolder
+        : LinkedFolderAbove(Path.Combine(folder, "file")) is not null ? FolderObstacle.LinkedFolder
+        : others.Any(o => o == folder || o.StartsWith(folder + "/", StringComparison.Ordinal)) ? FolderObstacle.SeveralMedia
+        : null;
+
+    /// <summary>In bytes, of what a link leads to. Null for a folder, and when there is nothing.</summary>
+    public static long? SizeOf(string path) =>
+        (File.Exists(path) ? File.ResolveLinkTarget(path, returnFinalTarget: true) ?? new FileInfo(path) : null) is FileInfo { Exists: true } file ? file.Length : null;
+
     /// <exception cref="ImportException">Something in this folder would really be in a download.</exception>
     public void RefuseLinkedFolder(string folder)
     {
@@ -64,6 +77,9 @@ public sealed class LibraryFolder(string path, int foldersPerItem = 1)
     public static string? TargetOf(string path) => new FileInfo(path) is { LinkTarget: { } target } link
         ? Path.GetFullPath(target, link.DirectoryName!).TrimEnd('/')
         : null;
+
+    /// <summary>What tells later whether a path still has the same video: where a link leads, or the size of a file.</summary>
+    public static string? ContentOf(string path) => TargetOf(path) ?? SizeOf(path)?.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Whether a downloaded file is of this release, for what Hopparr did not download itself: a torrent's folder or file is named after it.</summary>
     public static bool IsNamedAfter(string file, string release) =>
@@ -108,10 +124,14 @@ public sealed class LibraryFolder(string path, int foldersPerItem = 1)
     /// <summary>Every file and link in a folder and in those below. A symlink to a folder is one of them, and what it leads to is not.</summary>
     public IEnumerable<string> AllIn(string folder) => Entries(folder, (ref FileSystemEntry entry) => entry.Attributes.HasFlag(FileAttributes.ReparsePoint) || !entry.IsDirectory);
 
+    /// <summary>The folders in a folder and in those below. Links are none.</summary>
+    public static IEnumerable<string> FoldersIn(string folder) => Entries(folder, (ref FileSystemEntry entry) => entry.IsDirectory && !entry.Attributes.HasFlag(FileAttributes.ReparsePoint));
+
     /// <summary>
     /// Makes one folder of all. Nothing is overwritten or deleted, and when it was interrupted, a new plan goes on from there.
     /// </summary>
-    /// <exception cref="IOException">Or an <see cref="UnauthorizedAccessException"/>. What was moved until then stays there.</exception>
+    /// <exception cref="IOException">Or an <see cref="UnauthorizedAccessException"/>. What was moved until then stays there, and <see cref="Current"/> knows it.</exception>
+    /// <exception cref="ImportException">A file would land in a download.</exception>
     public void Apply(FolderPlan plan)
     {
         var moves = plan.Moves.ToList();
@@ -121,13 +141,14 @@ public sealed class LibraryFolder(string path, int foldersPerItem = 1)
             // the folder still looks wrong and is found again.
             foreach (var (from, to) in moves.Where(m => IsIn(first, m.Key))) Move(from, first + to[plan.Folder.Length..]);
             Directory.Move(first, plan.Folder);
+            foreach (var (from, to) in moves.Where(m => IsIn(first, m.Key))) Remember(from, to);
+            Remember(first, plan.Folder);
             moves.RemoveAll(m => IsIn(first, m.Key));
         }
         foreach (var (from, to) in moves) Move(from, to);
         foreach (var folder in plan.Wrong.Where(Directory.Exists)) DeleteEmpty(folder);
 
-        foreach (var (from, to) in plan.Moves) moved[from] = to;
-        foreach (var folder in plan.Wrong) moved[folder] = plan.Folder;
+        foreach (var folder in plan.Wrong) Remember(folder, plan.Folder);
 
         static bool IsIn(string folder, string file) => file.StartsWith(folder + "/", StringComparison.Ordinal);
     }
@@ -140,10 +161,19 @@ public sealed class LibraryFolder(string path, int foldersPerItem = 1)
         return path;
     }
 
+    private void Remember(string from, string to)
+    {
+        // What is there now has not moved. Without this, something that was moved there and back would lead in a circle.
+        moved.TryRemove(to, out _);
+        moved[from] = to;
+    }
+
     private void Move(string from, string to)
     {
         if (from == to) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        var folder = Path.GetDirectoryName(to)!;
+        RefuseLinkedFolder(folder);
+        Directory.CreateDirectory(folder);
         if (File.Exists(to) || Directory.Exists(to)) throw new IOException($"'{to}' exists already");
         if (new FileInfo(from).LinkTarget is { } target && !Path.IsPathRooted(target) && Path.GetDirectoryName(from) != Path.GetDirectoryName(to))
         {
@@ -154,10 +184,11 @@ public sealed class LibraryFolder(string path, int foldersPerItem = 1)
         else if (Directory.Exists(from)) Directory.Move(from, to);
         else File.Move(from, to);
         // At once: if a later one fails, this one is there all the same.
-        moved[from] = to;
+        Remember(from, to);
     }
 
-    private static void DeleteEmpty(string folder)
+    /// <summary>Also the folders in it, as far as they have no files.</summary>
+    public static void DeleteEmpty(string folder)
     {
         foreach (var below in Directory.GetDirectories(folder).Where(f => new DirectoryInfo(f).LinkTarget is null)) DeleteEmpty(below);
         if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);

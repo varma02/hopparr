@@ -1,4 +1,5 @@
 using Hopparr.Server.Api;
+using Hopparr.Server.Library;
 using Hopparr.Server.Requests;
 using Xunit;
 using static Hopparr.Tests.TestServer;
@@ -102,17 +103,7 @@ public sealed class VersionTests : IAsyncLifetime
     [Fact]
     public async Task Other_requests_for_the_movie_know_where_their_videos_went()
     {
-        // One can be watched while it downloads. Then someone gives its folder another name, and Jellyfin notices.
-        server.Site.AddGoodRelease(ImdbId);
-        var main = await server.Requests.CreateAsync(MovieId, User, default);
-        server.AddFile(server.Services.Torrents.Single(), "movie.mkv", progress: 0.5);
-        await server.PassAsync(CheckInterval);
-        var linked = Find(main).VideoPath!;
-        var elsewhere = linked.Replace($"/{Name}/", "/Vasrét/");
-        Directory.Move(Path.GetDirectoryName(linked)!, Path.GetDirectoryName(elsewhere)!);
-        server.Store.MovePaths(new Dictionary<string, string> { [linked] = elsewhere }, except: null);
-        server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Vasrét", ImdbId, null, elsewhere));
-        server.Clock.Advance(CheckInterval);
+        var (main, linked) = await MoveElsewhereAsync("Vasrét");
 
         await DownloadAsync(Other);
         server.Finish(server.Services.Torrents[1]);
@@ -122,6 +113,50 @@ public sealed class VersionTests : IAsyncLifetime
         // Half a movie does not stay.
         await server.Requests.StopAsync(main.Id, deleteFiles: true);
         Assert.Equal([$"{Name}/{Name} - WebDl-1080p.mkv"], server.Folders.LibraryFiles());
+    }
+
+    [Fact]
+    public async Task A_request_that_fails_after_a_rename_knows_where_its_video_went()
+    {
+        var (main, linked) = await MoveElsewhereAsync("Vasrét");
+
+        server.Finish(server.Services.Torrents.Single());
+        File.Delete(Find(main).ContentPath!);
+        await server.PassAsync(CheckInterval);
+
+        Assert.Equal((RequestStatus.Failed, ImportFailure.ContentMissing, linked), (Find(main).Status, Find(main).ImportFailure, Find(main).VideoPath));
+    }
+
+    [Fact]
+    public async Task Requests_know_what_was_moved_before_a_rename_failed()
+    {
+        var (main, _) = await MoveElsewhereAsync("A");
+        server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Vasrét", null, $"{MovieId}", server.Folders.AddToLibrary("B/film.mkv", 90)));
+        var renamer = server.Get<LibraryRenamer>();
+        var plan = await renamer.PlanAsync(main.Movie, default);
+        File.Delete(Path.Combine(server.Folders.Library, "B/film.mkv")); // Someone does that at the same moment.
+
+        Assert.Throws<ImportException>(() => renamer.Apply(plan));
+
+        Assert.Equal(Name, Path.GetFileName(Path.GetDirectoryName(Find(main).VideoPath)));
+        Assert.Equal(Find(main).ContentPath, LibraryFolder.TargetOf(Find(main).VideoPath!));
+    }
+
+    /// <summary>A movie can be watched while it downloads. Then someone gives its folder another name, and Jellyfin notices.</summary>
+    /// <returns>Also where its video was.</returns>
+    private async Task<(MovieRequest Request, string Linked)> MoveElsewhereAsync(string folder)
+    {
+        server.Site.AddGoodRelease(ImdbId);
+        var main = await server.Requests.CreateAsync(MovieId, User, default);
+        server.AddFile(server.Services.Torrents.Single(), "movie.mkv", progress: 0.5);
+        await server.PassAsync(CheckInterval);
+        var linked = Find(main).VideoPath!;
+        var elsewhere = linked.Replace($"/{Name}/", $"/{folder}/");
+        Directory.Move(Path.GetDirectoryName(linked)!, Path.GetDirectoryName(elsewhere)!);
+        server.Store.MovePaths(new Dictionary<string, string> { [linked] = elsewhere });
+        server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Vasrét", ImdbId, null, elsewhere));
+        server.Clock.Advance(CheckInterval);
+        return (main, linked);
     }
 
     [Theory]

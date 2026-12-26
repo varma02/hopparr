@@ -52,7 +52,7 @@ public sealed partial class FolderPlanner(LibraryFolder library, string download
         var present = folders.Where(f => (library.Contains(f) || f == library.Root) && Directory.Exists(f)).Select(f => (f, f)).ToList();
         return Plan(name, present, others, (from, files, folder, names) =>
         {
-            foreach (var season in Directory.EnumerateDirectories(from).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal))
+            foreach (var season in Directory.EnumerateDirectories(from).Where(f => LibraryFolder.TargetOf(f) is null).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal))
                 if (EpisodeName.Parse(season).Season is { } number) seasons.TryAdd(number, season);
             foreach (var file in files)
             {
@@ -74,7 +74,7 @@ public sealed partial class FolderPlanner(LibraryFolder library, string download
         List<BlockedFolder> blocked = [];
         foreach (var (path, folder) in items.DistinctBy(i => i.Folder == library.Root ? i.Path : i.Folder))
         {
-            if (ObstacleOf(folder) is { } reason) blocked.Add(new BlockedFolder(reason == FolderObstacle.NoOwnFolder ? path : folder, reason));
+            if (library.ObstacleOf(folder, others) is { } reason) blocked.Add(new BlockedFolder(reason == FolderObstacle.NoOwnFolder ? path : folder, reason));
             else usable.Add(folder);
         }
 
@@ -84,8 +84,8 @@ public sealed partial class FolderPlanner(LibraryFolder library, string download
             ?? (usable.Count > 0 ? Path.Combine(Path.GetDirectoryName(usable[0])!, name) : standard);
         var wrong = usable.Where(f => f != right).ToList();
         blocked.RemoveAll(b => b.Path == right);
-        if (Directory.Exists(right) && ObstacleOf(right) is { } inTheWay)
-            return new FolderPlan(right, [], new Dictionary<string, string>(), [.. blocked, .. wrong.Select(f => new BlockedFolder(f, inTheWay))]);
+        if (Directory.Exists(right) && library.ObstacleOf(right, others) is { } inTheWay)
+            return new FolderPlan(right, [], new Dictionary<string, string>(), [.. blocked, .. wrong.Select(f => new BlockedFolder(f, inTheWay))]) { Obstacle = inTheWay };
 
         // What is in the first folder stays in its place there, unless it gets another name. If the right one does not exist, it is the first wrong one.
         var folders = Directory.Exists(right) ? wrong.Prepend(right).ToList() : wrong;
@@ -94,15 +94,9 @@ public sealed partial class FolderPlanner(LibraryFolder library, string download
             // One of the folders can be in another one.
             .GroupBy(file => folders.Where(f => file.StartsWith(f + "/", StringComparison.Ordinal)).MaxBy(f => f.Length)!)
             .ToDictionary(g => g.Key, g => g.ToList());
-        names.Occupy(files.Values.SelectMany(f => f));
+        names.Occupy(files.Values.SelectMany(f => f), folders.SelectMany(LibraryFolder.FoldersIn));
         foreach (var folder in folders.Where(files.ContainsKey)) nameFiles(folder, files[folder], right, names);
         return new FolderPlan(right, wrong, names.Moves, blocked);
-
-        FolderObstacle? ObstacleOf(string folder) =>
-            folder == library.Root ? FolderObstacle.NoOwnFolder
-            : library.LinkedFolderAbove(Path.Combine(folder, "file")) is not null ? FolderObstacle.LinkedFolder
-            : others.Any(o => o == folder || o.StartsWith(folder + "/", StringComparison.Ordinal)) ? FolderObstacle.SeveralMedia
-            : null;
     }
 
     /// <summary>What comes after the folder's name in the name of a video, such as " - BluRay-1080p".</summary>
@@ -142,11 +136,16 @@ public sealed partial class FolderPlanner(LibraryFolder library, string download
         private readonly Dictionary<string, string> moves = [];
         private readonly HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Those of <see cref="taken"/> that are a file or a link, without the names that only belong to a video. No folder can be there.</summary>
+        private readonly HashSet<string> files = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> folders = new(StringComparer.OrdinalIgnoreCase);
+
         public IReadOnlyDictionary<string, string> Moves => moves;
 
-        public void Occupy(IEnumerable<string> files)
+        public void Occupy(IEnumerable<string> presentFiles, IEnumerable<string> presentFolders)
         {
-            foreach (var place in files.Select(PlaceOf).OfType<string>()) Take(place);
+            foreach (var place in presentFiles.Select(PlaceOf).OfType<string>()) Take(place);
+            folders.UnionWith(presentFolders.Select(PlaceOf).OfType<string>());
         }
 
         /// <summary>A name for a video without its extension, so that its subtitles can share it.</summary>
@@ -162,11 +161,24 @@ public sealed partial class FolderPlanner(LibraryFolder library, string download
 
         public void Move(string file, string to)
         {
+            if (!IsPlaceOf(file, to)) to = Path.Combine(FreeFolder(Path.GetDirectoryName(to)!), Path.GetFileName(to));
             var free = to;
-            for (var n = 2; !IsPlaceOf(file, free) && taken.Contains(free); n++)
+            for (var n = 2; !IsPlaceOf(file, free) && (taken.Contains(free) || folders.Contains(free)); n++)
                 free = $"{Path.ChangeExtension(to, null)} - {n}{Path.GetExtension(to)}";
             Take(free);
             if (free != file) moves[file] = free;
+        }
+
+        /// <summary>The folder itself, or another one when a link has its name: what is put into that would land in a download.</summary>
+        private string FreeFolder(string folder)
+        {
+            if (folder == right) return folder;
+            var start = Path.Combine(FreeFolder(Path.GetDirectoryName(folder)!), Path.GetFileName(folder));
+            var free = start;
+            // Not " - 2", because "Season 01 - 2" looks like two seasons.
+            for (var n = 2; files.Contains(free); n++) free = $"{start} ({n})";
+            folders.Add(free);
+            return free;
         }
 
         /// <summary>Where a file of the first folder is when only that has been renamed. Null for the others, which leave their folder.</summary>
@@ -177,6 +189,7 @@ public sealed partial class FolderPlanner(LibraryFolder library, string download
 
         private void Take(string path)
         {
+            files.Add(path);
             taken.Add(path);
             if (TorrentContent.IsVideo(path)) taken.Add(Path.ChangeExtension(path, null));
         }

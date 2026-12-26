@@ -1,27 +1,16 @@
 // The scenarios of panel-check.mjs that are about series. Each needs a freshly started stub.
 import { appears, check, DESKTOP, login, noErrors, PHONE, shot } from './browser.mjs';
 import {
-    adminApi, button, closed, field, find, fitsPhone, formOf, found, modal, names, openSite, openTab, place, readableIn, ready, release, row, scrollToEnd, setTheme, STUB, THEMES, toast, visible,
+    adminApi, button, closed, closeSearch, field, file, find, fitsPhone, formOf, found, header, modal, names, openMedia, openReleases, openSite, openTab, place, readableIn, ready, release, row, scrollToEnd, search,
+    setTheme, STUB, THEMES, toast, visible,
 } from './panel.mjs';
 
-/** A series in the library, one of its seasons there, and an episode in that. */
-const show = (page, title) => visible(page, '.hopparrLibrarySeries').filter({ hasText: title });
-const season = (scope, name) => scope.locator('.hopparrSeasonPart').filter({ has: scope.page().getByText(name, { exact: true }) });
-const episode = (scope, name) => scope.locator('.hopparrVersion').filter({ hasText: name });
+/** A season on the page of a series. */
+const season = (page, name) => visible(page, '.hopparrSeasonPart').filter({ has: page.getByText(name, { exact: true }) });
+const inSearch = (page, label) => search(page).getByLabel(label, { exact: true });
 const badges = scope => scope.locator('.hp-badge').allInnerTexts().then(texts => texts.join('|'));
 const toggle = (scope, name) => scope.locator('.hopparrDisclosure').filter({ hasText: name }).first().click();
 const calls = async page => (await page.request.get(`${STUB}/series/calls`)).json();
-
-/** From the manual search to the releases of a series. */
-async function openSeries(page, title) {
-    await openTab(page, 'Manual search');
-    await visible(page, '.hopparrMovieHeader, .hopparrSearchForm').first().waitFor();
-    const back = button(visible(page, '.hopparrMovieHeader'), 'Back to the search');
-    if (await back.count() > 0) await back.click();
-    await find(page, title);
-    await found(page, title).click();
-    await ready(page);
-}
 
 /** Requests of seasons beside those of movies, and what can be done with them. */
 async function seriesRequests() {
@@ -99,7 +88,8 @@ async function seriesRequests() {
 
     await button(row(page, 'Common Ground'), 'Search manually').click();
     await ready(page);
-    check('leads to the releases of its season', await field(page, 'Season').inputValue() === '3' && await visible(page, 'h2').getByText('Common Ground (2014)').count() === 1);
+    check('leads to the releases of its season', await inSearch(page, 'Season').inputValue() === '3' && await header(page).getByText('Common Ground (2014)').count() === 1);
+    await closeSearch(page);
     await page.goBack();
     await appears('and back', row(page, 'Common Ground'));
     noErrors(page);
@@ -151,73 +141,32 @@ async function seriesRequestsLong() {
 async function seriesSearch() {
     const page = await login('admin', 'en-US', DESKTOP);
     await openSite(page);
-    await openTab(page, 'Manual search');
-    await find(page, 'river late');
-    await appears('movies are there', found(page, 'Slow River'));
-    check('while series are looked for', await visible(page, '.hp-loading').count() === 1 && await found(page, 'Riverside Stories').count() === 0);
-    await appears('then the series', found(page, 'Riverside Stories'));
-    check('each says what it is', await badges(found(page, 'Riverside Stories')) === 'Series' && await badges(found(page, 'Slow River')) === 'Movie', await badges(found(page, 'Slow River')));
-    check('and it looks no more', await visible(page, '.hp-loading').count() === 0);
-    await find(page, 'river slow');
-    await appears('series do not wait for movies either', found(page, 'Riverside Stories'), 2000);
-    check('which are still looked for', await found(page, 'Slow River').count() === 0 && await visible(page, '.hopparrSearchingCard').innerText() === 'Looking for movies…');
-    await page.mouse.move(0, 0);
-    await shot(page, 'series-cards-searching-en');
-    await found(page, 'Slow River').waitFor();
-
-    // Those whose title fits best come first, whatever they are and whichever kind answers first.
-    const titles = () => visible(page, '.hopparrMovie .hopparrRowTitle').allInnerTexts().then(all => all.join('|'));
-    const answer = (kind, delay, ...names) => page.route(new RegExp(`Admin/${kind}\\?`), async route => {
-        await new Promise(resolve => setTimeout(resolve, delay));
-        await route.fulfill({ json: names.map((name, i) => {
-            const [title, originalTitle = title] = name.split('/');
-            return { tmdbId: 900 + i, tvdbId: 900 + i, imdbId: null, title, originalTitle, year: 2001, overview: null, posterUrl: null, isInLibrary: false };
-        }) });
-    });
-    const inOrder = 'Another Name|Amélie!|Amelie Returns|Amelie: The Series|Amelie, Again|Finding Amelie|Poor Amelie|Not Amelie';
-    for (const [movies, series] of [[0, 1200], [1200, 0]]) {
-        await answer('movies', movies, 'Finding Amelie', 'Amelie Returns', 'Another Name/AMELIE', 'Amelie, Again');
-        await answer('series', series, 'Poor Amelie', 'Amelie: The Series', 'Not Amelie', 'Amélie!');
-        await find(page, 'amelie');
-        await visible(page, '.hopparrSearchingCard').first().waitFor();
-        await page.waitForFunction(() => document.querySelectorAll('.hopparrMovie').length === 4);
-        check('one kind is there, the other is announced before it', await visible(page, '.hopparrMovies > *').first().innerText() === (movies ? 'Looking for movies…' : 'Looking for series…'));
-        await page.waitForFunction(() => document.querySelectorAll('.hopparrMovie').length === 8);
-        check('best title first, and in turns', await titles() === inOrder, await titles());
-        await page.unroute(/Admin\/movies\?/);
-        await page.unroute(/Admin\/series\?/);
-        await find(page, 'nothing like it');
-        await visible(page, 'p').getByText('No movie or series has this title').waitFor();
-    }
+    await openTab(page, 'Series');
+    await page.locator('#hopparrPanel').getByLabel('Also search TVDB').check();
     await find(page, 'river');
-    await found(page, 'Slow River').waitFor();
-    check('a series that fits better is above the movies', await titles() === 'Riverside Stories|Winter Tales of the River|Slow River', await titles());
-    await find(page, 'the');
-    await found(page, 'The Night Ferry').waitFor();
-    await found(page, 'The Dawn Flight').waitFor();
+    await appears('series that the library lacks', found(page, 'Riverside Stories'));
+    check('and no movies', await found(page, 'Slow River').count() === 0);
     await page.mouse.move(0, 0);
     await shot(page, 'series-cards-en');
     await find(page, 'broken');
-    await appears('says when one of the two failed', visible(page, 'p').getByText('isn\'t answering'));
+    await appears('says when TVDB failed', visible(page, 'p').getByText('isn\'t answering'));
     await find(page, 'nothing like it');
-    await appears('neither', visible(page, 'p').getByText('No movie or series has this title'));
+    await appears('neither', visible(page, 'p').getByText('TVDB found no other series.'));
+    await find(page, 'copper');
+    await found(page, 'Copper Valley').waitFor();
+    await page.waitForTimeout(1000);
+    check('what the library has is there once', await found(page, 'Copper Valley').count() === 1);
 
-    // A series, and its seasons.
-    await find(page, 'copper');
-    await appears('some of it is in the library', found(page, 'Copper Valley').getByText('Episodes in the library'));
-    await find(page, 'old mill');
-    await appears('a complete series is found, too', found(page, 'The Old Mill').getByText('Episodes in the library'));
-    await find(page, 'copper');
+    // Its releases, by season.
     await found(page, 'Copper Valley').click();
-    const header = visible(page, '.hopparrMovieHeader');
-    await header.waitFor();
-    const [choice, words] = [field(page, 'Season'), field(page, 'Search nCore with other words for this season')];
+    await button(header(page), 'Manual search').click();
+    await search(page).waitFor();
+    const [choice, words] = [inSearch(page, 'Season'), inSearch(page, 'Search nCore with other words for this season')];
     check('starts with the season that misses something', await choice.inputValue() === '3');
-    await appears('how much of it is there', header.getByText('3 of 10 in the library', { exact: true }));
+    await appears('how much of it is there', search(page).getByText('3 of 10 in the library', { exact: true }));
     await ready(page);
-    const boxes = await Promise.all([header.locator('h2'), words, button(header, 'Use a file from qBittorrent'), choice, field(page, 'Sort by')].map(part => part.boundingBox()));
-    check('title, search, file and choices below each other', boxes.slice(1, 4).every((box, i) => box.y >= boxes[i].y + boxes[i].height), JSON.stringify(boxes));
-    check('season and order beside each other', boxes[3].y === boxes[4].y && boxes[4].x > boxes[3].x + boxes[3].width);
+    const boxes = await Promise.all([words, choice, inSearch(page, 'Sort by')].map(part => part.boundingBox()));
+    check('season and order beside each other, below the words', boxes[1].y === boxes[2].y && boxes[2].x > boxes[1].x + boxes[1].width && boxes[1].y > boxes[0].y + boxes[0].height, JSON.stringify(boxes));
     const labels = async name => badges(release(page, name));
     check('a season', await labels('Copper.Valley.S03.1080p') === 'Season 3|WEB-DL 1080p|13 GiB · 1.3 GiB per episode|Seeders: 150|Uploaded: Feb 7, 2025', await labels('Copper.Valley.S03.1080p'));
     check('several seasons', (await labels('S01-S03.COMPLETE')).startsWith('Seasons 1-3|Blu-ray 720p|'), await labels('S01-S03.COMPLETE'));
@@ -229,40 +178,31 @@ async function seriesSearch() {
     check('one that downloads can\'t be downloaded again', (await labels('S03E05')).startsWith('Downloading|E05|') && await button(release(page, 'S03E05'), 'Download').isDisabled());
     check('one in the library can be removed', (await labels('S03E02')).startsWith('Already in the library|E02|') && await names(release(page, 'S03E02')) === 'Remove');
     await shot(page, 'series-releases-en');
-    await field(page, 'Sort by').selectOption('Smallest');
-    const sizes = (await visible(page, '.hopparrRelease').allInnerTexts()).slice(0, 5).map(text => parseFloat(text.match(/([\d.]+) GiB/)[1]));
+    const releases = search(page).locator('.hopparrRelease');
+    await inSearch(page, 'Sort by').selectOption('Smallest');
+    const sizes = (await releases.allInnerTexts()).slice(0, 5).map(text => parseFloat(text.match(/([\d.]+) GiB/)[1]));
     check('sorted by size', sizes.every((size, i) => i === 0 || sizes[i - 1] <= size), sizes.join());
 
-    // Another season on the same page, and back.
-    const same = await header.elementHandle();
+    // Another season in the same dialog.
     await choice.selectOption('1');
-    await appears('searches again', visible(page, '.hopparrWaiting').getByText('Searching nCore'));
-    await appears('the other season', header.getByText('8 of 8 in the library', { exact: true }));
+    await appears('searches again', search(page).locator('.hopparrWaiting').getByText('Searching nCore'));
+    await appears('the other season', search(page).getByText('8 of 8 in the library', { exact: true }));
     await release(page, 'S01E08').waitFor();
-    check('the header and the order stay', await same.evaluate(node => node.isConnected) && await field(page, 'Sort by').inputValue() === 'Smallest');
+    check('the order stays', await inSearch(page, 'Sort by').inputValue() === 'Smallest');
     await words.fill('kupfertal');
-    await button(header, 'Search').click();
+    await button(search(page), 'Search').click();
     await appears('other words', release(page, 'kupfertal.S01'));
     await words.fill('nothing');
-    await button(header, 'Search').click();
-    await appears('nothing with these', visible(page, 'p').getByText('no release with these words'));
+    await button(search(page), 'Search').click();
+    await appears('nothing with these', search(page).locator('p').getByText('no release with these words'));
     await page.goBack();
-    await release(page, 'S03E04').waitFor();
-    check('back at the season before', await choice.inputValue() === '3' && await words.inputValue() === '');
-    await page.goBack();
-    await appears('back at what was found', found(page, 'Copper Valley'));
-    await page.goForward();
-    await page.goForward();
-    await release(page, 'S01E08').waitFor();
-    check('forward to the season', await choice.inputValue() === '1');
-    await page.reload();
-    await release(page, 'S01E08').waitFor();
-    check('still there after a reload', await field(page, 'Season').inputValue() === '1');
-    await button(visible(page, '.hopparrMovieHeader'), 'Back to the search').click();
-    await find(page, 'nameless');
-    await found(page, 'Nameless Station').click();
-    await appears('no releases', visible(page, 'p').getByText('nCore has no release of this season.'));
-    check('a TV without a poster', await visible(page, '.hopparrMovieHeader .hp-icon.tv').count() === 1);
+    await search(page).waitFor({ state: 'detached' });
+    check('back closes it', await header(page).getByText('Copper Valley (2017)').count() === 1);
+
+    await openMedia(page, 'Series', 'Nameless Station');
+    check('a TV without a poster', await header(page).locator('.hp-icon.tv').count() === 1);
+    await button(header(page), 'Manual search').click();
+    await appears('no releases', search(page).locator('p').getByText('nCore has no release of this season.'));
     noErrors(page);
 }
 
@@ -270,25 +210,28 @@ async function seriesSearch() {
 async function seriesDownload() {
     const page = await login('admin', 'en-US', DESKTOP);
     await openSite(page);
-    await openSeries(page, 'Common Ground');
-    check('the season without anything', await field(page, 'Season').inputValue() === '3');
+    await openReleases(page, 'Series', 'Common Ground');
+    check('the season without anything', await inSearch(page, 'Season').inputValue() === '3');
     await button(release(page, 'Common.Ground.S03.1080p'), 'Download').click();
     await toast(page, 'nothing is replaced: no question', 'Download started');
     await appears('it is the season\'s request', row(page, 'Common Ground (2014) · Season 3').getByText(/^Common\.Ground\.S03\.1080p\.WEB-DL\.H264\.HUN\.ENG-EXAMPLE · E01-E08 · 10\.4\sGiB/));
 
-    await openTab(page, 'Manual search');
-    await ready(page);
+    await openReleases(page, 'Series', 'Common Ground');
     check('which the releases know', await button(release(page, 'Common.Ground.S03.1080p'), 'Download').isDisabled());
     await button(release(page, 'S03E01-E03'), 'Download').click();
     await appears('reasons are asked about', modal(page).getByText(/ENG-EXAMPLE: language not accepted$/));
     check('without a word about replacing', await modal(page).locator('.hp-alert').count() === 0);
     await button(modal(page), 'Cancel').click();
     await closed(page);
+    await closeSearch(page);
 
-    await openSeries(page, 'The Old Mill');
-    await field(page, 'Season').selectOption('2');
-    await visible(page, '.hopparrWaiting').waitFor();
-    await ready(page);
+    await openReleases(page, 'Series', 'The Old Mill');
+    const other = async number => {
+        await inSearch(page, 'Season').selectOption(number);
+        await search(page).locator('.hopparrWaiting').waitFor();
+        await ready(page);
+    };
+    await other('2');
     await button(release(page, 'The.Old.Mill.S02.1080p'), 'Download').click();
     await appears('says what is replaced', modal(page).getByText('Replaced in the library: E02-E03, E05-E06', { exact: true }));
     await appears('and that real files are not', modal(page).getByText('Not replaced, because they are real files: E01, E04', { exact: true }));
@@ -298,15 +241,14 @@ async function seriesDownload() {
     check('cancel downloads nothing', await button(release(page, 'The.Old.Mill.S02.1080p'), 'Download').isEnabled());
 
     // Removing what came from a release.
-    const single = release(page, 'S02E03');
-    await button(single, 'Remove').click();
+    await button(release(page, 'S02E03'), 'Remove').click();
     await appears('the deletion of that episode', modal(page).getByRole('heading', { name: 'Delete: The Old Mill (2008) · Season 2' }));
     check('only of that', (await modal(page).locator('ul').first().innerText()).split('\n').join() === '/media/series/The Old Mill/Season 02/The Old Mill S02E03.mkv,/media/series/The Old Mill/Season 02/The Old Mill S02E03.hu.srt');
     await button(modal(page), 'Delete').click();
     await button(modal(page), 'Close').click();
     await closed(page);
     await button(release(page, 'S02E03'), 'Download').waitFor();
-    check('the page is up to date', await visible(page, '.hopparrMovieHeader').getByText('5 of 6 in the library').count() === 1 && await field(page, 'Season').inputValue() === '2');
+    check('the dialog is up to date', await search(page).getByText('5 of 6 in the library').count() === 1 && await inSearch(page, 'Season').inputValue() === '2');
     await button(release(page, 'S02E03'), 'Download').click();
     await toast(page, 'a missing episode: no question', 'Download started');
     await appears('a new request of the admin', row(page, 'The Old Mill (2008) · Season 2').getByText(/S02E03\..* · E03 · 1\.4\sGiB/));
@@ -317,17 +259,24 @@ async function seriesDownload() {
 async function seriesImport() {
     const page = await login('admin', 'en-US', DESKTOP);
     await openSite(page);
-    await openSeries(page, 'Common Ground');
-    const open = async () => {
-        await button(visible(page, '.hopparrMovieHeader'), 'Use a file from qBittorrent').click();
+    await openMedia(page, 'Series', 'Common Ground');
+    const open = async season => {
+        await button(header(page), 'Import from existing download').click();
+        await modal(page).getByLabel('Season', { exact: true }).selectOption(season);
+        await button(modal(page), 'Next').click();
         await modal(page).getByLabel('Filter by name').fill('orchard');
         await modal(page).locator('button.hopparrChoice').click();
         await modal(page).locator('.hopparrEpisodeFile').first().waitFor();
     };
     const number = name => modal(page).locator('.hopparrEpisodeFile').filter({ hasText: name }).locator('input');
     const use = modal(page).locator('.hp-btn-primary');
-    await open();
-    check('of this season', await modal(page).getByRole('heading').innerText() === 'Use a file from qBittorrent: Common Ground (2014) · Season 3');
+    await button(header(page), 'Import from existing download').click();
+    check('the season comes first, and what misses something is chosen', await modal(page).getByLabel('Season', { exact: true }).inputValue() === '3');
+    await shot(page, 'series-import-season-en');
+    await button(modal(page), 'Cancel').click();
+    await closed(page);
+    await open('3');
+    check('of this season', await modal(page).getByRole('heading').innerText() === 'Import from existing download: Common Ground (2014) · Season 3');
     const values = () => modal(page).locator('.hopparrEpisodeFile input').evaluateAll(inputs => inputs.map(input => input.value).join('|'));
     // By path: the interview, part 6, and the only one that says its season, which is not this one.
     check('files of other seasons are left out', await values() === '|6||||||', await values());
@@ -362,106 +311,103 @@ async function seriesImport() {
     const [sent] = await calls(page);
     check('as chosen', sent.season === 1 && sent.files.map(file => `${file.episode}:${file.path.split('.').at(-2)}`).join() === '6:6,1:WEB-DL,2:WEB-DL,4:WEB-DL,5:WEB-DL', JSON.stringify(sent));
 
-    await openSeries(page, 'The Old Mill');
-    await field(page, 'Season').selectOption('2');
-    await visible(page, '.hopparrWaiting').waitFor();
-    await ready(page);
-    await open();
+    await openMedia(page, 'Series', 'The Old Mill');
+    await open('2');
     await number('S01E02').fill('2');
     await appears('says what is replaced', modal(page).getByText('Replaced in the library: E02, E06', { exact: true }));
     noErrors(page);
 }
 
-/** The library's series, their seasons and episodes. */
+/** The grid of the series, the page of one, and its seasons and episodes. */
 async function librarySeries() {
     const page = await login('admin', 'en-US', DESKTOP);
     await openSite(page);
     await openTab(page, 'Series');
-    const ground = show(page, 'Common Ground');
-    await ground.waitFor();
-    check('a row', await ground.innerText().then(text => text.replaceAll('\n', ' ').trim()) === 'Common Ground (2014) 2 seasons 17 episodes 22.1 GiB', await ground.innerText());
-    check('one season', await badges(show(page, 'Changing Winds')) === '1 season|2 episodes|2.6 GiB', await badges(show(page, 'Changing Winds')));
-    check('specials are no season', await badges(show(page, 'Only Extras')) === '1 episode|1.3 GiB', await badges(show(page, 'Only Extras')));
-    check('50 at first', await visible(page, '.hopparrLibrarySeries').count() === 50);
-    check('HTML stays text', await page.title() !== 'hacked' && await visible(page, '.hopparrLibrarySeries').locator('img[src="x"]').count() === 0);
+    const cards = visible(page, '.hopparrMovie');
+    await found(page, 'Common Ground').waitFor();
+    check('a poster with title, year and size', (await found(page, 'Common Ground').innerText()).split('\n').filter(Boolean).join('|') === '22.1 GiB|Common Ground|2014', await found(page, 'Common Ground').innerText());
+    check('50 at first', await cards.count() === 50);
+    check('HTML stays text', await page.title() !== 'hacked' && await cards.locator('img[src="x"]').count() === 0);
     await shot(page, 'series-library-en');
-    await toggle(ground, 'Common Ground');
-    await season(ground, 'Season 1').waitFor();
-    check('its seasons', await ground.locator('.hopparrSeasonName').allInnerTexts().then(texts => texts.join()) === 'Specials,Season 1,Season 2');
-    const first = season(ground, 'Season 1');
+
+    const parts = visible(page, '.hopparrSeasonPart');
+    await openMedia(page, 'Series', 'Common Ground');
+    await parts.first().waitFor();
+    for (const text of ['45 minutes', 'Drama, Science Fiction', '22.1 GiB', '/media/series/Common Ground', 'TVDB: 204']) await appears(`says: ${text}`, header(page).getByText(text, { exact: true }));
+    check('its seasons, and what belongs to none', (await parts.locator('.hopparrSeasonName').allInnerTexts()).join() === 'Specials,Season 1,Season 2,Other files', (await parts.locator('.hopparrSeasonName').allInnerTexts()).join());
+    const first = season(page, 'Season 1');
     check('episodes, resolution and size of a season', await badges(first) === '8 episodes|720p|10.4 GiB', await badges(first));
     await appears('languages, and which are not everywhere', first.getByText('Audio: English, Hungarian (7/8)', { exact: true }));
-    check('specials can\'t be searched', await names(season(ground, 'Specials')).then(text => text.endsWith('Remove') && !text.includes('Search')));
-    check('no episodes yet', await ground.locator('.hopparrVersion').count() === 0);
+    check('specials can\'t be searched', await names(season(page, 'Specials')).then(text => text.endsWith('Remove') && !text.includes('Search')));
+    check('no episodes yet', await visible(page, '.hopparrFile').count() === 0);
     const lines = await first.locator('.hopparrSeasonName, .hp-badge, .hopparrTitleRow > .hopparrButtons').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(box => box.y + box.height / 2));
     check('all on one line', Math.max(...lines) - Math.min(...lines) < 3, lines.join());
     await toggle(first, 'Season 1');
-    check('its episodes', await first.locator('.hopparrVersion').count() === 8);
-    const second = episode(first, 'E02 · Chapter 2');
+    check('its episodes and their subtitles', await first.locator('.hopparrFile').count() === 16);
+    const second = first.locator('.hopparrFile').filter({ hasText: 'E02 · Chapter 2' });
     for (const fact of ['720p', '1.3 GiB', 'Audio: Hungarian, English', 'Subtitles: Hungarian', 'Link to a download', '/media/series/Common Ground/Season 01/Common Ground S01E02.mkv'])
         await appears(`fact: ${fact}`, second.getByText(fact, { exact: true }));
-    await ground.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 80));
+    await first.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 80));
     await shot(page, 'series-seasons-en');
     await toggle(first, 'Season 1');
-    check('closed again', await first.locator('.hopparrVersion').count() === 0);
-    await toggle(ground, 'Common Ground');
-    check('and the series too', await ground.locator('.hopparrSeasonPart').count() === 0);
+    check('closed again', await first.locator('.hopparrFile').count() === 0);
+    await toggle(season(page, 'Other files'), 'Other files');
+    await appears('a picture', file(page, 'poster.jpg'));
 
     // Odd ones.
-    const odd = show(page, 'Odd Shapes');
-    await toggle(odd, 'Odd Shapes');
-    await toggle(odd, 'Season 1');
-    await appears('a file with two episodes', episode(odd, 'E01-E02 · Double Bill'));
-    await appears('one without a number', episode(odd, 'Unknown episode').getByText('folder is itself a link'));
-    check('broken link stands out', await episode(odd, 'E03').locator('.hopparrProblem').getByText('Broken link').count() === 1);
-    for (const [name, count] of [['E01-E02', 1], ['E03', 1], ['E04', 0], ['E05', 0], ['Unknown episode', 0]])
-        check(`${name}: ${count ? 'can' : 'can\'t'} be removed`, await button(episode(odd, name), 'Remove').count() === count);
+    await openMedia(page, 'Series', 'Odd Shapes');
+    await toggle(season(page, 'Season 1'), 'Season 1');
+    await appears('a file with two episodes', file(page, 'E01-E02 · Double Bill'));
+    await appears('one without a number', file(page, 'unnumbered.mkv').getByText('folder is itself a link'));
+    check('broken link stands out', await file(page, 'E03').locator('.hopparrProblem').getByText('Broken link').count() === 1);
+    for (const [name, count] of [['E01-E02 · Double Bill', 1], ['S01E03.mkv', 1], ['S01E04.mkv', 0], ['S01E05.mkv', 0], ['unnumbered.mkv', 0]])
+        check(`${name}: ${count ? 'can' : 'can\'t'} be deleted`, await button(file(page, name).first(), 'Delete').count() === count);
 
     // Searching and sorting.
+    await openTab(page, 'Series');
+    await page.locator('#hopparrPanel').getByLabel('Also search TVDB').uncheck();
     await find(page, 'tt0000208');
-    await show(page, 'Quiet Engine').waitFor();
-    check('found by its IMDb ID', await visible(page, '.hopparrLibrarySeries').count() === 1);
+    await found(page, 'Quiet Engine').waitFor();
+    check('found by its IMDb ID', await cards.count() === 1);
     await find(page, 'nothing like it');
     await appears('no match', visible(page, 'p').getByText('No series in the library has this title'));
     await find(page, 'quiet');
-    await toggle(show(page, 'Quiet Engine'), 'Quiet Engine');
-    await button(season(show(page, 'Quiet Engine'), 'Season 1'), 'Search').click();
+    await found(page, 'Quiet Engine').click();
+    await button(season(page, 'Season 1'), 'Search').click();
     await ready(page);
-    check('leads to the releases of the season', await field(page, 'Season').inputValue() === '1' && await visible(page, 'h2').getByText('Quiet Engine (2013)').count() === 1);
+    check('leads to the releases of the season', await inSearch(page, 'Season').inputValue() === '1');
     check('of which the pack is there', await names(release(page, 'Quiet.Engine.S01.1080p')) === 'Remove');
+    await closeSearch(page);
     await page.goBack();
-    await appears('the list is as it was', season(show(page, 'Quiet Engine'), 'Season 1'));
+    await appears('the grid is as it was', found(page, 'Quiet Engine'));
     await find(page, 'no such');
-    await toggle(show(page, 'No Such Number'), 'No Such Number');
-    await button(season(show(page, 'No Such Number'), 'Season 1'), 'Search').click();
-    await appears('without a TVDB ID: by its IMDb ID', found(page, 'Common Ground'));
+    await found(page, 'No Such Number').click();
+    await appears('without an ID it says why there is no search', header(page).getByText('Identify it in Jellyfin first'));
+    check('neither for a season', await button(season(page, 'Season 1'), 'Search').count() === 0 && await button(season(page, 'Season 1'), 'Remove').count() === 1);
     await openTab(page, 'Series');
     await find(page, '');
-    await show(page, 'Common Ground').waitFor();
+    await found(page, 'Common Ground').waitFor();
     await field(page, 'Sort by').selectOption('Newest');
     await page.waitForTimeout(1000);
-    check('newest first', (await visible(page, '.hopparrLibrarySeries').first().innerText()).includes('Weekly Courier'));
+    check('newest first', (await cards.first().innerText()).includes('Weekly Courier'));
     await field(page, 'Sort by').selectOption('Title');
     await page.waitForTimeout(500);
     for (const count of [100, 131]) {
         await scrollToEnd(page);
-        await page.waitForFunction(count => document.querySelectorAll('.hopparrLibrarySeries').length === count, count, { timeout: 8000 }).then(() => check(`${count} after scrolling`, true), () => check(`${count} after scrolling`, false));
+        await page.waitForFunction(count => document.querySelectorAll('.hopparrMovie').length === count, count, { timeout: 8000 }).then(() => check(`${count} after scrolling`, true), () => check(`${count} after scrolling`, false));
     }
     noErrors(page);
 }
 
-/** Removing seasons and episodes. */
+/** Removing episodes, seasons and whole series. */
 async function seriesDeletion() {
     const page = await login('admin', 'en-US', DESKTOP);
     await openSite(page);
-    await openTab(page, 'Series');
     const press = name => modal(page).getByRole('button', { name, exact: true }).click();
     const open = async (title, name) => {
-        await find(page, title);
-        await show(page, title).waitFor();
-        await toggle(show(page, title), title);
-        await season(show(page, title), name).waitFor();
-        return season(show(page, title), name);
+        await openMedia(page, 'Series', title);
+        await season(page, name).waitFor();
+        return season(page, name);
     };
 
     // A pack that two seasons share.
@@ -483,18 +429,18 @@ async function seriesDeletion() {
     await press('Back');
     await press('Cancel');
     await closed(page);
-    check('cancel deletes nothing', await badges(show(page, 'Common Ground')).then(text => text.startsWith('2 seasons|17 episodes')));
+    check('cancel deletes nothing', await badges(part) === '8 episodes|720p|10.4 GiB');
 
-    // One episode; the seasons stay open.
+    // One episode; its season stays open.
     await toggle(part, 'Season 1');
-    await button(episode(part, 'E03 · Chapter 3'), 'Remove').click();
-    await appears('names the episode', modal(page).getByRole('heading', { name: 'Delete: Common Ground (2014) · Season 1 · E03 · Chapter 3' }));
+    await button(part.locator('.hopparrFile').filter({ hasText: 'E03 · Chapter 3' }), 'Delete').click();
+    await appears('names the episode', modal(page).getByRole('heading', { name: 'Delete: Common Ground (2014) · E03 · Chapter 3' }));
     await press('Delete');
     await appears('what was deleted', modal(page).getByRole('heading', { name: 'Deleted' }));
     await press('Close');
     await closed(page);
-    await appears('counted at the series', show(page, 'Common Ground').getByText('16 episodes', { exact: true }));
-    check('gone from the season, which is still open', await badges(part.locator('.hopparrTitleRow').first()) === '7 episodes|720p|9.1 GiB' && await part.locator('.hopparrVersion').count() === 7, await badges(part.locator('.hopparrTitleRow').first()));
+    await appears('counted at the season', part.getByText('7 episodes', { exact: true }));
+    check('which is still open', await part.locator('.hopparrFile').count() === 14, await part.locator('.hopparrFile').count());
 
     // With the torrent, which takes the other season with it.
     await button(part.locator('.hopparrTitleRow').first(), 'Remove').click();
@@ -503,13 +449,14 @@ async function seriesDeletion() {
     await press('Delete all of this');
     await press('Close');
     await closed(page);
-    await appears('both seasons are gone', show(page, 'Common Ground').getByText('1 episode', { exact: true }).first());
-    check('the specials are left', await show(page, 'Common Ground').locator('.hopparrSeasonName').allInnerTexts().then(texts => texts.join()) === 'Specials');
+    await season(page, 'Season 2').getByText('episodes').first().waitFor({ state: 'detached' });
+    check('the specials are left', await badges(season(page, 'Specials')) === '1 episode|1080p|1.3 GiB', await badges(season(page, 'Specials')));
 
     // Real files, broken links and what can't be deleted.
     part = await open('The Old Mill', 'Season 2');
     await button(part, 'Remove').click();
-    await appears('real files: which data is lost', modal(page).locator('.hp-alert').getByText(/not links to a download: E01, E04\. If you delete them, the data is lost for good/));
+    await appears('real files: data is lost', modal(page).locator('.hp-alert').getByText('the data is lost for good'));
+    check('which ones', (await modal(page).locator('ul').nth(1).innerText()).split('\n').map(path => path.slice(-10)).join() === 'S02E01.mkv,S02E04.mkv', await modal(page).locator('ul').nth(1).innerText());
     await page.waitForFunction(() => document.activeElement.textContent === 'Cancel', null, { timeout: 3000 }).then(() => check('Enter does not delete', true), () => check('Enter does not delete', false));
     await shot(page, 'series-delete-real-en');
     await press('Cancel');
@@ -517,19 +464,22 @@ async function seriesDeletion() {
     part = await open('Odd Shapes', 'Season 1');
     await button(part, 'Remove').click();
     await appears('only what can be deleted', modal(page).getByText('S01E03.mkv'));
-    check('not the others', !(await modal(page).innerText()).match(/E04|E05|unnumbered/));
+    check('not the others', !(await modal(page).innerText()).match(/E04\.mkv|E05\.mkv|unnumbered\.mkv/));
     await press('Cancel');
     await closed(page);
 
-    part = await open('Changing Winds', 'Season 1');
-    await button(part, 'Remove').click();
+    // All of it.
+    await open('Changing Winds', 'Season 1');
+    await button(header(page), 'Remove').click();
+    await appears('the whole series', modal(page).getByRole('heading', { name: 'Delete: Changing Winds (2016)' }));
+    check('with its picture', await modal(page).getByText('/media/series/Changing Winds/poster.jpg').count() === 1);
     await press('Delete');
     await appears('something changed: nothing was deleted', modal(page).getByText('Nothing was deleted'));
     await appears('a new preview', modal(page).getByText('new-since-then.srt'));
     await press('Delete');
     await press('Close');
     await closed(page);
-    await appears('the last season takes the series with it', visible(page, 'p').getByText('No series in the library'));
+    await appears('back at the grid, without it', visible(page, 'p').getByText('No series in the library'));
     part = await open('Locked Shelf', 'Season 1');
     await button(part, 'Remove').click();
     await press('Delete');
@@ -667,26 +617,27 @@ async function seriesPanelPhone() {
     await fits('releases');
     await release(page, 'S03E02').scrollIntoViewIfNeeded();
     await fits('releases2');
-    await button(visible(page, '.hopparrMovieHeader'), 'Vissza a kereséshez').tap();
-    await find(page, 'történetek', 'Cím vagy IMDb-azonosító', 'Keresés');
-    await appears('hu: marked as a series', found(page, 'Folyóparti történetek').getByText('Sorozat', { exact: true }));
-    await fits('cards');
-    await find(page, 'folyó slow', 'Cím vagy IMDb-azonosító', 'Keresés');
+    await closeSearch(page, 'Bezárás');
+    await openTab(page, 'Sorozatok');
+    await page.locator('#hopparrPanel').getByLabel('Keresés a TVDB-n is').check();
+    const look = title => find(page, title, 'Cím vagy IMDb-azonosító', 'Keresés');
+    await look('történetek');
     await found(page, 'Folyóparti történetek').waitFor();
-    await appears('hu: movies are looked for', visible(page, '.hopparrSearchingCard').getByText('Filmek keresése…'));
-    await fits('cards-searching');
-    await appears('hu: marked as a movie', found(page, 'Lassú folyó').getByText('Film', { exact: true }));
-    await find(page, 'malom', 'Cím vagy IMDb-azonosító', 'Keresés');
-    await found(page, 'Az öreg malom').tap();
+    await fits('cards');
+    await look('mill');
+    await found(page, 'The Old Mill').first().tap();
+    await header(page).waitFor();
+    await button(header(page), 'Kézi keresés').tap();
     await ready(page);
-    await field(page, 'Évad').selectOption('2');
-    await visible(page, '.hopparrWaiting').waitFor();
+    await inSearch(page, 'Évad').selectOption('2');
+    await search(page).locator('.hopparrWaiting').waitFor();
     await ready(page);
     await button(release(page, 'S02.1080p'), 'Letöltés').tap();
     await appears('hu: replaced', modal(page).getByText('Lecseréli a könyvtárban: E02-E03, E05-E06'));
     await fits('replace');
     await page.goBack();
     await closed(page);
+    await closeSearch(page, 'Bezárás');
 
     await openTab(page, 'Kérések');
     await button(row(page, 'Üvegkert'), 'Fájl kiválasztása').tap();
@@ -696,16 +647,20 @@ async function seriesPanelPhone() {
     await closed(page);
 
     await openTab(page, 'Sorozatok');
-    const ground = show(page, 'Common Ground');
-    await ground.waitFor();
-    check('hu: seasons, episodes, size', await badges(ground) === '2 évad|17 rész|22,1 GiB', await badges(ground));
+    await look('common');
+    await found(page, 'Common Ground').first().waitFor();
     await fits('library-list');
-    await toggle(ground, 'Common Ground');
+    await found(page, 'Common Ground').first().tap();
+    const ground = season(page, '1. évad');
+    await ground.waitFor();
+    check('hu: episodes, size', await badges(ground) === '8 rész|720p|10,4 GiB', await badges(ground));
+    await appears('hu: genres', header(page).getByText('Dráma, Sci-fi', { exact: true }));
+    await fits('series');
     await toggle(ground, '1. évad');
-    await ground.locator('.hopparrVersion').first().waitFor();
+    await ground.locator('.hopparrFile').first().waitFor();
     await ground.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 70));
     await fits('library');
-    await button(season(ground, '1. évad').locator('.hopparrTitleRow').first(), 'Törlés').tap();
+    await button(ground.locator('.hopparrTitleRow').first(), 'Törlés').tap();
     await appears('hu: seeding time', modal(page).getByText('még ennyit kell seedelni: 2 nap 3 óra'));
     await fits('delete');
     await page.goBack();
@@ -755,14 +710,11 @@ async function seriesThemes() {
         await closed(page);
         await button(row(page, 'Copper Valley'), 'Search manually').click();
         await ready(page);
-        await readable('releases');
-        await openTab(page, 'Series');
-        await show(page, 'Common Ground').waitFor();
-        if (await show(page, 'Common Ground').locator('.hopparrSeasonPart').count() === 0) {
-            await toggle(show(page, 'Common Ground'), 'Common Ground');
-            await toggle(show(page, 'Common Ground'), 'Season 1');
-        }
-        await show(page, 'Common Ground').locator('.hopparrVersion').first().scrollIntoViewIfNeeded();
+        await readable('releases', '.hp-modal');
+        await closeSearch(page);
+        await openMedia(page, 'Series', 'Common Ground');
+        await toggle(season(page, 'Season 1'), 'Season 1');
+        await visible(page, '.hopparrFile').first().scrollIntoViewIfNeeded();
         await readable('library');
         await openTab(page, 'Quality');
         await visible(page, '.hopparrSwitch').getByRole('button', { name: 'Series' }).click();

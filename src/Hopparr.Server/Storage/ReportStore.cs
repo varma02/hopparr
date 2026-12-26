@@ -52,9 +52,13 @@ public sealed class ReportStore(Database database, AlertText alertText)
             var added = 0;
             foreach (var problem in found)
             {
+                var known = open.Find(r => problem.IsSameAs(r.Report));
+                if (known is null && problem.IsRequested) continue;
                 var ignored = earlier[ReportStatus.Ignored].Where(r => problem.IsSameAs(r.Report)).Select(r => r.Finding!).ToList();
+                var requested = problem.RequestedSeasons.Except(known?.Finding!.Numbers ?? []).ToList();
+                if (requested.Count > 0) ignored.Add(new ScanFinding(requested, [], []));
                 if (WithoutIgnored(problem.Finding, ignored) is not { } finding) continue;
-                if (open.Find(r => problem.IsSameAs(r.Report)) is { } known)
+                if (known is not null)
                 {
                     open.Remove(known);
                     // Jellyfin gives a movie a new ID when its folder gets another name.
@@ -67,7 +71,7 @@ public sealed class ReportStore(Database database, AlertText alertText)
                 added += Insert(connection, new AdminReportView(report, Reporter: null, finding));
             }
 
-            // What is being fixed is requested, and the scan does not look at that.
+            // The fix itself finds out whether it has solved the problem.
             var gone = open.Where(r => wasChecked(r.Report.Item) && r.Fix is not (FixStatus.Waiting or FixStatus.Running)).ToList();
             gone.ForEach(r => Close(connection, r.Report.Id, ReportStatus.Resolved));
             return (added, gone.Count);

@@ -230,6 +230,69 @@ public sealed class FolderPlannerTests : IDisposable
         Assert.Empty(plan.Moves);
     }
 
+    [Theory]
+    [InlineData("Season 1", "Season 1")]
+    [InlineData("Season 01", "Season 01 (2)")]
+    public void No_episode_goes_into_a_season_that_is_a_link(string season, string expected)
+    {
+        var download = folders.AddDownload("The.Show.S01/s01e01.mkv");
+        folders.LinkInLibrary($"{Show}/Season 01", Path.GetDirectoryName(download)!);
+        folders.AddToLibrary($"The Show/{season}/The Show S01E02.mkv");
+        folders.AddToLibrary($"The Show/{season}/The Show S01E02.hu.srt");
+
+        FixSeries(Show, "The Show");
+
+        Assert.Equal([download], Directory.GetFiles(folders.Downloads, "*", SearchOption.AllDirectories));
+        Assert.Equal(["The Show S01E02.hu.srt", "The Show S01E02.mkv"], Directory.GetFiles(InLibrary($"{Show}/{expected}")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(1, EpisodeName.Parse(expected).Season);
+        Assert.False(Directory.Exists(InLibrary("The Show")));
+    }
+
+    [Fact]
+    public void Nothing_of_a_movie_goes_into_a_folder_that_is_a_link()
+    {
+        var download = folders.AddDownload("Extras/trailer.mkv");
+        folders.AddToLibrary($"{Name}/{Name}.mkv");
+        folders.LinkInLibrary($"{Name}/extras", Path.GetDirectoryName(download)!);
+        folders.AddToLibrary("Film/extras/deep/Making of.mkv");
+
+        Fix(Name, Known($"{Name}/{Name}.mkv"), Known("Film/film.mkv"), Known("Film"));
+
+        Assert.Equal([download], Directory.GetFiles(folders.Downloads, "*", SearchOption.AllDirectories));
+        Assert.True(File.Exists(InLibrary($"{Name}/extras (2)/deep/Making of.mkv")));
+    }
+
+    [Fact]
+    public void A_plan_that_would_put_a_file_below_a_link_is_refused()
+    {
+        var download = folders.AddDownload("The.Show.S01/s01e01.mkv");
+        folders.LinkInLibrary($"{Show}/Season 01", Path.GetDirectoryName(download)!);
+        var (from, to) = (folders.AddToLibrary("The Show/s01e02.mkv"), InLibrary($"{Show}/Season 01/deep/s01e02.mkv"));
+
+        var error = Assert.Throws<ImportException>(() =>
+            library.Apply(new FolderPlan(InLibrary(Show), [InLibrary("The Show")], new Dictionary<string, string> { [from] = to }, [])));
+
+        Assert.Equal(ImportFailure.LinkedFolder, error.Reason);
+        Assert.True(File.Exists(from));
+        Assert.Equal([download], Directory.GetFileSystemEntries(Path.GetDirectoryName(download)!));
+    }
+
+    [Fact]
+    public void A_link_with_the_name_of_a_folder_gets_another_one()
+    {
+        var download = Path.GetDirectoryName(folders.AddDownload("The.Show.S01/s01e01.mkv"))!;
+        folders.AddToLibrary($"{Show}/Season 01/The Show S01E02.mkv");
+        Directory.CreateDirectory(InLibrary($"{Show}/Season 02")); // Also when nothing is in it.
+        folders.LinkInLibrary("The Show/Season 01", download);
+        folders.LinkInLibrary("The Show/Season 02", download);
+
+        FixSeries(Show, "The Show");
+
+        Assert.Equal((download, download), (LibraryFolder.TargetOf(InLibrary($"{Show}/Season 01 - 2")), LibraryFolder.TargetOf(InLibrary($"{Show}/Season 02 - 2"))));
+        Assert.True(File.Exists(InLibrary($"{Show}/Season 01/The Show S01E02.mkv")));
+        Assert.False(Directory.Exists(InLibrary("The Show")));
+    }
+
     private FolderPlan Fix(string name, params KnownVideo[] videos)
     {
         var plan = new FolderPlanner(library, folders.Downloads).PlanMovie(name, videos, []);

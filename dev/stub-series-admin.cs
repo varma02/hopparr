@@ -27,7 +27,6 @@ static class StubSeriesAdmin
 
     private static List<StubLibrarySeries> library = CreateLibrary();
     private static readonly ConcurrentQueue<object> calls = new();
-    private static int changes;
 
     public static IEnumerable<StubSeasonRequest> Seed()
     {
@@ -53,6 +52,7 @@ static class StubSeriesAdmin
         MapRequests(app, admin);
         MapManualSearch(admin, site);
         MapLibrary(admin.MapGroup("/library/series"));
+        StubMedia.MapSeries(admin, () => library, changed => library = changed);
         app.MapGet("/stub/series/calls", () => calls);
     }
 
@@ -199,33 +199,6 @@ static class StubSeriesAdmin
         series.MapGet("/{itemId:guid}", (Guid itemId) => library.Where(s => s.ItemId == itemId).SelectMany(s => s.Episodes)
             .GroupBy(episode => episode.Season, episode => new LibraryEpisodeView(episode.Numbers, episode.Title, episode.File)).OrderBy(season => season.Key)
             .Select(season => new LibrarySeasonView(season.Key, [.. season])));
-        series.MapPost("/{itemId:guid}/deletion-preview", (Guid itemId, EpisodeFiles body) =>
-            library.Find(s => s.ItemId == itemId) is { } found ? Results.Ok(Preview(found, body.VersionIds)) : Error(404, ErrorCode.SeriesNotFound));
-        series.MapPost("/{itemId:guid}/deletion", (Guid itemId, DeleteEpisodeFiles body) =>
-        {
-            var found = library.Single(s => s.ItemId == itemId);
-            if (found.Title == "Changing Winds" && changes++ == 0) return Error(409, ErrorCode.LibraryChanged);
-            if (found.Title == "Locked Shelf") return Error(503, ErrorCode.LibraryNotWritable);
-            var preview = Preview(found, body.VersionIds);
-            var withTorrents = body.Torrents.Count > 0;
-            if (!body.Files.SequenceEqual(preview.Files) || withTorrents && (!body.Torrents.SequenceEqual(preview.Torrents.Select(t => t.Hash)) || !body.OtherLinks.SequenceEqual(preview.OtherLinks)))
-                return Error(409, ErrorCode.LibraryChanged);
-            var deleted = withTorrents ? [.. preview.Files, .. preview.OtherLinks] : preview.Files;
-            library = library.ConvertAll(s => s with { Episodes = [.. s.Episodes.Where(episode => !deleted.Contains(episode.File.Path))] });
-            foreach (var season in StubSeries.Find(found.TvdbId ?? 0)?.Seasons ?? [])
-                season.InLibrary = library.Single(s => s.ItemId == itemId).Episodes.Count(episode => episode.Season == season.Number);
-            return Results.Ok(new DeletionResult(deleted, []));
-        });
-    }
-
-    private static DeletionPreview Preview(StubLibrarySeries series, IReadOnlyList<Guid> versionIds)
-    {
-        var chosen = series.Episodes.Where(episode => versionIds.Contains(episode.File.VersionId)).ToList();
-        var torrents = chosen.Select(episode => episode.Torrent).OfType<string>().Distinct().ToList();
-        return new DeletionPreview(
-            [.. chosen.SelectMany(episode => (string[])[episode.File.Path, episode.File.Path.Replace(".mkv", ".hu.srt")]), .. series.Title == "Changing Winds" && changes > 0 ? ["/media/series/new-since-then.srt"] : (string[])[]],
-            [.. torrents.Select(name => new LibraryTorrent($"hash-of-{name}", name, name.Contains("COMPLETE") ? 187_000 : 0))],
-            [.. series.Episodes.Except(chosen).Where(episode => episode.Torrent is { } torrent && torrents.Contains(torrent)).Select(episode => episode.File.Path)]);
     }
 
     /// <summary>One of every kind, hostile names, and many ordinary ones. The IDs are made of those of TVDB, so that tests know them.</summary>

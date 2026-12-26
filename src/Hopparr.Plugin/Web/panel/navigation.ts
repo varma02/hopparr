@@ -1,28 +1,17 @@
+import type { MediaKey } from './api';
 import type { Tab } from './texts';
 
-export interface MovieToFind {
-    tmdbId: number;
-    title: string;
-    year: number | null;
-    posterUrl: string | null;
+/** The manual search of a movie, or of a season. */
+export interface SearchToOpen {
+    season?: number;
 }
 
-export interface SeriesToFind {
-    tvdbId: number;
-    imdbId: string | null;
-    title: string;
-    year: number | null;
-    posterUrl: string | null;
-}
-
-/** What the panel shows. In the manual search it may be the result of a search, or the releases of a movie or series found by it. */
+/** What the panel shows. Among the movies and the series it may be the page of one. */
 export interface View {
     tab: Tab;
-    query?: string;
-    movie?: MovieToFind;
-    series?: SeriesToFind;
-    /** Of the series. */
-    season?: number;
+    media?: MediaKey;
+    /** Opens the manual search on the page. The way back does not open it again. */
+    search?: SearchToOpen;
 }
 
 const viewOfEntry = () => (history.state as { hopparr?: View } | null)?.hopparr;
@@ -33,11 +22,11 @@ const isSame = (a: View, b: View | undefined) => JSON.stringify(a) === JSON.stri
  * another one. Its dialogs have entries as well, which carry no view.
  * @returns What goes to a view.
  */
-export function navigation(page: HTMLElement, show: (view: View) => void) {
+export function navigation(page: HTMLElement, show: (view: View, isBack: boolean) => void) {
     let shown: View | undefined;
-    const showNow = (view: View) => {
+    const showNow = ({ search, ...view }: View, isBack: boolean) => {
         shown = view;
-        show(view);
+        show({ ...view, search }, isBack);
     };
     /** The panel's link in Jellyfin's menu replaces the entry with one that has no view. */
     const ensureView = (view: View) => {
@@ -45,7 +34,7 @@ export function navigation(page: HTMLElement, show: (view: View) => void) {
     };
     const follow = () => {
         const view = viewOfEntry();
-        if (view && !isSame(view, shown)) showNow(view);
+        if (view && !isSame(view, shown)) showNow(view, true);
     };
     const onPopState = () => {
         if (!page.isConnected) window.removeEventListener('popstate', onPopState);
@@ -58,11 +47,12 @@ export function navigation(page: HTMLElement, show: (view: View) => void) {
         follow();
     });
     return (view: View) => {
-        if (!isSame(view, shown)) {
+        const { search, ...kept } = view;
+        if (!isSame(kept, shown)) {
             if (shown) ensureView(shown);
-            history.pushState({ ...history.state, hopparr: view }, '');
+            history.pushState({ ...history.state, hopparr: kept }, '');
             window.scrollTo(0, 0);
         }
-        showNow(view);
+        showNow(view, false);
     };
 }

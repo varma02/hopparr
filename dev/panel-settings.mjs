@@ -1,11 +1,12 @@
 // The scenarios of panel-check.mjs about the tabs Quality, Users and Settings, and the parts of desktopEnglish there.
 import { api, appears, check, DESKTOP, login, noErrors, recordToasts, shot } from './browser.mjs';
-import { adminApi, banner, button, closed, field, formOf, modal, openPanel, openTab, PASSWORD, row, STUB, toast, visible } from './panel.mjs';
+import { adminApi, banner, button, closed, closeSearch, field, formOf, modal, openPanel, openTab, PASSWORD, row, search, STUB, toast, visible } from './panel.mjs';
 
 /** From the manual search, which needs it, to the settings, with the errors on the way. */
 export async function siteLogin(page) {
     await button(row(page, 'The Silent Quay'), 'Search manually').click();
-    await appears('manual search without a login says so', visible(page, 'p').getByText('nCore needs a new login first'));
+    await appears('manual search without a login says so', search(page).locator('p').getByText('nCore needs a new login first'));
+    await closeSearch(page);
     await banner(page, 'user name').click();
     await appears('attention opens the settings', formOf(page, 'nCore'));
     const site = formOf(page, 'nCore');

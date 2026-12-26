@@ -125,7 +125,7 @@ public sealed partial class TvdbClient(HttpClient http, TmdbClient tmdb, IMemory
                     Date(e.Aired) is { } date ? AirTime.At(date, answer.AirsTime, answer.OriginalCountry) : null,
                     e.Runtime is > 0 ? e.Runtime : null,
                     e.FinaleType is "season" or "series"))
-                .ToList());
+                .ToList()) { Genres = (answer.Genres ?? []).Select(g => g.Name).ToArray() };
 
         string? TitleIn(string language) => (answer.Translations?.NameTranslations ?? [])
             .Where(t => t.Language == language && !t.IsAlias)
@@ -197,7 +197,10 @@ public sealed partial class TvdbClient(HttpClient http, TmdbClient tmdb, IMemory
         string? OriginalLanguage = null,
         SeriesStatus? Status = null,
         RemoteId[]? RemoteIds = null,
-        TranslationLists? Translations = null);
+        TranslationLists? Translations = null,
+        Genre[]? Genres = null);
+
+    private sealed record Genre(string Name);
 
     private sealed record SeriesStatus(string? Name = null);
 

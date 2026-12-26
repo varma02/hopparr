@@ -42,8 +42,8 @@ type Refresh = () => Promise<void>;
 
 export function movieRow(view: AdminRequestView, go: Go, refresh: Refresh) {
     const { request, importFailure, torrentHash, torrentName, sizeBytes } = view;
-    const { tmdbId, title, year, posterUrl } = request;
-    const movie = { tmdbId, title, year, posterUrl };
+    const { tmdbId, title, year } = request;
+    const movie = { tmdbId, title, year };
     const { watching, timeLeft } = downloadTimes(request);
     return requestRow(view, {
         path: 'requests',
@@ -56,15 +56,15 @@ export function movieRow(view: AdminRequestView, go: Go, refresh: Refresh) {
         progress: request.status === 'Downloading' ? progress(request.progress ?? 0, [watching, timeLeft].filter(Boolean).join(' · ')) : [],
         facts: torrentName ? [fact('insert_drive_file', torrentName)] : [],
         stopHelp: texts().stopHelp,
-        search: { tab: 'search', movie },
+        search: { tab: 'movies', media: { id: tmdbId, itemId: null }, search: {} },
         chooseFile: importFailure && torrentHash ? () => chooseFile(movie, torrentHash) : undefined,
     }, go, refresh);
 }
 
 export function seasonRow(view: AdminSeasonRequestView, go: Go, refresh: Refresh) {
     const { request, missing, downloads } = view;
-    const { tvdbId, imdbId, title, year, posterUrl, season, status, nextAirsAt } = request;
-    const series = { tvdbId, imdbId, title, year, posterUrl };
+    const { tvdbId, imdbId, title, year, season, status, nextAirsAt } = request;
+    const series = { tvdbId, imdbId, title, year };
     // Before a season is searched and after it was denied, all of it is missing.
     const isMissingNews = missing.length > 0 && status !== 'WaitingForApproval' && status !== 'Denied';
     return requestRow(view, {
@@ -79,7 +79,7 @@ export function seasonRow(view: AdminSeasonRequestView, go: Go, refresh: Refresh
             ...nextAirsAt ? [fact('event', `${texts().nextEpisode} ${new Date(nextAirsAt).toLocaleDateString(language(), { dateStyle: 'medium' })}`)] : [],
         ],
         stopHelp: texts().stopSeasonHelp,
-        search: { tab: 'search', series, season },
+        search: { tab: 'series', media: { id: tvdbId, itemId: null }, search: { season } },
         chooseFile: view.importFailure ? () => chooseEpisodes(series, season, downloads[0]?.hash ?? undefined) : undefined,
     }, go, refresh);
 }

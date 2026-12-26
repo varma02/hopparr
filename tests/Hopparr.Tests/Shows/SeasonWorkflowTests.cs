@@ -538,7 +538,7 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         var (right, wrong) = (Path.Combine(Server.Folders.Series, Folder), Path.Combine(Server.Folders.Series, "The Show [tvdbid-42]"));
         Directory.Move(right, wrong);
         var moves = Store.GetBySeries(Id).SelectMany(r => r.Links).ToDictionary(l => l.VideoPath, l => l.VideoPath.Replace(right, wrong));
-        Store.MovePaths(moves, except: null);
+        Store.MovePaths(moves);
         Server.Services.ScanSeries();
 
         Complete("pack", FileOf("pack", 1, 2));
@@ -547,5 +547,44 @@ public sealed class SeasonWorkflowTests : SeasonScenario
         Assert.False(Directory.Exists(wrong));
         Assert.All(Store.GetBySeries(Id).SelectMany(r => r.Links), l => Assert.Equal(l.Target, LibraryFolder.TargetOf(l.VideoPath)));
         Assert.Equal(3, Links().Length);
+    }
+
+    [Fact]
+    public async Task A_request_whose_import_fails_after_a_rename_knows_where_its_episodes_went()
+    {
+        AddPack("pack", 1, 1);
+        var request = await RequestAsync(1);
+        await PassAsync();
+        Complete("pack", FileOf("pack", 1, 1));
+        await PassAsync();
+        var (right, wrong) = (Path.Combine(Server.Folders.Series, Folder), Path.Combine(Server.Folders.Series, "The Show [tvdbid-42]"));
+        Directory.Move(right, wrong);
+        Store.MovePaths(Find(request).Links.ToDictionary(l => l.VideoPath, l => l.VideoPath.Replace(right, wrong)));
+        Server.Services.ScanSeries();
+
+        Complete("pack", FileOf("pack", 1, 2));
+        File.Delete(Path.Combine(Server.Folders.Downloads, FileOf("pack", 1, 2)));
+        await PassAsync();
+        Assert.False(Directory.Exists(wrong));
+        var link = Assert.Single(Find(request).Links);
+        Assert.Equal(link.Target, LibraryFolder.TargetOf(link.VideoPath));
+
+        Complete("pack");
+        for (var i = 0; i < 3; i++) await Server.PassAsync(TimeSpan.FromMinutes(1));
+        Assert.Equal(RequestStatus.Ready, Find(request).Status);
+    }
+
+    [Fact]
+    public async Task Stopping_keeps_the_files_while_the_other_library_is_not_mounted()
+    {
+        AddPack("pack", 1, 1);
+        var request = await RequestAsync(1);
+        Complete("pack", FileOf("pack", 1, 1));
+        Server.Services.Items.Add(new LibraryItem(Guid.NewGuid(), "Film", null, "1", Path.Combine(Server.Folders.Library, "Film/film.mkv"))); // Its disk is gone.
+
+        await Server.Seasons.StopAsync(request.Id, deleteFiles: true);
+
+        Assert.False(HasTorrent("pack"));
+        Assert.True(File.Exists(Path.Combine(Server.Folders.Downloads, FileOf("pack", 1, 1))));
     }
 }

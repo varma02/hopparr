@@ -1,8 +1,7 @@
 // Checks the admin panel against the test server from dev/test-server.sh, like browser-check.mjs. Run one scenario at a time:
 //   podman run --rm --pod hopparr-plugin-test --security-opt label=disable -v "$PWD/dev/.run/node:/n" -v "$PWD/dev:/d" \
 //     mcr.microsoft.com/playwright:v1.66.1-noble node /d/panel-check.mjs desktopEnglish
-// desktopEnglish, phoneHungarian, requests, longRequests, movieHeader, manualImport, backAndForward, movies, longMovies and moviesPhone each need a
-// freshly started stub, like all scenarios of panel-series.mjs; containerDown needs it stopped.
+// Nearly every one needs a freshly started stub; containerDown needs it stopped.
 import { finish } from './browser.mjs';
 import { movieScenarios } from './panel-movies.mjs';
 import { overallScenarios } from './panel-overall.mjs';

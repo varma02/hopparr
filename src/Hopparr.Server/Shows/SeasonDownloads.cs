@@ -171,7 +171,7 @@ public sealed class SeasonDownloads(
         try
         {
             var plan = await renamer.PlanAsync(request.Series, ct);
-            renamer.Apply(plan, own: request.Id);
+            renamer.Apply(plan);
             request = request.MoveLinks(plan.Moves);
             imported = importer.Import(video, request.Series, plan.Folder, plan.Blocked.Select(b => b.Path).ToList());
         }

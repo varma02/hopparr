@@ -102,6 +102,33 @@ public sealed class MovieImporterTests : IDisposable
         Assert.Equal([$"{Name}/{Name}.hu.srt", $"{Name}/{Name}.mkv"], folders.LibraryFiles());
     }
 
+    [Theory]
+    [InlineData("Dráma/")]
+    [InlineData("")]
+    public void Broken_links_in_a_folder_that_is_not_only_this_movies_stay(string folder)
+    {
+        folders.AddDownload("Film/film.mkv", 100);
+        folders.AddDownload("Film/film.hu.srt");
+        folders.LinkInLibrary($"{folder}Film.mkv", Download("Film/film.mkv"));
+        folders.LinkInLibrary($"{folder}Más.mkv", Download("gone.mkv"));
+        folders.LinkInLibrary($"{folder}Más.hu.srt", Download("gone.srt"));
+
+        Import("Film", null, InLibrary($"{folder}Film.mkv"));
+
+        Assert.Equal([$"{folder}Film.hu.srt", $"{folder}Film.mkv", $"{folder}Más.hu.srt", $"{folder}Más.mkv"], folders.LibraryFiles());
+    }
+
+    [Fact]
+    public void Broken_links_stay_when_another_movie_is_in_the_folder_of_this_one()
+    {
+        folders.AddDownload("film.mkv", 100);
+        folders.LinkInLibrary($"{Name}/Más.mkv", Download("gone.mkv"));
+
+        importer.Import(folders.ReadTorrent("film.mkv"), InLibrary(Name), null, [], isShared: true);
+
+        Assert.Equal([$"{Name}/Más.mkv", $"{Name}/{Name}.mkv"], folders.LibraryFiles().Order(StringComparer.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public void A_linked_movie_folder_is_refused_because_its_files_are_the_download()
     {
@@ -117,10 +144,10 @@ public sealed class MovieImporterTests : IDisposable
     public void A_video_that_is_not_there_is_a_wrong_mount()
     {
         var content = new TorrentContent(new TorrentFile("film.mkv", Download("film.mkv"), 100_000_000, 1, FilePriority.Normal), []);
-        Assert.Equal(ImportFailure.ContentMissing, Assert.Throws<ImportException>(() => importer.Import(content, InLibrary(Name), "x", [])).Reason);
+        Assert.Equal(ImportFailure.ContentMissing, Assert.Throws<ImportException>(() => importer.Import(content, InLibrary(Name), "x", [], isShared: false)).Reason);
 
         File.CreateSymbolicLink(Download("film.mkv"), folders.AddToLibrary("private.mkv", 100)); // From the torrent.
-        Assert.Equal(ImportFailure.ContentMissing, Assert.Throws<ImportException>(() => importer.Import(content, InLibrary(Name), "x", [])).Reason);
+        Assert.Equal(ImportFailure.ContentMissing, Assert.Throws<ImportException>(() => importer.Import(content, InLibrary(Name), "x", [], isShared: false)).Reason);
         Assert.Equal(["private.mkv"], folders.LibraryFiles());
     }
 
@@ -132,7 +159,7 @@ public sealed class MovieImporterTests : IDisposable
         folders.AddDownload("Film/film.hu.forced.srt"); // Its library name is just too long, after the first link succeeded.
         var title = new string('x', 255 - ".en.srt.hopparr".Length);
 
-        var error = Assert.Throws<ImportException>(() => importer.Import(folders.ReadTorrent("Film"), InLibrary(title), null, []));
+        var error = Assert.Throws<ImportException>(() => importer.Import(folders.ReadTorrent("Film"), InLibrary(title), null, [], isShared: false));
 
         Assert.Equal(ImportFailure.FileSystem, error.Reason);
         Assert.Empty(Directory.EnumerateFileSystemEntries(folders.Library));
@@ -151,7 +178,7 @@ public sealed class MovieImporterTests : IDisposable
     }
 
     private ImportedMovie Import(string download, string? label = null, params string[] knownVideos) =>
-        importer.Import(folders.ReadTorrent(download), InLibrary(Name), label, knownVideos);
+        importer.Import(folders.ReadTorrent(download), InLibrary(Name), label, knownVideos, isShared: false);
 
     private string InLibrary(string name) => Path.Combine(folders.Library, name);
 

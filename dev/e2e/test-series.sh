@@ -460,6 +460,16 @@ wait_for 'it is solved' 120 is_solved
 expect 'Jellyfin has the episode' "$(listed 'Quiet Marsh')" '1x01 1x03 3x01'
 expect 'no request is left open' "$(admin GET 'series/requests?finished=50' | jq -c '[.requests[] | select(.request.tvdbId == 106 and .request.season == 1).request.status] | unique')" '["Ready"]'
 
+say '== r. the page of a series, which is removed with its folder'
+page="$(admin GET 'media/series?id=106&lang=en')"
+expect 'what it is' "$(jq -c '[.info.title, (.items | length), (.folders | length)]' <<< "$page")" '["Quiet Marsh",1,1]'
+expect 'its episodes' "$(jq -c '[.files[] | select(.video) | [.season, .episodes[0]]] | sort' <<< "$page")" '[[1,1],[1,3],[3,1]]'
+media='{"id":106,"itemId":null}'
+files="$(admin POST media/series/deletion-preview "{\"media\":$media,\"paths\":null}" | jq -c '{files, realVideos}')"
+expect 'nothing is left behind' "$(admin POST media/series/deletion "$(jq -c --argjson media "$media" '. + {media: $media, paths: null, torrents: [], otherLinks: []}' <<< "$files")" | jq -c .leftBehind)" '[]'
+expect 'the folder is gone' "$(on_disk 'ls /media/series | grep -c "Quiet Marsh" || true')" 0
+wait_for 'Jellyfin noticed' 60 is_listed 'Quiet Marsh' ''
+
 say '== Discord got'
 sleep 7
 discord

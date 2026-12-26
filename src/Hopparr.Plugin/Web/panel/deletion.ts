@@ -1,67 +1,30 @@
 import { element } from '../dom';
 import { duration } from '../duration';
 import { fill } from '../texts';
-import {
-    ask, type DeletionPreview, type DeletionResult, errorCode, explain, get, type LibraryCopy, type LibraryEpisodeView, type LibraryFileKind, post,
-    type VersionDeletionPreview,
-} from './api';
-import { episodeNames } from './episodes';
+import { ask, type DeletionResult, errorCode, explain, type MediaDeletionPreview, type MediaKey, type MediaKind, post } from './api';
 import { actionButton, choice } from './forms';
 import { texts } from './texts';
 import { alert, harmlessButton, modal, problemAlert } from './ui';
 
-const DELETABLE: LibraryFileKind[] = ['Link', 'BrokenLink', 'RealFile'];
-export const isDeletable = ({ kind }: { kind: LibraryFileKind }) => DELETABLE.includes(kind);
-
-/** What the dialog is about. */
-interface Deletion<P extends DeletionPreview> {
-    title: string;
-    preview: () => Promise<P>;
-    /** What becomes of the videos themselves. */
-    describe: (preview: P) => Node[];
-    /** Deletes what the preview showed, and these of its torrents. */
-    remove: (preview: P, torrents: string[]) => Promise<DeletionResult>;
+/** What to delete of a movie or series. */
+interface Deletion {
+    media: MediaKey;
+    /** Null for all of it, with its folder. */
+    paths: string[] | null;
+    /** Whether a video among them is a link to a download. */
+    hasLinks: boolean;
 }
 
-/** Deletes a version of a movie. */
-export function openDeletion(title: string, { itemId, versionId }: LibraryCopy, onDeleted: () => void, isLinkBroken = false) {
-    const path = `library/movies/${itemId}/versions/${versionId}/deletion`;
-    return openDialog({
-        title,
-        preview: async () => {
-            const { linkTarget, deletion } = await get<VersionDeletionPreview>(path);
-            return { ...deletion, linkTarget };
-        },
-        describe: ({ linkTarget }) => linkTarget === null
-            ? [alert(texts().realFileWarning, 'warning', 'warning')]
-            : list(isLinkBroken ? texts().targetGone : texts().targetStays, [linkTarget]),
-        remove: ({ linkTarget, otherLinks }, torrents) => post<DeletionResult>(path, { linkTarget, torrents, otherLinks }),
-    }, onDeleted);
-}
-
-/** Deletes these files of a series, as far as they can be deleted. */
-export function openEpisodeDeletion(title: string, itemId: string, episodes: LibraryEpisodeView[], onDeleted: () => void) {
-    const deletable = episodes.filter(({ file }) => isDeletable(file));
-    const versionIds = deletable.map(({ file }) => file.versionId);
-    const realFiles = deletable.filter(({ file }) => file.kind === 'RealFile').flatMap(({ numbers }) => numbers);
-    return openDialog({
-        title,
-        preview: () => ask<DeletionPreview>(`library/series/${itemId}/deletion-preview`, { versionIds }),
-        describe: () => [
-            ...deletable.some(({ file }) => file.kind === 'Link') ? [element('p', '', texts().targetsStay)] : [],
-            ...deletable.some(({ file }) => file.kind === 'RealFile')
-                ? [alert(fill(texts().realEpisodesWarning, { episodes: episodeNames(realFiles) || '?' }), 'warning', 'warning')]
-                : [],
-        ],
-        remove: ({ files, otherLinks }, torrents) => post<DeletionResult>(`library/series/${itemId}/deletion`, { versionIds, files, torrents, otherLinks }),
-    }, onDeleted);
-}
-
-/** Shows what the deletion would do, and deletes only what was shown and accepted. */
-async function openDialog<P extends DeletionPreview>({ title, preview, describe, remove }: Deletion<P>, onDeleted: () => void) {
+/**
+ * Shows what the deletion would do, and deletes only what was shown and accepted. Answers once the dialog is closed; null when
+ * nothing was tried. One that failed may have deleted a part.
+ */
+export async function openDeletion(title: string, kind: MediaKind, { media, paths, hasLinks }: Deletion) {
     const dialog = modal();
+    let result: 'Deleted' | 'Failed' | null = null;
+    const preview = () => ask<MediaDeletionPreview>(`media/${kind}/deletion-preview`, { media, paths });
 
-    const showPreview = (preview: P, notice?: string) => {
+    const showPreview = (preview: MediaDeletionPreview, notice?: string) => {
         const hasTorrents = preview.torrents.length > 0;
         const onlyLibrary = choice('hopparrDeletion', texts().onlyLibrary);
         const withTorrents = choice('hopparrDeletion', texts().withTorrents);
@@ -69,7 +32,8 @@ async function openDialog<P extends DeletionPreview>({ title, preview, describe,
         dialog.show(`${texts().delete}: ${title}`, [
             ...notice ? [problemAlert(notice)] : [],
             ...list(texts().filesDeleted, preview.files),
-            ...describe(preview),
+            ...preview.realVideos.length > 0 ? [alert(texts().realFilesWarning, 'warning', 'warning'), ...list('', preview.realVideos)] : [],
+            ...hasLinks ? [element('p', '', texts().targetsStay)] : [],
             ...hasTorrents ? [
                 ...list(texts().torrentsWithFile, preview.torrents.map(torrent => `${torrent.name}: ${seeding(torrent.requiredSeedSeconds)}`)),
                 element('p', 'hopparrHelp', texts().seedingNote),
@@ -87,7 +51,7 @@ async function openDialog<P extends DeletionPreview>({ title, preview, describe,
     };
 
     /** Deleting torrents loses the data, so everything that goes is named once more. */
-    const showLosses = (preview: P) => dialog.show(texts().reallyDelete, [
+    const showLosses = (preview: MediaDeletionPreview) => dialog.show(texts().reallyDelete, [
         alert(texts().lossWarning, 'warning', 'warning'),
         ...list(texts().torrentsDeleted, preview.torrents.map(torrent => torrent.name)),
         ...list(texts().libraryDeleted, [...preview.files, ...preview.otherLinks]),
@@ -96,14 +60,16 @@ async function openDialog<P extends DeletionPreview>({ title, preview, describe,
         actionButton(texts().deleteAll, () => deleteAccepted(preview, preview.torrents.map(torrent => torrent.hash)), 'hp-btn-error', 'delete'),
     ]);
 
-    const deleteAccepted = async (accepted: P, torrents: string[]) => {
+    const deleteAccepted = async (accepted: MediaDeletionPreview, torrents: string[]) => {
         try {
-            const { deleted, leftBehind } = await remove(accepted, torrents);
+            const { deleted, leftBehind } = await post<DeletionResult>(`media/${kind}/deletion`,
+                { media, paths, files: accepted.files, realVideos: accepted.realVideos, torrents, otherLinks: accepted.otherLinks });
             dialog.show(texts().deleted,
                 [...list(texts().libraryDeleted, deleted), ...list(texts().leftBehind, leftBehind)],
                 [harmlessButton(texts().close, dialog.close)]);
-            onDeleted();
+            result = 'Deleted';
         } catch (error) {
+            result = 'Failed';
             // After a change the old preview is worthless; the admin has to see and accept the new one.
             const current = await errorCode(error) === 'LibraryChanged' ? preview() : accepted;
             await Promise.resolve(current).then(
@@ -113,11 +79,12 @@ async function openDialog<P extends DeletionPreview>({ title, preview, describe,
     };
 
     showPreview(await preview());
-    void dialog.open();
+    await dialog.open();
+    return result as 'Deleted' | 'Failed' | null;
 }
 
 const list = (title: string, items: string[]) => items.length === 0 ? [] : [
-    element('h3', 'hp-label', title),
+    ...title ? [element('h3', 'hp-label', title)] : [],
     element('ul', 'hopparrPath', ...items.map(item => element('li', '', item))),
 ];
 

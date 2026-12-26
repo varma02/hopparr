@@ -86,20 +86,27 @@ export function toast(message: string, color: 'success' | 'error' = 'success') {
 }
 
 /** A dialog whose content can change while it is open. The element with autofocus gets the focus each time. */
-export function modal() {
+export function modal(className = '') {
     const { createDialog, open, close } = Dashboard.dialogHelper;
+    const [opener, view] = [document.activeElement, JSON.stringify(history.state)];
     const dialog = createDialog({ removeOnClose: true, scrollY: true });
-    dialog.classList.add('hopparrUi', 'hp-modal');
+    dialog.classList.add('hopparrUi', 'hp-modal', ...className ? [className] : []);
     // On the document, because the dialog doesn't have the focus from the start.
     const closeOnEscape = (event: KeyboardEvent) => {
-        if (event.key === 'Escape') close(dialog);
+        // Only the topmost one.
+        if (event.key === 'Escape' && [...document.querySelectorAll('.hp-modal')].at(-1) === dialog) close(dialog);
     };
     return {
-        /** Settles when the dialog is closed. */
+        /** Settles when the dialog is closed. It does not open when the admin has gone on or opened another one since it was created. */
         open: async () => {
+            if (JSON.stringify(history.state) !== view) return;
             document.addEventListener('keydown', closeOnEscape);
             await open(dialog);
             document.removeEventListener('keydown', closeOnEscape);
+            // The button that opened it is disabled until then.
+            setTimeout(() => {
+                if (document.activeElement === document.body && opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+            });
         },
         close: () => close(dialog),
         show: (title: string, content: Node[], actions: Node[]) => {

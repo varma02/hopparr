@@ -11,6 +11,6 @@ public sealed record ProblemFix(FixStatus Status, Requester Admin, OldVersions O
     /// <summary>The site has only a part of what is missing.</summary>
     public bool IsPartial { get; init; }
 
-    /// <summary>When everything was done, except that Jellyfin may still have to notice.</summary>
+    /// <summary>Since when only Jellyfin is waited for, which may still have to notice what was done.</summary>
     public DateTimeOffset? DoneAt { get; init; }
 }

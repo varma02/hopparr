@@ -15,6 +15,7 @@ public sealed class LibraryScan(
     LibraryMonitor monitor,
     LibraryFolders folders,
     ReportStore reports,
+    AppConfig config,
     IHostApplicationLifetime lifetime,
     TimeProvider clock,
     ILogger<LibraryScan> logger)
@@ -66,9 +67,11 @@ public sealed class LibraryScan(
     private async Task<ScanResult> ScanAsync(CancellationToken ct)
     {
         var (allMovies, allSeries) = (await GetMoviesAsync(ct), (await jellyfin.GetSeriesAsync(ct)).All);
-        if (allMovies.Count > 0) Require(folders.Movies, monitor.CheckMovies());
-        if (allSeries.Count > 0) Require(folders.Series, monitor.CheckSeries());
+        if (allMovies.Count > 0) Require(isMovies: true);
+        if (allSeries.Count > 0) Require(isMovies: false);
         view = view with { Total = allMovies.Count + allSeries.Count };
+        // Jellyfin may still have their old paths, where nothing is left.
+        var renamed = reports.GetFixes().Where(f => f is { Fix.Status: FixStatus.Running, Report.Report.Problem: ReportProblem.Folder }).Select(f => f.Report.Report.Item).ToList();
 
         var found = new ConcurrentBag<FoundProblem>();
         var uncheckedItems = new ConcurrentBag<ReportedItem>();
@@ -78,7 +81,9 @@ public sealed class LibraryScan(
         {
             try
             {
-                foreach (var problem in await check.FindProblemsAsync(token)) found.Add(problem);
+                var isRenamed = renamed.Exists(item => FoundProblem.IsSameMedia(item, check.Item));
+                if (isRenamed) uncheckedItems.Add(check.Item);
+                foreach (var problem in isRenamed ? [] : await check.FindProblemsAsync(token) ?? []) found.Add(problem);
                 Volatile.Write(ref failuresInARow, 0);
             }
             catch (Exception e) when (IsServiceFailure(e, token))
@@ -107,18 +112,28 @@ public sealed class LibraryScan(
         return all.DistinctBy(m => m.ItemId).ToList();
     }
 
-    /// <summary>Without its disk, everything in it would seem to be missing.</summary>
-    private static void Require(LibraryFolder folder, LibraryCheck check)
+    /// <summary>Without its disk, or that of the downloads, everything in a library would seem to be missing.</summary>
+    /// <param name="isMovies">Or the library of the series.</param>
+    /// <exception cref="LibraryUnavailableException"/>
+    public void Require(bool isMovies)
     {
+        var (folder, check) = isMovies ? (folders.Movies, monitor.CheckMovies()) : (folders.Series, monitor.CheckSeries());
         if (check.Status != LibraryCheckStatus.Ok || !folder.HasContent)
             throw new LibraryUnavailableException(check.Detail ?? $"'{folder.Root}' is empty, although Jellyfin has something there");
+        var downloads = Path.GetFullPath(config.DownloadsPath).TrimEnd('/') + "/";
+        if (!Directory.EnumerateFileSystemEntries(downloads).Any()
+            && folder.AllIn(folder.Root).Any(file => LibraryFolder.TargetOf(file)?.StartsWith(downloads, StringComparison.Ordinal) == true))
+        {
+            throw new LibraryUnavailableException($"'{downloads}' is empty, although '{folder.Root}' has links to it");
+        }
     }
 
     /// <summary>Also an answer that nobody can read.</summary>
     private static bool IsServiceFailure(Exception e, CancellationToken ct) => ServiceFailure.Is(e, ct) || e is JsonException;
 
     /// <summary>Of one movie or series.</summary>
-    private sealed record Check(ReportedItem Item, Func<CancellationToken, Task<IReadOnlyList<FoundProblem>>> FindProblemsAsync);
-
-    private sealed class LibraryUnavailableException(string message) : Exception(message);
+    private sealed record Check(ReportedItem Item, Func<CancellationToken, Task<IReadOnlyList<FoundProblem>?>> FindProblemsAsync);
 }
+
+/// <summary>A folder is not mounted or not usable, so nobody can tell what is missing.</summary>
+public sealed class LibraryUnavailableException(string message) : Exception(message);

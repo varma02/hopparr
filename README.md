@@ -69,7 +69,12 @@ The panel's Quality tab has a profile for movies and one for series. At first bo
 
 If nothing fits, Hopparr searches again every 6 hours, which you can change. It never replaces a movie by a better version by itself.
 
-**By hand:** Manual search shows every release and why Hopparr would not pick it. You can download any of them, also as a second version of what you have, or search nCore with other words. A video that is in qBittorrent already can be assigned to a movie or an episode. The Movies and Series tabs list the whole library, also what was there before Hopparr.
+**By hand:** The Movies and Series tabs show the whole library as posters, also what was there before Hopparr. With "Also search TMDB" or "Also search TVDB", a search finds what you don't have, too. Each movie and series has a page of its own:
+
+- **Manual search** shows every release and why Hopparr would not pick it. You can download any of them, also as a second version of what you have, or search nCore with other words.
+- **Import from existing download** uses a video that is in qBittorrent already, for the movie or for the episodes of a season.
+- **Remove** deletes the folder with everything in it. It shows the list first, and asks whether the torrents should go as well.
+- **Files** lists everything in the folder. You can delete single files, and whole seasons.
 
 **Folders:** every movie and series has one folder, named like `Title (2020) [imdbid-tt1234567]`. When Hopparr adds something to a movie or series whose folder has another name, for example from Radarr or Sonarr, it renames the folder first, and merges several folders into one. A movie's files get the same name and their quality; episodes keep their names. Nothing is overwritten or deleted. Jellyfin remembers what was watched, as long as it knew the IMDb ID before, which it loads with its metadata. It takes a renamed movie or series out of playlists and collections.
 

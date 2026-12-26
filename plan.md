@@ -23,7 +23,7 @@ This is about movies; [Series](#series) tells what is different there.
 3. Within 5 seconds they see "Downloading" with an ETA, or "Logged, this may take longer". After 5 seconds it shows "Requested" and the search continues in the background.
 4. If nothing fits, you get one Discord alert and Hopparr keeps rechecking on an adjustable schedule.
    - Everything that needs you is sent to Discord once: approvals, movies not found, failures, reported problems, a new nCore login, and problems with a service or folder.
-5. You open the admin panel, run a manual search, see every release with the reason it was rejected, and pick one.
+5. You open the movie's page in the admin panel, run a manual search, see every release with the reason it was rejected, and pick one.
 6. When the download finishes, Hopparr symlinks it into the library, asks Jellyfin to scan that folder and tells the user inside Jellyfin.
    - `/downloads` and `/media` are mounted at the same paths in qBittorrent, Jellyfin and Hopparr, so the links work in all of them. Movies go to `/media/movies`.
    - Torrents download in order, first and last parts first. From 30% of the video (adjustable, or off) the movie is linked early and can be watched while the rest downloads. From the start, users see how long it takes until the movie can be watched without catching up with the download. Jellyfin's options "Throttle Transcodes" and "Delete segments" have to be on for this, because otherwise it converts far ahead of the viewer.
@@ -41,7 +41,7 @@ This is about movies; [Series](#series) tells what is different there.
 - **Resolution** comes from the picture size in the tech info, because names are often wrong. A cropped or unusually wide picture keeps its class: 1920x804 is 1080p, 1482x620 is 720p.
 - **Default profile (adjustable):** BluRay 720p, WEB 1080p, WEB 720p, BluRay 1080p, Remux 1080p, then HDTV 1080p and 720p, each at most 10 GiB. Up to 12 GiB is a last resort when nothing smaller fits. SD is not picked automatically.
 - **No automatic upgrades:** Hopparr stops at the first suitable release. You can add another version by manual search, which Jellyfin shows as one movie with several versions, and remove the old one.
-- nCore's category shows whether a release is Hungarian. Its NFO or tech info file (MediaInfo/BDInfo) lists the exact audio and subtitle languages, so that decides; the release name is only a first hint.
+- nCore's category shows whether a release is Hungarian. Its NFO or tech info file (MediaInfo/BDInfo) lists the exact audio and subtitle languages, so that decides; the release name is only a first hint. When it lists no audio or no subtitles, the torrent's description fills that in, but not with subtitles that it only links to.
 
 ## nCore and other sites
 - Each site is a module behind one interface: log in, search, details, download torrent, seeding rule.
@@ -61,12 +61,13 @@ This is about movies; [Series](#series) tells what is different there.
 - Users can report a problem (picture, sound, subtitles or something else) from the page of any movie, series, season or episode in the library. The admin resolves or ignores the report in the panel, and the user sees the outcome under "My requests".
 - An admin can scan the library for problems. They are listed like those that users report, but without a Discord message.
   - It finds movies without a playable file or with no version that the quality profile allows, missing episodes of seasons that are there, missing seasons before them, downloads that are named after something else, and folders with the wrong name or several of one movie or series. Series are compared with TVDB, so nothing can be missing from one that it doesn't know.
-  - Movies and seasons with an open request are left out. An ignored problem stays ignored: only an episode, season or file that was not part of it is reported again. A problem that is gone is resolved.
+  - Movies and seasons with an open request are left out, also when it has failed or was stopped, but a problem that was reported before stays until it is really gone. An ignored problem stays ignored: only an episode, season or file that was not part of it is reported again. A problem that is gone is resolved.
   - The names of downloads are compared loosely, because releases shorten titles. A similar title without a year can slip through. The names of real files in the library are not compared.
   - **Fix** solves a problem, or all of one kind, in the background. Folders are renamed and merged. For the other kinds, except a wrong title, the best release that the profile allows is searched for once and downloaded; if there is none, the problem says so and no request is left behind. A fix for a season brings only what the scan found, single episodes before a pack.
-  - When a better version replaces one outside the profile, the admin chooses what happens to the old one: it goes and its torrent is deleted after nCore's seeding requirement (the default), it goes and the torrent stays, or both stay. It goes only once Jellyfin has the new one. A torrent that the library still needs is never deleted.
+  - Before it downloads, a fix looks at the movie or series again: what an admin has solved in another way since is resolved, and only what is still missing is downloaded. When Jellyfin does not know yet where the files are, the fix waits, and asks it to scan once more.
+  - When a better version replaces one outside the profile, the admin chooses what happens to the old one: it goes and its torrent is deleted after nCore's seeding requirement (the default), it goes and the torrent stays, or both stay. It goes only once Jellyfin has the new one, and only if the scan has reported it: a version that was added later stays. A torrent that the library still needs is never deleted.
   - The scan resolves its own problems, so the admin can only fix or ignore them. A fix ends with a new check of that movie or series.
-  - Nothing is changed when a folder is not mounted or a service is down. A few movies or series that could not be checked are counted, and keep the problems they had.
+  - Nothing is changed when a folder is not mounted or a service is down, and fixes wait until it is back. An empty downloads folder counts as not mounted when the library has links into it. A few movies or series that could not be checked are counted, and keep the problems they had.
 - Existing movies are listed from Jellyfin, so no Radarr import is needed. You can search for other releases of them, remove a version or delete them manually; Hopparr never acts on them by itself.
 
 ## Series
@@ -94,7 +95,8 @@ This is about movies; [Series](#series) tells what is different there.
 
 ### Library and admin panel
 - Files go to `/media/series/Title (2021) [imdbid-tt...]/Season 01/Title S01E02.mkv`, as links to single files. Episodes of a pack appear one by one as they finish; a single episode can be watched from 30%, like a movie.
-- The panel's Series tab lists existing series with their seasons, episodes and size, with manual search, download, remove, and assigning files by hand. Of series from Sonarr, only the folder is renamed, and only when something new comes into it.
+- The page of a series in the panel lists its files by season, with manual search, download, remove, and assigning files by hand. Of series from Sonarr, only the folder is renamed, and only when something new comes into it.
+- A whole movie or series is removed with its folder, whatever is in that. If the folder has something else in it too, or is the library itself or a link, only the videos and their subtitles go. The panel deletes only what it showed: when something has changed since, it shows the new list first.
 - Daily shows and anime with absolute numbering are left to the admin's manual search.
 
 ## Coding standards

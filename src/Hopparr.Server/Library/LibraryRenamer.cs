@@ -36,33 +36,43 @@ public sealed class LibraryRenamer(
             items.Select(s => s.Path).OfType<string>().Select(p => folders.Series.Current(Path.GetFullPath(p).TrimEnd('/'))).Distinct().ToList();
     }
 
-    /// <summary>Whether Jellyfin has the movie at its present paths, and not where it was before something was moved.</summary>
-    public async Task<bool> IsKnownToJellyfinAsync(Movie movie, CancellationToken ct) =>
-        (await jellyfin.GetMoviesAsync((await jellyfin.GetLibraryAsync(ct)).ItemsOf(movie), ct))
-            .SelectMany(item => item.MediaSources)
-            .All(source => folders.Movies.Current(source.Path) == source.Path);
+    /// <summary>Whether Jellyfin has the movie at its present paths, and not where it was before something was moved or deleted.</summary>
+    public async Task<bool> IsKnownToJellyfinAsync(Movie movie, CancellationToken ct)
+    {
+        var ids = (await jellyfin.GetLibraryAsync(ct)).ItemsOf(movie).Distinct().ToList();
+        var items = await jellyfin.GetMoviesAsync(ids, ct);
+        return items.Count == ids.Count
+            && items.SelectMany(item => item.MediaSources).All(source => IsPresent(folders.Movies, source.Path));
+    }
 
     /// <inheritdoc cref="IsKnownToJellyfinAsync(Movie, CancellationToken)"/>
     public async Task<bool> IsKnownToJellyfinAsync(Series series, CancellationToken ct) =>
-        (await jellyfin.GetSeriesAsync(ct)).ItemsOf(series).All(s => s.Path is null || folders.Series.Current(s.Path) == s.Path);
+        (await jellyfin.GetSeriesAsync(ct)).ItemsOf(series).All(s => s.Path is null || IsPresent(folders.Series, s.Path));
+
+    /// <summary>After a restart nobody knows any more what was moved, but then nothing is left at the old path. A broken link is something.</summary>
+    private static bool IsPresent(LibraryFolder library, string path) => library.Current(path) == path && library.KindOf(path) != LibraryFileKind.Missing;
 
     /// <summary>Moves the files, and tells the requests where theirs are now.</summary>
-    /// <param name="own">The request that this is done for. Its paths are not saved here, because whoever works on it saves it.</param>
-    /// <exception cref="ImportException"/>
-    public void Apply(FolderPlan plan, Guid? own = null)
+    /// <exception cref="ImportException">What was moved until then stays there, and the requests know it.</exception>
+    public void Apply(FolderPlan plan)
     {
         if (plan.Moves.Count == 0 && plan.Wrong.Count == 0) return;
+        var library = folders.All.Single(f => f.Contains(plan.Folder));
         try
         {
-            folders.All.Single(f => f.Contains(plan.Folder)).Apply(plan);
+            library.Apply(plan);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new ImportException(ImportFailure.FileSystem, e.Message, e);
         }
-        movieRequests.MovePaths(plan.Moves, own);
-        seasonRequests.MovePaths(plan.Moves, own);
-        reports.MovePaths(plan.Moves);
+        finally
+        {
+            var moves = plan.Moves.Keys.Select(from => (From: from, To: library.Current(from))).Where(m => m.From != m.To).ToDictionary(m => m.From, m => m.To);
+            movieRequests.MovePaths(moves);
+            seasonRequests.MovePaths(moves);
+            reports.MovePaths(moves);
+        }
         logger.LogInformation("'{Folder}' is the only folder now, instead of {Wrong}", plan.Folder, plan.Wrong);
     }
 }

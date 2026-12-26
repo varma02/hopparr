@@ -80,6 +80,7 @@ public sealed record FakeSeries(int Id, string Name, string? ImdbId)
     /// <summary>By TVDB's language codes, like the overviews.</summary>
     public Dictionary<string, string> Titles { get; init; } = [];
     public Dictionary<string, string> Overviews { get; init; } = [];
+    public string[] Genres { get; init; } = [];
     public string Country { get; init; } = "usa";
     public string Language { get; init; } = "eng";
     public string Status { get; init; } = "Continuing";
@@ -110,6 +111,7 @@ public sealed record FakeSeries(int Id, string Name, string? ImdbId)
     {
         id = Id, name = Name, image = "https://artworks.thetvdb.com/poster.jpg", firstAired = FirstAired, airsTime = AirsTime,
         originalCountry = Country, originalLanguage = Language, status = new { name = Status }, remoteIds = RemoteIds,
+        genres = Genres.Select(name => new { name }),
         translations = new
         {
             nameTranslations = Titles.Select(t => new { language = t.Key, name = $"{t.Value} 2", isAlias = true })

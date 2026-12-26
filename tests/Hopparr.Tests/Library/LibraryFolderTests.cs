@@ -110,6 +110,37 @@ public sealed class LibraryFolderTests : IDisposable
             library.LinksTo(new HashSet<string> { video, Download("Film") }).Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public async Task What_was_moved_there_and_back_and_is_gone_now_is_not_searched_forever()
+    {
+        folders.AddToLibrary("A/film.mkv");
+        foreach (var (from, to) in new[] { ("A", "B"), ("B", "A") })
+        {
+            library.Apply(new FolderPlan(
+                InLibrary(to), [InLibrary(from)], new Dictionary<string, string> { [InLibrary($"{from}/film.mkv")] = InLibrary($"{to}/film.mkv") }, []));
+        }
+        Assert.Equal((InLibrary("A"), InLibrary("A/film.mkv")), (library.Current(InLibrary("B")), library.Current(InLibrary("B/film.mkv"))));
+
+        Directory.Delete(InLibrary("A"), recursive: true);
+
+        var search = Task.Run(() => new[] { "A", "B", "A/film.mkv", "B/film.mkv" }.Select(p => library.Current(InLibrary(p))).ToList());
+        Assert.Equal([InLibrary("A"), InLibrary("A"), InLibrary("A/film.mkv"), InLibrary("A/film.mkv")], await search.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public void What_was_moved_before_a_failure_is_known()
+    {
+        var (first, second) = (folders.AddToLibrary("A/film.mkv"), folders.AddToLibrary("B/film.mkv"));
+        folders.AddToLibrary("B/other.mkv");
+        var plan = new FolderPlan(
+            InLibrary("Film"), [InLibrary("A"), InLibrary("B")],
+            new Dictionary<string, string> { [first] = InLibrary("Film/1.mkv"), [InLibrary("B/gone.mkv")] = InLibrary("Film/2.mkv"), [second] = InLibrary("Film/3.mkv") }, []);
+
+        Assert.ThrowsAny<IOException>(() => library.Apply(plan));
+
+        Assert.Equal((InLibrary("Film/1.mkv"), InLibrary("Film"), second), (library.Current(first), library.Current(InLibrary("A")), library.Current(second)));
+    }
+
     private LibraryFileKind Kind(string name) => library.KindOf(InLibrary(name));
 
     private IEnumerable<string?> WithSubtitles(string video) =>

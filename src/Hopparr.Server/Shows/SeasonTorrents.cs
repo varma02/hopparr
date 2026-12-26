@@ -163,7 +163,8 @@ public sealed class SeasonTorrents(
         var linked = (await replaced.GetLinkedFilesAsync(torrent, ct)).Except(download.Links.Where(l => !l.IsComplete).Select(l => l.Target)).ToHashSet();
         if (holders.Count == 0 && linked.Count == 0)
         {
-            await qBittorrent.RemoveAsync(hash, deleteFiles, ct);
+            // Without a library's disk, its links to the files are not among those that were found.
+            await qBittorrent.RemoveAsync(hash, deleteFiles && !await replaced.IsDiskMissingAsync(ct), ct);
             return;
         }
 

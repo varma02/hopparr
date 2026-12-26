@@ -57,6 +57,9 @@ public sealed partial class FakeServices : HttpMessageHandler
     /// <summary>What Jellyfin was asked to scan: an endpoint per scan.</summary>
     public List<string> Scans { get; } = [];
 
+    /// <summary>Jellyfin answers questions, but not when it is asked to scan.</summary>
+    public bool RefusesScans { get; set; }
+
     public string DownloadsFolder { get; set; } = "";
 
     /// <summary>What qBittorrent has, last added last. Files are deleted with their torrent.</summary>
@@ -80,11 +83,11 @@ public sealed partial class FakeServices : HttpMessageHandler
     /// <param name="homeRelease">Date of the digital release; null when there is none.</param>
     /// <param name="english">Empty when TMDB has no English title.</param>
     public void AddMovie(
-        int id, string hungarian, string english = "Iron Meadow", string cinema = "2020-01-01", string? homeRelease = "2020-06-01") =>
+        int id, string hungarian, string english = "Iron Meadow", string cinema = "2020-01-01", string? homeRelease = "2020-06-01", string genres = "") =>
         AddMovieJson(id, $$$"""
             {
               "id": {{{id}}}, "imdb_id": "{{{ImdbId(id)}}}", "title": "{{{hungarian}}}", "original_title": "Eredeti cím",
-              "original_language": "en", "release_date": "{{{cinema}}}", "runtime": 100, "poster_path": "/poster.jpg", "overview": "", "vote_count": 10, "keywords": {"keywords": []},
+              "original_language": "en", "release_date": "{{{cinema}}}", "runtime": 100, "poster_path": "/poster.jpg", "overview": "", "vote_count": 10, "genres": [{{{genres}}}], "keywords": {"keywords": []},
               "release_dates": {"results": [{"iso_3166_1": "US", "release_dates": [
                 {"release_date": "{{{cinema}}}T00:00:00.000Z", "type": 3}
                 {{{(homeRelease is null ? "" : $$""", {"release_date": "{{homeRelease}}T00:00:00.000Z", "type": 4}""")}}}
@@ -133,6 +136,8 @@ public sealed partial class FakeServices : HttpMessageHandler
                 tv_results = HungarianTexts.Where(t => t.Key == uri.Segments[^1]).Select(t => new { name = t.Value.Title, overview = t.Value.Overview }),
             });
         }
+        if (uri.AbsolutePath == "/3/genre/movie/list")
+            return Text(uri.Query.Contains("language=hu-HU") ? "{\"genres\": [{\"id\": 18, \"name\": \"Dráma\"}]}" : "{\"genres\": [{\"id\": 18, \"name\": \"Drama\"}]}");
         if (uri.AbsolutePath == "/3/search/movie")
             return Text($$"""{"results": [{{string.Join(',', movies.Values)}}]}""");
         return movies.TryGetValue(int.Parse(uri.Segments[^1]), out var movie)
@@ -171,6 +176,7 @@ public sealed partial class FakeServices : HttpMessageHandler
                     new { ItemId = "series", Locations = new[] { SeriesFolder } },
                 });
             case "/Library/Refresh" or "/Items/movies/Refresh" or "/Items/series/Refresh":
+                if (RefusesScans) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
                 Scans.Add(request.RequestUri.AbsolutePath);
                 if (FindsSeries && !Scans[^1].Contains("movies")) ScanSeries();
                 return new HttpResponseMessage(HttpStatusCode.NoContent);

@@ -32,6 +32,9 @@ public sealed record Episode(int Season, int Number, string? Title, DateTimeOffs
 public sealed record SeriesDetails(
     Series Series, bool HasEnded, string? HungarianOverview, string? EnglishOverview, IReadOnlyList<Episode> Episodes)
 {
+    /// <summary>In English, which is all that TVDB has.</summary>
+    public IReadOnlyList<string> Genres { get; init; } = [];
+
     public SeriesHit ShowIn(Movies.Language language) => new(
         Series.TvdbId,
         Series.ImdbId,

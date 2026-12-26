@@ -3,7 +3,6 @@ import { percent } from '../texts';
 import { titleOf } from '../titles';
 import { type DownloadedVideo, type DownloadView, explain, get, post } from './api';
 import { actionButton, choice, field, input } from './forms';
-import type { MovieToFind } from './navigation';
 import { size } from './size';
 import { texts } from './texts';
 import { badge, button, emptyState, harmlessButton, modal, problemAlert, toast, waiting } from './ui';
@@ -25,7 +24,7 @@ export interface TorrentContent {
  */
 export async function chooseFromTorrent<T>(title: string, kind: 'videos' | 'episodes', showFiles: (files: T[], torrentHash: string, onUsed: () => void) => TorrentContent, hash?: string) {
     const dialog = modal();
-    const heading = `${texts().fileFromQBittorrent}: ${title}`;
+    const heading = `${texts().importDownload}: ${title}`;
     const cancel = () => harmlessButton(texts().cancel, dialog.close);
     let isChosen = false;
     const onUsed = () => {
@@ -79,7 +78,7 @@ export async function chooseFromTorrent<T>(title: string, kind: 'videos' | 'epis
 }
 
 /** Lets the admin use a video of a torrent as this movie. */
-export const chooseFile = (movie: MovieToFind, hash?: string) => chooseFromTorrent<DownloadedVideo>(titleOf(movie), 'videos', (videos, hash, onUsed) => {
+export const chooseFile = (movie: { tmdbId: number; title: string; year: number | null }, hash?: string) => chooseFromTorrent<DownloadedVideo>(titleOf(movie), 'videos', (videos, hash, onUsed) => {
     const choices = videos.map(({ path, sizeBytes }) => ({ path, ...choice('hopparrVideo', path, badge(size(sizeBytes))) }));
     const use = actionButton(texts().useFile, async () => {
         const { path } = choices.find(({ input }) => input.checked)!;

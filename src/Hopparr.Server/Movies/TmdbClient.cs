@@ -52,6 +52,18 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
         return cache.Set(tmdbId, details, DetailsLifetime);
     }
 
+    /// <summary>What the genres of a movie are called in this language.</summary>
+    public async Task<IReadOnlyList<string>> GetGenresAsync(MovieDetails movie, Language language, CancellationToken ct)
+    {
+        if (movie.GenreIds.Count == 0) return [];
+        if (!cache.TryGetValue(("genres", language), out Dictionary<int, string>? names))
+        {
+            using var response = await http.GetAsync(Address($"genre/movie/list?language={language.Locale}"), ct);
+            names = cache.Set(("genres", language), (await ReadAsync<GenreList>(response, ct)).Genres.ToDictionary(g => g.Id, g => g.Name), DetailsLifetime);
+        }
+        return movie.GenreIds.Where(names!.ContainsKey).Select(id => names[id]).ToList();
+    }
+
     /// <returns>The TMDB ID; null when TMDB does not know the IMDb ID, or not as a movie.</returns>
     public async Task<int?> FindAsync(string imdbId, CancellationToken ct)
     {
@@ -111,7 +123,7 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
             First(ReleaseType.LimitedCinema, ReleaseType.Cinema) ?? released,
             NullIfEmpty(answer.Overview),
             english.Select(t => NullIfEmpty(t.Data.Overview)).FirstOrDefault(overview => overview is not null),
-            answer.VoteCount < WellKnownVotes && answer.Keywords.Keywords.Any(k => k.Id == SoftcoreKeyword));
+            answer.VoteCount < WellKnownVotes && answer.Keywords.Keywords.Any(k => k.Id == SoftcoreKeyword)) { GenreIds = (answer.Genres ?? []).Select(g => g.Id).ToArray() };
 
         DateOnly? First(params ReleaseType[] types) => dates
             .Where(d => types.Contains(d.Type))
@@ -148,7 +160,12 @@ public sealed class TmdbClient(HttpClient http, string apiKey, IMemoryCache cach
         CountryList ReleaseDates,
         [property: JsonPropertyName("watch/providers")] ProviderList WatchProviders,
         TranslationList Translations,
-        KeywordList Keywords);
+        KeywordList Keywords,
+        Genre[]? Genres = null);
+
+    private sealed record GenreList(Genre[] Genres);
+
+    private sealed record Genre(int Id, string Name);
 
     private sealed record CountryList(Country[] Results);
 

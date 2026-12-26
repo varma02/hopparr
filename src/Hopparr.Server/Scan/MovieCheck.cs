@@ -9,28 +9,34 @@ namespace Hopparr.Server.Scan;
 public sealed class MovieCheck(
     TmdbClient tmdb, MovieStore requests, SettingsStore settings, LibraryService library, LibraryRenamer renamer, LibraryFolders folders, AppConfig config)
 {
-    /// <summary>Nothing for a movie that is requested: Hopparr is working on it.</summary>
-    public async Task<IReadOnlyList<FoundProblem>> FindProblemsAsync(LibraryMovieView movie, CancellationToken ct)
+    /// <returns>Null when Jellyfin has the movie several times, and it is checked as another one of them.</returns>
+    public async Task<IReadOnlyList<FoundProblem>?> FindProblemsAsync(LibraryMovieView movie, CancellationToken ct)
     {
         var tmdbId = movie.TmdbId ?? (movie.ImdbId is null ? null : await tmdb.FindAsync(movie.ImdbId, ct));
-        if (tmdbId is not null && requests.GetActive().Any(r => r.Movie.TmdbId == tmdbId)) return [];
+        var active = tmdbId is null ? [] : requests.GetActive().Where(r => r.Movie.TmdbId == tmdbId).ToList();
 
         var known = tmdbId is null ? null : (await tmdb.GetMovieAsync(tmdbId.Value, ct))?.Movie;
         var all = known is null ? [] : await library.GetVersionsAsync(known, ct);
         // Jellyfin has a movie several times when it is in several folders. All of them are checked together, once.
         if (all.Any(v => v.ItemId == movie.ItemId))
         {
-            if (all.Min(v => v.ItemId) != movie.ItemId) return [];
+            if (all.Min(v => v.ItemId) != movie.ItemId) return null;
             movie = movie with { Versions = all.Select(v => v.Version).ToList() };
         }
 
         var item = ItemOf(movie, tmdbId);
         var folder = known is null ? FolderFinding.OfUnknown(movie.Versions.Select(v => v.Path), folders.Movies) : FolderFinding.Of(await renamer.PlanAsync(known, ct));
-        List<FoundProblem> problems = folder is null ? [] : [new FoundProblem(item, ReportProblem.Folder, folder)];
+        List<FoundProblem> problems = [];
+        if (folder is not null) Add(ReportProblem.Folder, folder);
 
-        var playable = movie.Versions.Where(v => v.Kind is not (LibraryFileKind.BrokenLink or LibraryFileKind.Missing)).ToList();
+        // A version that can be watched early may still fail or be stopped.
+        var unfinished = active.Where(r => r.Status == RequestStatus.Downloading).Select(r => r.VideoPath).ToHashSet();
+        var playable = movie.Versions.Where(v => v.Kind is not (LibraryFileKind.BrokenLink or LibraryFileKind.Missing) && !unfinished.Contains(v.Path)).ToList();
         if (playable.Count == 0)
-            return [.. problems, new FoundProblem(item, ReportProblem.NoMedia, new ScanFinding([], movie.Versions.Select(v => v.Path).ToList(), []))];
+        {
+            Add(ReportProblem.NoMedia, new ScanFinding([], movie.Versions.Select(v => v.Path).ToList(), []));
+            return problems;
+        }
 
         var profile = settings.Get().Profile;
         var versions = playable.Select(version =>
@@ -38,6 +44,7 @@ public sealed class MovieCheck(
             var download = LibraryFolder.TargetOf(version.Path);
             var name = new DownloadName(download ?? version.Path, config.DownloadsPath);
             return (
+                version.Path,
                 Name: name,
                 IsDownload: download is not null,
                 File: download is null ? version.Path : $"{name}",
@@ -47,13 +54,16 @@ public sealed class MovieCheck(
         // One good version is enough.
         if (versions.TrueForAll(v => v.Rejections.Count > 0))
         {
-            problems.Add(new FoundProblem(item, ReportProblem.Quality, new ScanFinding(
-                [], versions.Select(v => v.File).Distinct().ToList(), versions.SelectMany(v => v.Rejections).Distinct().ToList())));
+            Add(ReportProblem.Quality, new ScanFinding(
+                [], versions.Select(v => v.File).Distinct().ToList(), versions.SelectMany(v => v.Rejections).Distinct().ToList()));
+            problems[^1] = problems[^1] with { Versions = versions.ConvertAll(v => (v.Path, v.File)) };
         }
         List<string> titles = known is null ? [movie.Title] : [movie.Title, known.HungarianTitle, known.EnglishTitle, known.OriginalTitle];
         var others = versions.Where(v => v.IsDownload && v.Name.IsOtherMovie(titles, known?.Year ?? movie.Year)).Select(v => v.File).Distinct().ToList();
-        if (others.Count > 0) problems.Add(new FoundProblem(item, ReportProblem.WrongTitle, new ScanFinding([], others, [])));
+        if (others.Count > 0) Add(ReportProblem.WrongTitle, new ScanFinding([], others, []));
         return problems;
+
+        void Add(ReportProblem problem, ScanFinding finding) => problems.Add(new FoundProblem(item, problem, finding) { IsRequested = active.Count > 0 });
     }
 
     public static ReportedItem ItemOf(LibraryMovieView movie, int? tmdbId) => new(

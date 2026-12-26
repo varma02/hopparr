@@ -25,11 +25,14 @@ public abstract class LibraryFiles(
     }
 
     /// <summary>What deleting these videos together would do, as things are now.</summary>
-    protected async Task<DeletionPreview> PreviewDeletionAsync(IReadOnlyList<string> paths, CancellationToken ct)
-    {
-        var data = paths.Select(p => LibraryFolder.TargetOf(p) ?? p).ToList();
-        var files = paths.SelectMany(library.WithSubtitles).Distinct().ToList();
+    protected Task<DeletionPreview> PreviewDeletionAsync(IReadOnlyList<string> paths, CancellationToken ct) =>
+        PreviewDeletionAsync(paths.SelectMany(library.WithSubtitles).Distinct().ToList(), paths, ct);
 
+    /// <param name="files">All that go.</param>
+    /// <param name="videos">Those whose torrents can go, too.</param>
+    private async Task<DeletionPreview> PreviewDeletionAsync(IReadOnlyList<string> files, IReadOnlyList<string> videos, CancellationToken ct)
+    {
+        var data = videos.Select(p => LibraryFolder.TargetOf(p) ?? p).ToList();
         var torrents = new List<LibraryTorrent>();
         var torrentPaths = new HashSet<string>();
         foreach (var torrent in (await qBittorrent.GetAllAsync(ct)).Where(t => data.Exists(t.MayContain)))
@@ -44,9 +47,48 @@ public abstract class LibraryFiles(
         return new DeletionPreview(files, torrents, otherLinks);
     }
 
+    /// <summary>What deleting these files of a movie or series would do, as things are now.</summary>
+    /// <param name="paths">Null for all, with the folders.</param>
+    public async Task<MediaDeletionPreview> PreviewDeletionAsync(PresentMedia media, IReadOnlyList<string>? paths, CancellationToken ct)
+    {
+        var known = media.Files.ToDictionary(f => f.Path);
+        List<string> files, videos;
+        if (paths is null)
+        {
+            // In a folder that stays, these are only the videos and their subtitles. A link to a folder goes, and not what is in it.
+            files = media.Files.Where(f => IsChangeable(f.Kind) || (f.Kind == LibraryFileKind.Folder && LibraryFolder.TargetOf(f.Path) is not null)).Select(f => f.Path).ToList();
+            videos = files;
+        }
+        else
+        {
+            var chosen = paths.Distinct().Select(p => known.GetValueOrDefault(p) ?? throw new ApiException(ErrorCode.LibraryChanged)).ToList();
+            if (!chosen.TrueForAll(f => IsChangeable(f.Kind))) throw new ApiException(ErrorCode.LibraryFileUntouchable);
+            videos = chosen.Where(IsVideo).Select(f => f.Path).ToList();
+            files = videos.SelectMany(library.WithSubtitles).Union(chosen.Select(f => f.Path)).ToList();
+        }
+        if (files.Count == 0) throw new ApiException(ErrorCode.LibraryFileUntouchable);
+        var preview = await PreviewDeletionAsync(files, videos, ct);
+        return new MediaDeletionPreview(
+            preview.Files, files.Where(f => known.TryGetValue(f, out var file) && IsVideo(file) && file.Kind == LibraryFileKind.RealFile).ToList(), preview.Torrents, preview.OtherLinks);
+
+        static bool IsVideo(MediaFile file) => file.Video is not null || TorrentContent.IsVideo(file.Path);
+    }
+
+    /// <summary>Deletes them, unless something is not as the admin saw it in the preview.</summary>
+    public async Task<DeletionResult> DeleteAsync(PresentMedia media, DeleteMediaFiles accepted, CancellationToken ct)
+    {
+        var preview = await PreviewDeletionAsync(media, accepted.Paths, ct);
+        if (!preview.Files.ToHashSet().SetEquals(accepted.Files) || !preview.RealVideos.ToHashSet().SetEquals(accepted.RealVideos)) throw new ApiException(ErrorCode.LibraryChanged);
+        return await DeleteAsync(
+            new DeletionPreview(preview.Files, preview.Torrents, preview.OtherLinks), accepted.Torrents, accepted.OtherLinks,
+            accepted.Paths is null ? media.Folders.Where(f => f.Obstacle is null).Select(f => f.Path).ToList() : []);
+    }
+
     /// <summary>Deletes what a preview says, unless the admin saw other torrents or links.</summary>
     /// <param name="torrents">Empty to keep them. The other links are ignored then.</param>
-    protected async Task<DeletionResult> DeleteAsync(DeletionPreview preview, IReadOnlyList<string> torrents, IReadOnlyList<string> otherLinks)
+    /// <param name="whole">Folders that go as well, however deep the files in them are.</param>
+    protected async Task<DeletionResult> DeleteAsync(
+        DeletionPreview preview, IReadOnlyList<string> torrents, IReadOnlyList<string> otherLinks, IReadOnlyList<string>? whole = null)
     {
         var withTorrents = torrents.Count > 0;
         if (withTorrents
@@ -60,7 +102,7 @@ public abstract class LibraryFiles(
         foreach (var torrent in torrents)
             await qBittorrent.RemoveAsync(torrent, deleteFiles: true, CancellationToken.None);
         var deleted = withTorrents ? preview.Files.Concat(preview.OtherLinks).ToList() : preview.Files;
-        var left = Delete(deleted);
+        var left = Delete(deleted, whole ?? []);
         foreach (var path in folders.All.Select(f => deleted.FirstOrDefault(f.Contains)).OfType<string>())
             await TellJellyfinAsync(path);
         return new DeletionResult(deleted, left);
@@ -94,11 +136,13 @@ public abstract class LibraryFiles(
         await TellJellyfinAsync(videoPath);
     }
 
-    private IReadOnlyList<string> Delete(IReadOnlyList<string> files)
+    private IReadOnlyList<string> Delete(IReadOnlyList<string> files, IReadOnlyList<string> whole)
     {
         try
         {
-            return folders.All.SelectMany(f => f.Delete(files.Where(f.Contains).ToList())).ToList();
+            var left = folders.All.SelectMany(f => f.Delete(files.Where(f.Contains).ToList())).ToList();
+            foreach (var folder in whole.Where(Directory.Exists)) LibraryFolder.DeleteEmpty(folder);
+            return left.Where(path => File.Exists(path) || Directory.Exists(path)).ToList();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

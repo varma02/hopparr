@@ -123,9 +123,10 @@ public sealed class RequestService(
     }
 
     /// <summary>Downloads the best release that the profile allows for a movie that is in the library already.</summary>
-    /// <param name="old">For the versions that it has now. Broken links go in any case.</param>
+    /// <param name="bad">The versions, by their paths in the library, that it is better than. No other one is removed, except broken links.</param>
+    /// <param name="old">For the bad versions. Broken links go in any case.</param>
     /// <returns>Null when there is no such release, besides those that the library has. No request is left behind then.</returns>
-    public async Task<MovieRequest?> DownloadBetterAsync(int tmdbId, OldVersions old, Requester admin, CancellationToken ct)
+    public async Task<MovieRequest?> DownloadBetterAsync(int tmdbId, IReadOnlyList<string> bad, OldVersions old, Requester admin, CancellationToken ct)
     {
         // Something is coming already, which an admin picked in the meantime.
         if (requests.GetActive().FirstOrDefault(r => r.Movie.TmdbId == tmdbId && r.IsRunning) is { } running) return running;
@@ -137,14 +138,14 @@ public sealed class RequestService(
         if (ranking.Accepted.FirstOrDefault()?.Torrent is not { } best) return null;
 
         var replaced = versions.Select(v => v.Version)
-            .Where(v => LibraryFiles.IsChangeable(v.Kind) && (old != OldVersions.Keep || v.Kind == LibraryFileKind.BrokenLink))
+            .Where(v => LibraryFiles.IsChangeable(v.Kind) && (v.Kind == LibraryFileKind.BrokenLink || (old != OldVersions.Keep && bad.Contains(v.Path))))
             .Select(v => v.Path)
             .ToList();
         var torrents = old == OldVersions.DeleteTorrents ? await library.FindTorrentsAsync(replaced, ct) : [];
         var now = Now;
         var request = new MovieRequest(Guid.NewGuid(), movie, [admin], now, RequestStatus.Searching, now).Download(best.Id, best.Name, now) with
         {
-            Replaces = replaced.Count > 0 ? new ReplacedVersions(replaced, torrents) : null,
+            Replaces = replaced.Count > 0 ? new ReplacedVersions(replaced, torrents) { Contents = replaced.Select(LibraryFolder.ContentOf).ToList() } : null,
         };
         request = requests.Assign(request, isInLibrary: true);
         await workflow.RunAsync(request.Id, ct);

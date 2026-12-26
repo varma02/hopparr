@@ -161,6 +161,32 @@ public sealed class SeriesImporterTests : IDisposable
         Assert.Equal([old], Directory.EnumerateFiles(Path.GetDirectoryName(old)!));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Another_series_in_the_same_folder_is_left_alone(bool isLink)
+    {
+        const string another = "Drama/Another/S01E01.mkv";
+        if (isLink) LinkInLibrary(another, folders.AddDownload("another.mkv"));
+        else Add(another);
+        LinkInLibrary("Drama/Season 1/S01E01.mkv", folders.AddDownload("old.mkv"));
+        folders.AddDownload("show.s01e01.mkv");
+
+        Assert.False(Import("show.s01e01.mkv", otherFolder: "Drama").IsSkipped);
+
+        Assert.Equal([another, $"{First}.mkv"], LibraryFiles());
+    }
+
+    [Fact]
+    public void A_season_folder_that_is_no_link_is_preferred()
+    {
+        LinkInLibrary($"{Folder}/Season 01", Path.GetDirectoryName(folders.AddDownload("Old/show.s01e01.mkv"))!);
+        Add($"{Folder}/Season 01 (2)/The Show S01E02.mkv");
+        folders.AddDownload("show.s01e03.mkv");
+
+        Assert.Equal(InLibrary($"{Folder}/Season 01 (2)/The Show S01E03.mkv"), Import("show.s01e03.mkv").VideoPath);
+    }
+
     [Fact]
     public void Failures_leave_nothing_behind()
     {

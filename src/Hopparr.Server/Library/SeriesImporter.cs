@@ -76,11 +76,14 @@ public sealed class SeriesImporter(LibraryFolder library)
     }
 
     private static string SeasonFolder(string seriesFolder, int season) =>
-        SubfoldersOf(seriesFolder).Where(f => EpisodeName.Parse(Path.GetFileName(f)).Season == season).Order(StringComparer.Ordinal).FirstOrDefault()
+        SubfoldersOf(seriesFolder).Where(f => EpisodeName.Parse(Path.GetFileName(f)).Season == season)
+            // Nothing can be linked into one that is a link.
+            .OrderBy(f => new DirectoryInfo(f).LinkTarget is not null).ThenBy(f => f, StringComparer.Ordinal).FirstOrDefault()
             ?? Path.Combine(seriesFolder, string.Create(CultureInfo.InvariantCulture, $"Season {season:00}"));
 
-    /// <summary>The episodes that a series folder has, directly or in a season's folder. What is in a linked folder belongs to a download.</summary>
+    /// <summary>The episodes that a series folder has, directly or in a season's folder. Any other folder can be that of another series, and what is in a linked one belongs to a download.</summary>
     private IEnumerable<LibraryVideo> VideosIn(string seriesFolder) => SubfoldersOf(seriesFolder)
+        .Where(f => EpisodeName.Parse(Path.GetFileName(f)).Season is not null)
         .Prepend(seriesFolder)
         .SelectMany(folder => LibraryFolder.FilesIn(folder), (folder, file) => (Folder: folder, File: file))
         .Where(f => TorrentContent.IsVideo(f.File) && !TorrentContent.IsExtra(Path.GetFileName(f.File)) && library.LinkedFolderAbove(f.File) is null)

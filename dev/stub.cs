@@ -5,6 +5,7 @@
 #:include stub-series.cs
 #:include stub-series-admin.cs
 #:include stub-scan.cs
+#:include stub-media.cs
 
 // A stand-in for the Hopparr container, with invented movies: ./dev.sh run dev/stub.cs. The series are in stub-series.cs and stub-series-admin.cs.
 // Each movie's request walks through the statuses listed for it, one step every few seconds.
@@ -377,24 +378,8 @@ inLibrary.MapGet("", (string? q, LibrarySort? sort, int? start) =>
     if (sort == LibrarySort.Newest) found = found.OrderByDescending(movie => movie.Year).ToList();
     return new LibraryPage(found.Skip(start ?? 0).Take(50).ToList(), found.Count);
 });
-inLibrary.MapGet("/{itemId:guid}/versions/{versionId:guid}/deletion", (Guid itemId, Guid versionId) =>
-    libraryMovies.Find(movie => movie.ItemId == itemId) is { } movie ? Results.Ok(StubLibrary.Preview(movie, versionId)) : Error(404, ErrorCode.MovieNotFound));
-inLibrary.MapPost("/{itemId:guid}/versions/{versionId:guid}/deletion", (Guid itemId, Guid versionId, DeleteLibraryFile body) =>
-{
-    Console.WriteLine($"DELETE {JsonSerializer.Serialize(body)}");
-    var movie = libraryMovies.Single(movie => movie.ItemId == itemId);
-    if (movie.Title == "Changing Tides" && StubLibrary.Changes++ == 0) return Error(409, ErrorCode.LibraryChanged);
-    if (movie.Title == "Locked Door") return Error(503, ErrorCode.LibraryNotWritable);
-    var (_, linkTarget, preview) = StubLibrary.Preview(movie, versionId);
-    var withTorrents = body.Torrents.Count > 0;
-    if (body.LinkTarget != linkTarget || (withTorrents && (!body.Torrents.SequenceEqual(preview.Torrents.Select(t => t.Hash)) || !body.OtherLinks.SequenceEqual(preview.OtherLinks))))
-        return Error(409, ErrorCode.LibraryChanged);
-    var deleted = withTorrents ? [.. preview.Files, .. preview.OtherLinks] : preview.Files;
-    libraryMovies = libraryMovies
-        .Select(m => m with { Versions = m.Versions.Where(version => !deleted.Contains(version.Path)).ToList() })
-        .Where(m => m.Versions.Count > 0).ToList();
-    return Results.Ok(new DeletionResult(deleted, movie.Title == "Two Cuts" ? ["/media/movies/Two Cuts (2011)/poster.jpg"] : []));
-});
+StubMedia.MapMovies(app, admin, () => libraryMovies, changed => libraryMovies = changed, (id, lang) => Find(id) is { } movie
+    ? new MediaInfo(id, movie.ImdbId, Title(movie, lang), movie.OriginalTitle, movie.Year, movie.Overview, 104, lang == "hu" ? ["Dráma", "Krimi"] : ["Drama", "Crime"], movie.PosterUrl) : null);
 app.MapPost("/stub/empty/{value:bool}", (bool value) => isEmpty = value);
 app.MapPost("/stub/site/{status}", (SiteStatus status) => site = site with { Status = status });
 app.MapPost("/stub/library/{status}", (LibraryCheckStatus status) => library = status);
@@ -459,9 +444,6 @@ sealed record StubRequest(Guid Id, ConcurrentDictionary<string, bool> UserIds, s
 /// <summary>Movies already in the library: one of every kind, hostile names, and many ordinary ones.</summary>
 static class StubLibrary
 {
-    /// <summary>How often the deletion of "Changing Tides" was tried; the first time something has changed.</summary>
-    public static int Changes { get; set; }
-
     public static List<LibraryMovieView> Create() =>
     [
         Movie("A Plain Link", 2019, Version("A Plain Link (2019)", LibraryFileKind.Link)),
@@ -480,17 +462,6 @@ static class StubLibrary
         Movie("<img src=x onerror=\"document.title='hacked'\">", 2020, Version("<b>bold</b> \"quoted\" \u202Egnp.exe ../../etc", LibraryFileKind.Link) with { AudioLanguages = ["<i>x</i>", "hu"], SubtitleLanguages = [] }),
         .. Enumerable.Range(1, 120).Select(n => Movie($"Shelf Filler {n:000}", 1900 + n, Version($"Shelf Filler {n:000} ({1900 + n})", LibraryFileKind.Link))),
     ];
-
-    public static VersionDeletionPreview Preview(LibraryMovieView movie, Guid versionId)
-    {
-        var version = movie.Versions.Single(version => version.VersionId == versionId);
-        var isDouble = movie.Title.StartsWith("Double Feature");
-        return new VersionDeletionPreview(version.Path,
-            version.Kind == LibraryFileKind.RealFile ? null : version.Path.Replace("/media/movies", "/downloads") + (movie.Title == "Changing Tides" && Changes > 0 ? ".new" : ""),
-            new DeletionPreview([version.Path, version.Path.Replace(".mkv", ".hu.srt")],
-            version.Kind is LibraryFileKind.RealFile or LibraryFileKind.BrokenLink ? [] : [new($"{(isDouble ? "double" : versionId.ToString("N"))}", isDouble ? "Double.Feature.Collection.1080p-EXAMPLE" : $"{movie.Title.Replace(' ', '.')}.1080p-EXAMPLE", isDouble ? 187_000 : 0)],
-            isDouble ? [movie.Title.EndsWith("One") ? "/media/movies/Double Feature Two (2003)/Double Feature Two (2003).mkv" : "/media/movies/Double Feature One (2001)/Double Feature One (2001).mkv"] : []));
-    }
 
     private static int lastId = 1000;
 

@@ -80,22 +80,20 @@ function reportRow(view: AdminReportView, go: (view: View) => void, refresh: () 
         element('div', 'hopparrButtons', ...status !== 'Open' ? [] : [
             // A scan resolves what it has found by itself.
             ...finding ? fixButton(view, refresh) : [actionButton(texts().resolve, () => close('resolve'), 'hp-btn-primary', 'check')],
-            ...release ? [button(texts().searchManually, () => go({ tab: 'search', ...release }), '', 'search')] : [],
+            ...release ? [button(texts().searchManually, () => go(release), '', 'search')] : [],
             ...isBeingFixed(view) ? [] : [actionButton(texts().ignore, () => close('ignore'), 'hp-btn-ghost', 'close')],
         ]));
 }
 
 /** Null when it isn't known which movie or series it is. */
-function placeToSearch(item: ReportedItem, finding: ScanFinding | null): Omit<View, 'tab'> | null {
-    const { tmdbId, tvdbId, imdbId, title, year } = item;
-    const posterUrl = posterOf(item);
-    if (tmdbId) return { movie: { tmdbId, title, year, posterUrl } };
+function placeToSearch({ tmdbId, tvdbId, season }: ReportedItem, finding: ScanFinding | null): View | null {
+    if (tmdbId) return { tab: 'movies', media: { id: tmdbId, itemId: null }, search: {} };
     // Of several missing seasons, the first one.
-    const season = item.season ?? finding?.numbers[0];
-    return tvdbId && season ? { series: { tvdbId, imdbId, title, year, posterUrl }, season } : null;
+    const wanted = season ?? finding?.numbers[0];
+    return tvdbId ? { tab: 'series', media: { id: tvdbId, itemId: null }, search: wanted ? { season: wanted } : {} } : null;
 }
 
-function findingDetails(problem: AdminReportView['report']['problem'], { numbers, files, rejections, folder, blocked }: ScanFinding) {
+function findingDetails(problem: AdminReportView['report']['problem'], { numbers, files, rejections, folder, blocked = [] }: ScanFinding) {
     const missing = problem === 'MissingSeasons' ? numbers.map(seasonName).join(', ') : episodeNames(numbers);
     const explanation = problem === 'WrongTitle' ? texts().anotherTitle : rejections.map(reason => texts().rejections[reason]).join(', ');
     return [

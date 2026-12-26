@@ -2,7 +2,7 @@ import type { RefusalReason, ReportProblem, ReportView, RequestView, SeasonReque
 import * as http from '../http';
 import { texts } from './texts';
 
-/* Mirrors Hopparr.Contracts/AdminApi.cs and AdminSeries.cs, as the container writes it. */
+/* Mirrors Hopparr.Contracts/AdminApi.cs, AdminSeries.cs and MediaPages.cs, as the container writes it. */
 
 /** Of movies or of seasons, newest first: all that are open or denied for now, and as many finished ones as were asked for. */
 export interface AdminRequests {
@@ -91,7 +91,8 @@ export interface ScanFinding {
     rejections: RejectionReason[];
     /** What the folders in the files should become; null when none can be renamed. */
     folder: string | null;
-    blocked: { path: string; reason: 'LinkedFolder' | 'SeveralMedia' | 'NoOwnFolder' | 'UnknownMedia' }[];
+    /** A container of version 1.2 does not send it. */
+    blocked?: { path: string; reason: 'LinkedFolder' | 'SeveralMedia' | 'NoOwnFolder' | 'UnknownMedia' }[];
 }
 
 export interface ScanView {
@@ -155,6 +156,7 @@ export interface LibraryCopy {
 
 export interface AdminMovie {
     tmdbId: number;
+    imdbId: string | null;
     title: string;
     originalTitle: string;
     year: number;
@@ -355,15 +357,53 @@ export interface LibraryEpisodeView {
     file: LibraryVersion;
 }
 
-/** Of a version of a movie. */
-export interface VersionDeletionPreview {
-    /** Null when the library holds the data itself. */
-    linkTarget: string | null;
-    deletion: DeletionPreview;
+export type MediaKind = 'movies' | 'series';
+
+/** Which movie or series is meant. At least one is set. */
+export interface MediaKey {
+    /** Of TMDB for a movie and of TVDB for a series. */
+    id: number | null;
+    /** In Jellyfin. */
+    itemId: string | null;
 }
 
-export interface DeletionPreview {
+export interface MediaPage {
+    info: {
+        id: number | null;
+        imdbId: string | null;
+        title: string;
+        originalTitle: string | null;
+        year: number | null;
+        overview: string | null;
+        /** Of a movie, or usually of an episode. */
+        runtimeMinutes: number | null;
+        /** A series' are in English. */
+        genres: string[];
+        posterUrl: string | null;
+    };
+    /** In Jellyfin. Empty when it is not in the library. */
+    items: string[];
+    folders: { path: string; obstacle: 'LinkedFolder' | 'SeveralMedia' | 'NoOwnFolder' | null }[];
+    files: MediaFile[];
+}
+
+export interface MediaFile {
+    path: string;
+    kind: LibraryFileKind;
+    sizeBytes: number | null;
+    /** 0 for specials; null for what belongs to no season. */
+    season: number | null;
+    /** What Jellyfin knows about it; null for other files. */
+    video: LibraryVersion | null;
+    episodes: number[];
+    /** Of the episode. */
+    title: string | null;
+}
+
+export interface MediaDeletionPreview {
     files: string[];
+    /** Those that are no links, so deleting them loses them. */
+    realVideos: string[];
     torrents: { hash: string; name: string; requiredSeedSeconds: number }[];
     otherLinks: string[];
 }
@@ -409,5 +449,7 @@ export async function explain(error: unknown) {
     const { code, reason } = await errorBody(error);
     if (code) return texts().errors[code];
     if (reason) return texts().refusals[reason];
+    // Everything that this container knows says what is missing.
+    if (error.status === 404) return texts().containerTooOld;
     return texts().unexpectedError;
 }

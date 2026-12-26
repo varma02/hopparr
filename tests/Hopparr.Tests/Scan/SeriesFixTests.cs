@@ -134,4 +134,94 @@ public sealed class SeriesFixTests : SeasonScenario
         Assert.Equal(3, Directory.GetFiles(Path.Combine(Server.Folders.Series, Folder, "Season 01")).Length);
         Assert.Equal(["/Items/series/Refresh"], Server.Services.Scans);
     }
+
+    [Fact]
+    public async Task What_came_in_another_way_is_not_downloaded()
+    {
+        AddEpisode("e2", 1, 2);
+        AddEpisode("e3", 1, 3);
+        AddBySonarr(1, 1, isLink: true);
+        var report = Assert.Single(await Server.ScanAsync());
+        AddBySonarr(1, 2, isLink: true);
+        AddBySonarr(1, 3, isLink: true);
+        Server.Clock.Advance(CheckInterval);
+
+        await Server.FixAsync(OldVersions.Keep, report);
+
+        Assert.Equal(ReportStatus.Resolved, Server.Find(report).Report.Status);
+        Assert.Empty(Store.GetBySeries(Id));
+    }
+
+    [Fact]
+    public async Task Of_the_missing_seasons_only_those_that_are_still_missing_are_downloaded()
+    {
+        AddPack("one", 1, 1);
+        AddPack("two", 2, 2);
+        AddBySonarr(3, 1, isLink: true);
+        var report = Assert.Single(await Server.ScanAsync());
+        AddBySonarr(1, 1, isLink: true); // Not all of it.
+        foreach (var episode in new[] { 1, 2, 3 }) AddBySonarr(2, episode, isLink: true);
+        Server.Clock.Advance(CheckInterval);
+
+        await Server.FixAsync(OldVersions.Keep, report);
+
+        Assert.Equal([1], Store.GetBySeries(Id).Select(r => r.Season));
+        Complete("one");
+        await PassAsync(4);
+        Assert.Equal(ReportStatus.Resolved, Server.Find(report).Report.Status);
+    }
+
+    [Fact]
+    public async Task A_season_whose_download_failed_is_still_missing()
+    {
+        AddPack("one", 1, 1);
+        AddPack("two", 2, 2);
+        AddBySonarr(3, 1, isLink: true);
+        var report = Assert.Single(await Server.ScanAsync());
+        await Server.FixAsync(OldVersions.Keep, report);
+        Complete("one", FileOf("one", 1, 1));
+        await PassAsync();
+        Server.Services.Torrents.Remove(Torrent("one"));
+        Complete("two");
+        await PassAsync(20);
+        Assert.Equal([RequestStatus.Failed, RequestStatus.Ready], Store.GetBySeries(Id).Select(r => r.Status));
+
+        // One episode of the first season has come. Nothing new is reported while an admin has to decide about the request.
+        Assert.Equal((report.Report.Id, "1"), (Assert.Single(await Server.ScanAsync()).Report.Id, string.Join(',', Server.Find(report).Finding!.Numbers)));
+    }
+
+    [Fact]
+    public async Task Episodes_whose_download_failed_are_still_missing()
+    {
+        AddEpisode("e2", 1, 2);
+        AddEpisode("e3", 1, 3);
+        AddBySonarr(1, 1, isLink: true);
+        var report = Assert.Single(await Server.ScanAsync());
+        await Server.FixAsync(OldVersions.Keep, report);
+        Server.Services.Torrents.Clear();
+        await PassAsync(20);
+        Assert.Equal(FixStatus.Failed, Server.Find(report).Fix);
+
+        Assert.Equal(report.Report.Id, Assert.Single(await Server.ScanAsync()).Report.Id);
+    }
+
+    [Fact]
+    public async Task A_restart_before_Jellyfin_has_noticed_the_new_folder_reports_nothing_wrong()
+    {
+        foreach (var episode in new[] { 1, 2, 3 }) AddBySonarr(1, episode, isLink: true);
+        Directory.Move(Path.Combine(Server.Folders.Series, Folder), Path.Combine(Server.Folders.Series, "The Show [tvdbid-42]"));
+        Server.Services.ScanSeries();
+        Server.Services.FindsSeries = false;
+        var report = Assert.Single(await Server.ScanAsync());
+        await Server.FixAsync(OldVersions.Keep, report);
+        await Server.RestartAsync();
+
+        await PassAsync(20);
+        Assert.Equal(FixStatus.Running, Server.Find(report).Fix);
+        Assert.Single(Server.Get<Hopparr.Server.Storage.ReportStore>().GetNewest(closed: 100).Reports);
+
+        Server.Services.ScanSeries();
+        await PassAsync();
+        Assert.Equal(ReportStatus.Resolved, Server.Find(report).Report.Status);
+    }
 }

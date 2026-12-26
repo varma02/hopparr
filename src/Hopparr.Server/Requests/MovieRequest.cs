@@ -1,4 +1,5 @@
 using Hopparr.Server.Downloads;
+using Hopparr.Server.Library;
 using Hopparr.Server.Movies;
 
 namespace Hopparr.Server.Requests;
@@ -74,6 +75,10 @@ public sealed record MovieRequest(
         ? TorrentId == picked.TorrentId
         : TorrentHash == picked.TorrentHash && (!IsRunning || VideoFile == picked.VideoFile);
 
+    /// <summary>
+    /// As it is after files were moved. That is saved at once, with a new version, so a step that goes on from here can be saved, and
+    /// one that fails before is taken again with the new paths.
+    /// </summary>
     /// <param name="moves">New paths in the library by the old ones.</param>
     public MovieRequest Move(IReadOnlyDictionary<string, string> moves)
     {
@@ -81,6 +86,7 @@ public sealed record MovieRequest(
         if (!moves.ContainsKey(VideoPath ?? "") && !replaced.Any(moves.ContainsKey)) return this;
         return this with
         {
+            Version = Version + 1,
             VideoPath = VideoPath is null ? null : moves.GetValueOrDefault(VideoPath, VideoPath),
             Replaces = Replaces is null ? null : Replaces with { Videos = replaced.Select(v => moves.GetValueOrDefault(v, v)).ToList() },
         };
@@ -89,4 +95,11 @@ public sealed record MovieRequest(
 
 /// <param name="Videos">Their paths in the library. They stay until the new version is there, and are not looked at again after that.</param>
 /// <param name="Torrents">The hashes of those that are deleted with their data, each when it has seeded for long enough.</param>
-public sealed record ReplacedVersions(IReadOnlyList<string> Videos, IReadOnlyList<string> Torrents);
+public sealed record ReplacedVersions(IReadOnlyList<string> Videos, IReadOnlyList<string> Torrents)
+{
+    /// <summary>
+    /// The <see cref="LibraryFolder.ContentOf"/> of each video when it was chosen: its path can be used again for one that has to stay.
+    /// Null for older requests.
+    /// </summary>
+    public IReadOnlyList<string?>? Contents { get; init; }
+}

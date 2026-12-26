@@ -200,6 +200,17 @@ public sealed class MovieScanTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Without_the_disk_of_the_downloads_nothing_changes()
+    {
+        Add(Good);
+        Directory.Delete(server.Folders.Downloads, recursive: true);
+        Directory.CreateDirectory(server.Folders.Downloads);
+
+        Assert.Equal(ScanOutcome.LibraryUnavailable, (await ScanAsync()).Outcome);
+        Assert.Empty(Open());
+    }
+
+    [Fact]
     public async Task Only_one_scan_runs_at_a_time()
     {
         Add(Good);

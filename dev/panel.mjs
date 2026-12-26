@@ -6,26 +6,52 @@ export const ID = '00000000-0000-0000-0000-000000000001';
 export const PASSWORD = 'n0t-a-real-password';
 export const visible = (page, selector) => page.locator(`#hopparrPanel:not(.hide) ${selector}:visible`);
 export const row = (page, title) => visible(page, '.hopparrRequest').filter({ hasText: title });
+/** A poster in the grid of the movies or series. */
 export const found = (page, title) => visible(page, '.hopparrMovie').filter({ hasText: title });
-export const release = (page, name) => visible(page, '.hopparrRelease').filter({ hasText: name }).first();
+/** The manual search, over which other dialogs can open. */
+export const search = page => page.locator('.hp-modal.opened.hopparrWide');
+export const release = (page, name) => search(page).locator('.hopparrRelease').filter({ hasText: name }).first();
+/** What is on the page of a movie or series. */
+export const header = page => visible(page, '.hopparrMovieHeader');
+export const file = (page, name) => visible(page, '.hopparrFile').filter({ hasText: name });
 export const button = (scope, name) => scope.getByRole('button', { name, exact: true }).and(scope.locator(':visible'));
 export const field = (page, label) => page.locator('#hopparrPanel').getByLabel(label, { exact: true }).and(page.locator(':visible'));
 export const formOf = (page, heading) => page.locator('#hopparrPanel .hopparrForm').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
 export const banner = (page, text) => page.locator('#hopparrPanel .hopparrAttention').filter({ hasText: text });
-export const modal = page => page.locator('.hp-modal.opened');
+export const modal = page => page.locator('.hp-modal.opened:not(.hopparrWide)');
 export const closed = page => modal(page).waitFor({ state: 'detached' });
-export const ready = page => visible(page, '.hopparrRelease').first().waitFor();
+export const ready = page => search(page).locator('.hopparrRelease').first().waitFor();
 /** Of the buttons. */
 export const names = scope => scope.getByRole('button').allInnerTexts().then(texts => texts.map(name => name.split('\n').at(-1)).join());
 export const adminApi = async (page, path) => JSON.parse((await api(page, `Hopparr/Admin/${path}`)).body);
 export const openTab = (page, name) => page.locator('.hopparrTabs').getByRole('button', { name, exact: true }).click();
 
-/** From a movie in the manual search. */
-export const toMovieSearch = (page, label = 'Back to the search') => button(visible(page, '.hopparrMovieHeader'), label).click();
+export async function closeSearch(page, label = 'Close') {
+    await button(search(page), label).click();
+    await search(page).waitFor({ state: 'detached' });
+}
 
 export async function find(page, title, label = 'Title or IMDb ID', submit = 'Search') {
     await field(page, label).fill(title);
     await button(visible(page, '.hopparrSearchForm'), submit).click();
+}
+
+/** To the page of a movie or series, also of one that the library lacks. */
+export async function openMedia(page, tab, title) {
+    await openTab(page, tab);
+    await visible(page, '.hopparrSearchForm').waitFor();
+    const everywhere = visible(page, '.hopparrSearchForm input[type=checkbox]');
+    if (!await everywhere.isChecked()) await everywhere.check();
+    await find(page, title);
+    await found(page, title).first().click();
+    await header(page).waitFor();
+}
+
+/** And to its releases. */
+export async function openReleases(page, tab, title) {
+    await openMedia(page, tab, title);
+    await button(header(page), 'Manual search').click();
+    await ready(page);
 }
 
 /** As the stand-in makes the library's IDs of those of TVDB. */
@@ -49,8 +75,6 @@ export async function toast(page, name, text) {
         .then(() => check(name, true), async () => check(name, false, await page.evaluate(() => window.toasts.join(' | '))));
     await page.evaluate(() => { window.toasts.length = 0; });
 }
-
-export const movie = (page, title) => visible(page, '.hopparrLibraryMovie').filter({ hasText: title });
 
 /** How far the first row that is on the screen is from its top, and which one it is. */
 export const place = (page, selector) => visible(page, selector).evaluateAll(rows => {

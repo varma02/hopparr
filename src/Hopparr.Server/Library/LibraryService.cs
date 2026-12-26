@@ -29,8 +29,11 @@ public sealed class LibraryService(
             .SelectMany(item => item.Versions.Select(version => (item.ItemId, version)))
             .ToList();
 
+    public async Task<IReadOnlyList<LibraryMovieView>> GetAsync(IEnumerable<Guid> itemIds, CancellationToken ct) =>
+        (await Jellyfin.GetMoviesAsync(itemIds, ct)).Select(Show).ToList();
+
     public async Task<LibraryMovieView> GetAsync(Guid itemId, CancellationToken ct) =>
-        (await Jellyfin.GetMoviesAsync([itemId], ct)).SingleOrDefault() is { } movie ? Show(movie) : throw new ApiException(ErrorCode.MovieNotFound);
+        (await GetAsync([itemId], ct)).SingleOrDefault() ?? throw new ApiException(ErrorCode.MovieNotFound);
 
     /// <summary>What deleting this version would do, as things are now.</summary>
     public async Task<VersionDeletionPreview> PreviewDeletionAsync(Guid itemId, Guid versionId, CancellationToken ct)

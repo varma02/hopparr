@@ -246,12 +246,12 @@ public sealed class RequestWorkflow(
     {
         using var folder = await HoldFolderAsync(request.Movie.TmdbId, ct);
         var plan = await renamer.PlanAsync(request.Movie, ct);
-        renamer.Apply(plan, own: request.Id);
+        renamer.Apply(plan);
         request = request.Move(plan.Moves);
         var known = (await library.GetVersionsAsync(request.Movie, ct)).Select(v => v.Version.Path).ToList();
         // The torrent of someone else can have any name.
         var label = QualityResolver.LabelOf(ReleaseName.Parse(request.TorrentName!)) ?? QualityResolver.LabelOf(new DownloadName(content.Video.Path, config.DownloadsPath).Release);
-        var imported = importer.Import(content, plan.Folder, label, known);
+        var imported = importer.Import(content, plan.Folder, label, known, isShared: plan.Obstacle is not null);
         return request with { VideoPath = imported.VideoPath, ContentPath = content.Video.Path };
     }
 
@@ -264,7 +264,10 @@ public sealed class RequestWorkflow(
         if (looked.Replaces is not { } old) return Ready(looked);
 
         using var folder = await HoldFolderAsync(looked.Movie.TmdbId, ct);
-        await library.ReplaceAsync(old.Videos.Where(v => v != looked.VideoPath).ToList(), ct);
+        // Something else can be at one of the paths by now, and that stays.
+        var videos = old.Videos.Where((video, index) => video != looked.VideoPath
+            && (old.Contents is null || LibraryFolder.ContentOf(libraries.Movies.Current(video)) == old.Contents[index]));
+        await library.ReplaceAsync(videos.ToList(), ct);
         return new Step(looked with { Status = RequestStatus.Ready, NextStepAt = old.Torrents.Count > 0 ? now : null });
     }
 

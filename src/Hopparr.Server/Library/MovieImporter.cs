@@ -13,12 +13,13 @@ public sealed class MovieImporter(LibraryFolder library)
 {
     /// <summary>
     /// Adds a movie, beside the videos that the library has of it already. Importing the same download again only adds the
-    /// subtitles that were missing. Broken video and subtitle links in the movie's folder hold no movie, so they are replaced.
+    /// subtitles that were missing. Broken video and subtitle links in the movie's own folder hold no movie, so they are replaced.
     /// </summary>
     /// <param name="folder">Of the movie. It may not exist yet.</param>
     /// <param name="label">Its quality, such as "BluRay-1080p"; null when that is not known.</param>
     /// <param name="knownVideos">Where Jellyfin has the movie.</param>
-    public ImportedMovie Import(TorrentContent content, string folder, string? label, IReadOnlyCollection<string> knownVideos)
+    /// <param name="isShared">Whether other movies are in the folder, too. Broken links can be theirs.</param>
+    public ImportedMovie Import(TorrentContent content, string folder, string? label, IReadOnlyCollection<string> knownVideos, bool isShared)
     {
         try
         {
@@ -26,7 +27,12 @@ public sealed class MovieImporter(LibraryFolder library)
 
             var existing = knownVideos.Concat(LibraryFolder.FilesIn(folder)).FirstOrDefault(file =>
                 TorrentContent.IsVideo(file) && library.KindOf(file) == LibraryFileKind.Link && LibraryFolder.TargetOf(file) == content.Video.Path);
-            if (existing is not null) folder = Path.GetDirectoryName(existing)!;
+            if (existing is not null && Path.GetDirectoryName(existing) != folder)
+            {
+                // It could not be moved into the movie's folder, so nobody knows whose the others there are.
+                folder = Path.GetDirectoryName(existing)!;
+                isShared = true;
+            }
             library.RefuseLinkedFolder(folder);
 
             var broken = BrokenLinks(folder);
@@ -43,7 +49,7 @@ public sealed class MovieImporter(LibraryFolder library)
             List<LibraryLink> links = [.. subtitles, video];
 
             LibraryLink.Create(folder, links.Where(l => !l.IsDone()).ToList());
-            library.Delete(broken.Except(links.Select(l => l.Path)).ToList());
+            if (!isShared) library.Delete(broken.Except(links.Select(l => l.Path)).ToList());
 
             return new ImportedMovie(video.Path, subtitles.Select(s => s.Path).ToList());
         }
